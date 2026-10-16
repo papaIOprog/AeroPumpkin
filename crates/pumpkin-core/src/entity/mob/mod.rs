@@ -11,6 +11,7 @@ use crate::entity::ai::goal::{Controls, GoalReach, goal_selector::GoalSelector};
 use crate::entity::ai::sensing::Sensing;
 use crate::entity::player::Player;
 use crate::entity::predicate::EntityPredicate;
+use crate::entity::projectile::arrow::ArrowEntity;
 use crate::entity::vehicle::boat::BoatEntity;
 use crate::server::Server;
 use crate::world::World;
@@ -1287,6 +1288,10 @@ pub trait Mob: EntityBase + Send + Sync {
     /// hit connected (zombies setting their victim alight).
     fn after_melee_hit(&self, _target: &dyn EntityBase) {}
 
+    // getArrow in vanilla, lets skeletons change the arrow before it's shot
+    fn get_arrow(&self, arrow: ArrowEntity) -> ArrowEntity {
+        arrow
+    }
     fn on_eating_grass(&self) {}
 
     fn modify_incoming_damage(&self, amount: f32, _damage_type: DamageType) -> f32 {
