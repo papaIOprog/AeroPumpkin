@@ -732,7 +732,7 @@ fn drain_open_end(
     } else if block.id == Block::WATER_CAULDRON.id
         && block
             .properties(state.id)
-            .is_some_and(|p| p.to_props().iter().any(|(k, v)| *k == "level" && *v == "3"))
+            .is_some_and(|p| p.to_props().contains(&pumpkin_data::Property::Level(3)))
     {
         if !simulate {
             world.set_block_state(

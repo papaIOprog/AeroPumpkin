@@ -1,5 +1,5 @@
 use pumpkin_data::{
-    Block, BlockId, BlockState,
+    Block, BlockId, BlockState, Property,
     processor_list::{
         StaticAxis, StaticBlockEntityModifier, StaticHeightmapType, StaticPosRuleTest,
         StaticProcessor, StaticProcessorList, StaticRottableBlocks, StaticRuleTest,
@@ -42,7 +42,7 @@ pub enum StructureProcessor {
         offset: i32,
     },
     /// Protects specific world blocks from being overridden by the structure.
-    ProtectedBlocks(String),
+    ProtectedBlocks(BlockTagFilter),
     /// Replaces stone variants with blackstone variants and iron bars with chains.
     BlackstoneReplace,
     /// Replaces jigsaw blocks with their target `final_state`.
@@ -59,8 +59,44 @@ pub enum StructureProcessor {
 }
 
 #[derive(Clone, Debug)]
+pub enum BlockTagFilter {
+    Static(&'static [u16]),
+    Dynamic(String),
+}
+
+impl BlockTagFilter {
+    #[must_use]
+    pub fn from_tag_str(tag: &str) -> Self {
+        let raw_tag = tag.strip_prefix('#').unwrap_or(tag);
+        if let Some(ids) =
+            pumpkin_data::tag::get_tag_ids(pumpkin_data::tag::RegistryKey::Block, raw_tag)
+        {
+            return Self::Static(ids);
+        }
+        if !raw_tag.contains(':') {
+            let with_namespace = format!("minecraft:{raw_tag}");
+            if let Some(ids) = pumpkin_data::tag::get_tag_ids(
+                pumpkin_data::tag::RegistryKey::Block,
+                &with_namespace,
+            ) {
+                return Self::Static(ids);
+            }
+        }
+        Self::Dynamic(tag.to_string())
+    }
+
+    #[must_use]
+    pub fn matches(&self, block_id: BlockId) -> bool {
+        match self {
+            Self::Static(ids) => ids.binary_search(&block_id.as_u16()).is_ok(),
+            Self::Dynamic(tag) => check_block_has_tag(block_id, tag),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
 pub enum RottableBlocks {
-    Tag(String),
+    Tag(BlockTagFilter),
     Block(BlockId),
     List(Vec<BlockId>),
 }
@@ -69,7 +105,7 @@ impl RottableBlocks {
     #[must_use]
     pub fn matches(&self, block_id: BlockId) -> bool {
         match self {
-            Self::Tag(tag) => check_block_has_tag(block_id, tag),
+            Self::Tag(tag) => tag.matches(block_id),
             Self::Block(id) => *id == block_id,
             Self::List(list) => list.contains(&block_id),
         }
@@ -79,7 +115,7 @@ impl RottableBlocks {
 #[derive(Clone, Debug)]
 pub struct IgnoredBlock {
     pub block_id: BlockId,
-    pub properties: Option<Vec<(String, String)>>,
+    pub properties: Option<Vec<Property>>,
 }
 
 impl IgnoredBlock {
@@ -92,8 +128,8 @@ impl IgnoredBlock {
             let block = Block::from_id(self.block_id);
             if let Some(state_props) = block.properties(state.id) {
                 let actual = state_props.to_props();
-                for (k, v) in props {
-                    if !actual.iter().any(|(ak, av)| ak == k && av == v) {
+                for p in props {
+                    if !actual.iter().any(|ap| ap.matches_property(*p)) {
                         return false;
                     }
                 }
@@ -138,13 +174,13 @@ pub enum RuleTest {
         match_state: BlockStateMatch,
         probability: f32,
     },
-    TagMatch(String),
+    TagMatch(BlockTagFilter),
 }
 
 #[derive(Clone, Debug)]
 pub struct BlockStateMatch {
     pub block_id: BlockId,
-    pub properties: Vec<(String, String)>,
+    pub properties: Vec<Property>,
 }
 
 impl BlockStateMatch {
@@ -159,8 +195,8 @@ impl BlockStateMatch {
         let block = Block::from_id(self.block_id);
         if let Some(state_props) = block.properties(state.id) {
             let actual = state_props.to_props();
-            for (k, v) in &self.properties {
-                if !actual.iter().any(|(ak, av)| ak == k && av == v) {
+            for p in &self.properties {
+                if !actual.iter().any(|ap| ap.matches_property(*p)) {
                     return false;
                 }
             }
@@ -185,7 +221,7 @@ impl RuleTest {
                 match_state,
                 probability,
             } => match_state.matches(state) && rng.next_f32() < *probability,
-            Self::TagMatch(tag) => check_block_has_tag(state.id.to_block_id(), tag),
+            Self::TagMatch(tag) => tag.matches(state.id.to_block_id()),
         }
     }
 }
@@ -451,7 +487,7 @@ impl StructureProcessor {
             Self::Nop | Self::Gravity { .. } | Self::Capped { .. } => {}
             Self::ProtectedBlocks(tag) => {
                 let world_state_id = placer.get_block_state(&world_pos);
-                if check_block_has_tag(world_state_id.to_block_id(), tag) {
+                if tag.matches(world_state_id.to_block_id()) {
                     return None;
                 }
             }
@@ -526,10 +562,14 @@ fn replace_blackstone_properties(
         return target_block.default_state;
     };
     let props_vec = props_source.to_props();
-    let copied: Vec<(&str, &str)> = props_vec
-        .iter()
-        .copied()
-        .filter(|(k, _)| matches!(*k, "facing" | "half" | "type"))
+    let copied: Vec<Property> = props_vec
+        .into_iter()
+        .filter(|p| {
+            matches!(
+                p,
+                Property::Facing(_) | Property::Half(_) | Property::SlabType(_)
+            )
+        })
         .collect();
     if copied.is_empty() {
         return target_block.default_state;
@@ -544,12 +584,13 @@ fn get_random_facing_stairs(
     rng: &mut impl RandomImpl,
     stair_block: &'static Block,
 ) -> &'static BlockState {
+    use pumpkin_data::block_properties::{Facing, Half};
     // `Direction.Plane.HORIZONTAL` then `Half.values()` (top, bottom), each picked with nextInt.
-    let facings = ["north", "east", "south", "west"];
-    let halves = ["top", "bottom"];
+    let facings = [Facing::North, Facing::East, Facing::South, Facing::West];
+    let halves = [Half::Top, Half::Bottom];
     let facing = facings[rng.next_bounded_i32(4) as usize];
     let half = halves[rng.next_bounded_i32(2) as usize];
-    let props = [("facing", facing), ("half", half)];
+    let props = [Property::Facing(facing), Property::Half(half)];
     let state_id = stair_block.from_properties(&props).to_state_id(stair_block);
     BlockState::from_id(state_id)
 }
@@ -585,7 +626,8 @@ fn process_block_age(
         };
         return choices[rng.next_bounded_i32(choices.len() as i32) as usize];
     }
-    if check_block_has_tag(block_id, "stairs") {
+    if block_id.has_tag(pumpkin_data::tag::Block::MINECRAFT_STAIRS) {
+        use pumpkin_data::block_properties::{Facing, Half};
         // `maybeReplaceStairs`: the facing and half are read before the gate, and the mossy
         // stairs keep only those two properties.
         let props = Block::from_id(block_id)
@@ -593,19 +635,29 @@ fn process_block_age(
             .map(|props| props.to_props());
         let facing = props
             .as_ref()
-            .and_then(|props| props.iter().find(|(k, _)| *k == "facing"))
-            .map_or("north", |(_, v)| *v);
+            .and_then(|props| {
+                props.iter().find_map(|p| match *p {
+                    Property::Facing(f) => Some(f),
+                    _ => None,
+                })
+            })
+            .unwrap_or(Facing::North);
         let half = props
             .as_ref()
-            .and_then(|props| props.iter().find(|(k, _)| *k == "half"))
-            .map_or("bottom", |(_, v)| *v);
+            .and_then(|props| {
+                props.iter().find_map(|p| match *p {
+                    Property::Half(h) => Some(h),
+                    _ => None,
+                })
+            })
+            .unwrap_or(Half::Bottom);
         if rng.next_f32() >= 0.5 {
             return state;
         }
         let mossy_stairs = Block::from_id(BlockId::MOSSY_STONE_BRICK_STAIRS);
         let mossy_stairs_state = BlockState::from_id(
             mossy_stairs
-                .from_properties(&[("facing", facing), ("half", half)])
+                .from_properties(&[Property::Facing(facing), Property::Half(half)])
                 .to_state_id(mossy_stairs),
         );
         let non_mossy = [
@@ -623,13 +675,13 @@ fn process_block_age(
         };
         return choices[rng.next_bounded_i32(choices.len() as i32) as usize];
     }
-    if check_block_has_tag(block_id, "slabs") {
+    if block_id.has_tag(pumpkin_data::tag::Block::MINECRAFT_SLABS) {
         if rng.next_f32() < mossiness {
             return Block::MOSSY_STONE_BRICK_SLAB.default_state;
         }
         return state;
     }
-    if check_block_has_tag(block_id, "walls") {
+    if block_id.has_tag(pumpkin_data::tag::Block::MINECRAFT_WALLS) {
         if rng.next_f32() < mossiness {
             return Block::MOSSY_STONE_BRICK_WALL.default_state;
         }
@@ -876,10 +928,10 @@ fn resolve_output_state(raw: &RawOutputState) -> Option<&'static BlockState> {
     if raw.properties.is_empty() {
         Some(block.default_state)
     } else {
-        let props_vec: Vec<(&str, &str)> = raw
+        let props_vec: Vec<Property> = raw
             .properties
             .iter()
-            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .filter_map(|(k, v)| Property::from_str_pair(k, v))
             .collect();
         let state_id = block.from_properties(&props_vec).to_state_id(block);
         Some(BlockState::from_id(state_id))
@@ -928,7 +980,11 @@ fn convert_raw_rule_test(raw: RawRuleTest) -> Option<RuleTest> {
                     Block::from_name(name).or_else(|| Block::from_registry_key(name))?;
                 Some(RuleTest::BlockStateMatch(BlockStateMatch {
                     block_id: block_obj.id,
-                    properties: raw_state.properties.into_iter().collect(),
+                    properties: raw_state
+                        .properties
+                        .into_iter()
+                        .filter_map(|(k, v)| Property::from_str_pair(&k, &v))
+                        .collect(),
                 }))
             } else if let Some(b) = block {
                 let block_name = b.strip_prefix("minecraft:").unwrap_or(&b);
@@ -963,7 +1019,11 @@ fn convert_raw_rule_test(raw: RawRuleTest) -> Option<RuleTest> {
                 Some(RuleTest::RandomBlockStateMatch {
                     match_state: BlockStateMatch {
                         block_id: block_obj.id,
-                        properties: raw_state.properties.into_iter().collect(),
+                        properties: raw_state
+                            .properties
+                            .into_iter()
+                            .filter_map(|(k, v)| Property::from_str_pair(&k, &v))
+                            .collect(),
                     },
                     probability,
                 })
@@ -979,7 +1039,9 @@ fn convert_raw_rule_test(raw: RawRuleTest) -> Option<RuleTest> {
                 None
             }
         }
-        RawRuleTest::TagMatch { tag } => Some(RuleTest::TagMatch(tag)),
+        RawRuleTest::TagMatch { tag } => {
+            Some(RuleTest::TagMatch(BlockTagFilter::from_tag_str(&tag)))
+        }
     }
 }
 
@@ -1030,13 +1092,13 @@ fn convert_raw_processor(raw: RawProcessor) -> Option<StructureProcessor> {
             let rottable = rottable_blocks.and_then(|r| match r {
                 RawRottableBlocks::Single(s) => {
                     if s.starts_with('#') {
-                        Some(RottableBlocks::Tag(s))
+                        Some(RottableBlocks::Tag(BlockTagFilter::from_tag_str(&s)))
                     } else {
                         let name = s.strip_prefix("minecraft:").unwrap_or(&s);
                         Block::from_name(name)
                             .or_else(|| Block::from_registry_key(name))
                             .map(|b| RottableBlocks::Block(b.id))
-                            .or(Some(RottableBlocks::Tag(s)))
+                            .or_else(|| Some(RottableBlocks::Tag(BlockTagFilter::from_tag_str(&s))))
                     }
                 }
                 RawRottableBlocks::List(list) => {
@@ -1074,7 +1136,13 @@ fn convert_raw_processor(raw: RawProcessor) -> Option<StructureProcessor> {
                             properties: if raw_state.properties.is_empty() {
                                 None
                             } else {
-                                Some(raw_state.properties.into_iter().collect())
+                                Some(
+                                    raw_state
+                                        .properties
+                                        .into_iter()
+                                        .filter_map(|(k, v)| Property::from_str_pair(&k, &v))
+                                        .collect(),
+                                )
                             },
                         })
                     }
@@ -1102,7 +1170,9 @@ fn convert_raw_processor(raw: RawProcessor) -> Option<StructureProcessor> {
             };
             Some(StructureProcessor::Gravity { heightmap, offset })
         }
-        RawProcessor::ProtectedBlocks { value } => Some(StructureProcessor::ProtectedBlocks(value)),
+        RawProcessor::ProtectedBlocks { value } => Some(StructureProcessor::ProtectedBlocks(
+            BlockTagFilter::from_tag_str(&value),
+        )),
         RawProcessor::BlackstoneReplace => Some(StructureProcessor::BlackstoneReplace),
         RawProcessor::JigsawReplacement => Some(StructureProcessor::JigsawReplacement),
         RawProcessor::LavaSubmergedBlock => Some(StructureProcessor::LavaSubmergedBlock),
@@ -1191,10 +1261,7 @@ fn convert_static_rule_test(rule: &StaticRuleTest) -> RuleTest {
             properties,
         } => RuleTest::BlockStateMatch(BlockStateMatch {
             block_id: *block_id,
-            properties: properties
-                .iter()
-                .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
-                .collect(),
+            properties: properties.to_vec(),
         }),
         StaticRuleTest::RandomBlockMatch { block, probability } => RuleTest::RandomBlockMatch {
             block: *block,
@@ -1207,14 +1274,11 @@ fn convert_static_rule_test(rule: &StaticRuleTest) -> RuleTest {
         } => RuleTest::RandomBlockStateMatch {
             match_state: BlockStateMatch {
                 block_id: *block_id,
-                properties: properties
-                    .iter()
-                    .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
-                    .collect(),
+                properties: properties.to_vec(),
             },
             probability: *probability,
         },
-        StaticRuleTest::TagMatch(tag) => RuleTest::TagMatch((*tag).to_string()),
+        StaticRuleTest::TagMatch(tag) => RuleTest::TagMatch(BlockTagFilter::Static(tag.1)),
     }
 }
 
@@ -1299,7 +1363,9 @@ impl StructureProcessor {
             } => Self::BlockRot {
                 integrity: *integrity,
                 rottable_blocks: rottable_blocks.as_ref().map(|r| match r {
-                    StaticRottableBlocks::Tag(t) => RottableBlocks::Tag((*t).to_string()),
+                    StaticRottableBlocks::Tag(t) => {
+                        RottableBlocks::Tag(BlockTagFilter::Static(t.1))
+                    }
                     StaticRottableBlocks::Block(b) => RottableBlocks::Block(*b),
                     StaticRottableBlocks::List(l) => RottableBlocks::List(l.to_vec()),
                 }),
@@ -1312,11 +1378,7 @@ impl StructureProcessor {
                     .iter()
                     .map(|b| IgnoredBlock {
                         block_id: b.block_id,
-                        properties: b.properties.map(|p| {
-                            p.iter()
-                                .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
-                                .collect()
-                        }),
+                        properties: b.properties.map(<[Property]>::to_vec),
                     })
                     .collect(),
             ),
@@ -1333,7 +1395,9 @@ impl StructureProcessor {
                 },
                 offset: *offset,
             },
-            StaticProcessor::ProtectedBlocks(tag) => Self::ProtectedBlocks((*tag).to_string()),
+            StaticProcessor::ProtectedBlocks(tag) => {
+                Self::ProtectedBlocks(BlockTagFilter::Static(tag.1))
+            }
             StaticProcessor::BlackstoneReplace => Self::BlackstoneReplace,
             StaticProcessor::JigsawReplacement => Self::JigsawReplacement,
             StaticProcessor::LavaSubmergedBlock => Self::LavaSubmergedBlock,
@@ -1435,16 +1499,17 @@ mod tests {
 
     #[test]
     fn blackstone_replace_maps_stone_stairs_and_slabs() {
+        use pumpkin_data::block_properties::{Facing, Half, SlabType};
         use pumpkin_util::random::legacy_rand::LegacyRand;
 
         let stairs_state = BlockState::from_id(
             Block::STONE_STAIRS
-                .from_properties(&[("facing", "west"), ("half", "top")])
+                .from_properties(&[Property::Facing(Facing::West), Property::Half(Half::Top)])
                 .to_state_id(&Block::STONE_STAIRS),
         );
         let slab_state = BlockState::from_id(
             Block::SMOOTH_STONE_SLAB
-                .from_properties(&[("type", "top")])
+                .from_properties(&[Property::SlabType(SlabType::Top)])
                 .to_state_id(&Block::SMOOTH_STONE_SLAB),
         );
 
@@ -1472,8 +1537,8 @@ mod tests {
             .properties(state.id)
             .map(|p| p.to_props())
             .unwrap_or_default();
-        assert!(out_props.contains(&("facing", "west")));
-        assert!(out_props.contains(&("half", "top")));
+        assert!(out_props.contains(&Property::Facing(Facing::West)));
+        assert!(out_props.contains(&Property::Half(Half::Top)));
 
         let mut state = slab_state;
         assert!(
@@ -1494,7 +1559,7 @@ mod tests {
             .properties(state.id)
             .map(|p| p.to_props())
             .unwrap_or_default();
-        assert!(out_props.contains(&("type", "top")));
+        assert!(out_props.contains(&Property::SlabType(SlabType::Top)));
 
         let mut state = Block::INFESTED_STONE.default_state;
         assert!(

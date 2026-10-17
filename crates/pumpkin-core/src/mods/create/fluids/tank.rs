@@ -763,11 +763,9 @@ fn boiler_heat_at(world: &World, pos: &BlockPos) -> Option<i32> {
         || block.id == Block::FIRE.id
         || block.id == Block::SOUL_FIRE.id
         || (matches!(block.id, id if id == Block::CAMPFIRE.id || id == Block::SOUL_CAMPFIRE.id)
-            && block.properties(state.id).is_some_and(|p| {
-                p.to_props()
-                    .iter()
-                    .any(|(k, v)| *k == "lit" && *v == "true")
-            }))
+            && block
+                .properties(state.id)
+                .is_some_and(|p| p.to_props().contains(&pumpkin_data::Property::Lit(true))))
         || mods::block_has_tag(block, "create:passive_boiler_heaters")
     {
         return Some(0);

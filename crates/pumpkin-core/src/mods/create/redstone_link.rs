@@ -1237,10 +1237,14 @@ impl BlockBehaviour for LecternControllerBlock {
             let state = args.world.get_block_state_id(args.position);
             let facing = facing_of(state).unwrap_or(BlockDirection::North);
             let powered = flag(state, "powered");
+            let facing_prop = pumpkin_data::Property::from_str_pair("facing", direction_name(facing))
+                .unwrap_or(pumpkin_data::Property::Facing(
+                    pumpkin_data::block_properties::Facing::North,
+                ));
             let vanilla_props = Block::LECTERN.from_properties(&[
-                ("facing", direction_name(facing)),
-                ("has_book", "false"),
-                ("powered", bool_str(powered)),
+                facing_prop,
+                pumpkin_data::Property::HasBook(false),
+                pumpkin_data::Property::Powered(powered),
             ]);
             let next_id = vanilla_props.to_state_id(&Block::LECTERN);
             args.world
@@ -1550,11 +1554,9 @@ impl ItemBehaviour for LinkedControllerItem {
         }
         let world = player.world();
         let state = world.get_block_state_id(&location);
-        let has_book = block.properties(state).is_some_and(|p| {
-            p.to_props()
-                .iter()
-                .any(|(k, v)| *k == "has_book" && *v == "true")
-        });
+        let has_book = block
+            .properties(state)
+            .is_some_and(|p| p.to_props().contains(&pumpkin_data::Property::HasBook(true)));
         if has_book {
             return BlockActionResult::Pass;
         }
@@ -1565,16 +1567,14 @@ impl ItemBehaviour for LinkedControllerItem {
             .properties(state)
             .and_then(|p| {
                 p.to_props()
-                    .iter()
-                    .find(|(k, _)| *k == "facing")
-                    .map(|(_, v)| *v)
+                    .into_iter()
+                    .find(|prop| prop.key_str() == "facing")
+                    .map(pumpkin_data::Property::value_str)
             })
             .unwrap_or("north");
-        let powered = block.properties(state).is_some_and(|p| {
-            p.to_props()
-                .iter()
-                .any(|(k, v)| *k == "powered" && *v == "true")
-        });
+        let powered = block
+            .properties(state)
+            .is_some_and(|p| p.to_props().contains(&pumpkin_data::Property::Powered(true)));
         let next = set_props(
             lc_block,
             lc_block.default_state.id,

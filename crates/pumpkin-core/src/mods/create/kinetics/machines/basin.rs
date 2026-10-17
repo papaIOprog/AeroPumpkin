@@ -800,12 +800,9 @@ pub fn heat_level_of(world: &World, position: &BlockPos) -> HeatLevel {
         return level;
     }
     let lit = !block.has_tag(&tag::Block::MINECRAFT_CAMPFIRES)
-        || block.properties(state.id).is_some_and(|props| {
-            props
-                .to_props()
-                .iter()
-                .any(|(key, value)| *key == "lit" && *value == "true")
-        });
+        || block
+            .properties(state.id)
+            .is_some_and(|props| props.to_props().contains(&pumpkin_data::Property::Lit(true)));
     if lit && mods::block_has_tag(block, "create:passive_boiler_heaters") {
         HeatLevel::Smouldering
     } else {

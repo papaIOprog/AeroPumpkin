@@ -230,8 +230,11 @@ pub struct PaletteEntry {
     /// The block name (e.g., "`minecraft:stone_bricks`").
     pub name: String,
 
-    /// Block state properties (e.g., [("facing", "north"), ("lit", "false")]).
-    pub properties: Vec<(String, String)>,
+    /// Block state properties.
+    pub properties: Vec<pumpkin_data::Property>,
+
+    /// Raw `(key, value)` properties for modded blocks not represented in vanilla's `Property`.
+    pub extra_properties: Vec<(String, String)>,
 }
 
 impl PaletteEntry {
@@ -241,13 +244,37 @@ impl PaletteEntry {
         Self {
             name,
             properties: Vec::new(),
+            extra_properties: Vec::new(),
         }
     }
 
     /// Creates a new palette entry with the given properties.
     #[must_use]
-    pub const fn with_properties(name: String, properties: Vec<(String, String)>) -> Self {
-        Self { name, properties }
+    pub const fn with_properties(name: String, properties: Vec<pumpkin_data::Property>) -> Self {
+        Self {
+            name,
+            properties,
+            extra_properties: Vec::new(),
+        }
+    }
+
+    /// Creates a new palette entry from raw `(key, value)` string pairs (preserving modded properties).
+    #[must_use]
+    pub fn with_raw_properties(name: String, raw: Vec<(String, String)>) -> Self {
+        let mut properties = Vec::new();
+        let mut extra_properties = Vec::new();
+        for (key, value) in raw {
+            if let Some(prop) = pumpkin_data::Property::from_str_pair(&key, &value) {
+                properties.push(prop);
+            } else {
+                extra_properties.push((key, value));
+            }
+        }
+        Self {
+            name,
+            properties,
+            extra_properties,
+        }
     }
 
     /// Parses a block state string (e.g. "`minecraft:oak_log`[axis=x]") into a palette entry.
@@ -259,16 +286,26 @@ impl PaletteEntry {
                 let name = s[..bracket_pos].to_string();
                 let end_bracket = s.rfind(']').unwrap_or(s.len());
                 let props_str = &s[bracket_pos + 1..end_bracket];
-                let properties = props_str
-                    .split(',')
-                    .filter_map(|p| {
-                        let mut parts = p.split('=');
-                        let key = parts.next()?.trim().to_string();
-                        let value = parts.next()?.trim().to_string();
-                        Some((key, value))
-                    })
-                    .collect();
-                Self { name, properties }
+                let mut properties = Vec::new();
+                let mut extra_properties = Vec::new();
+                for p in props_str.split(',') {
+                    let mut parts = p.split('=');
+                    let (Some(key), Some(value)) = (parts.next(), parts.next()) else {
+                        continue;
+                    };
+                    let key = key.trim();
+                    let value = value.trim();
+                    if let Some(prop) = pumpkin_data::Property::from_str_pair(key, value) {
+                        properties.push(prop);
+                    } else {
+                        extra_properties.push((key.to_string(), value.to_string()));
+                    }
+                }
+                Self {
+                    name,
+                    properties,
+                    extra_properties,
+                }
             },
         )
     }
@@ -302,6 +339,7 @@ impl PaletteEntry {
         Self {
             name: self.name.clone(),
             properties,
+            extra_properties: self.extra_properties.clone(),
         }
     }
 
@@ -310,9 +348,12 @@ impl PaletteEntry {
     pub fn to_nbt_compound(&self) -> NbtCompound {
         let mut compound = NbtCompound::new();
         compound.put_string("id", self.name.clone());
-        if !self.properties.is_empty() {
+        if !self.properties.is_empty() || !self.extra_properties.is_empty() {
             let mut props = NbtCompound::new();
-            for (k, v) in &self.properties {
+            for p in &self.properties {
+                props.put_string(p.key_str(), p.value_str().to_string());
+            }
+            for (k, v) in &self.extra_properties {
                 props.put_string(k, v.clone());
             }
             compound.put_compound("properties", props);
@@ -329,24 +370,28 @@ impl PaletteEntry {
             .ok_or(TemplateError::MissingField("palette.id"))?
             .to_string();
 
-        let properties: Vec<(String, String)> = entry_compound
+        let mut properties = Vec::new();
+        let mut extra_properties = Vec::new();
+        if let Some(props_compound) = entry_compound
             .get_compound("properties")
             .or_else(|| entry_compound.get_compound("Properties"))
-            .map_or_else(Vec::new, |props_compound| {
-                props_compound
-                    .child_tags
-                    .iter()
-                    .filter_map(|(key, value)| {
-                        if let NbtTag::String(v) = value {
-                            Some((key.to_string(), v.to_string()))
-                        } else {
-                            None
-                        }
-                    })
-                    .collect()
-            });
+        {
+            for (key, value) in &props_compound.child_tags {
+                if let NbtTag::String(v) = value {
+                    if let Some(prop) = pumpkin_data::Property::from_str_pair(key, v) {
+                        properties.push(prop);
+                    } else {
+                        extra_properties.push((key.to_string(), v.to_string()));
+                    }
+                }
+            }
+        }
 
-        Ok(Self { name, properties })
+        Ok(Self {
+            name,
+            properties,
+            extra_properties,
+        })
     }
 }
 
@@ -918,18 +963,21 @@ impl StructureTemplate {
 
     #[must_use]
     pub fn get_default_joint_type(state: &PaletteEntry) -> JigsawJointType {
-        if let Some((_, orientation)) = state.properties.iter().find(|(k, _)| k == "orientation") {
-            let front = orientation
-                .split('_')
-                .next()
-                .unwrap_or(orientation.as_str());
-            match front {
-                "north" | "south" | "east" | "west" => JigsawJointType::Aligned,
+        use pumpkin_data::block_properties::{Orientation, Property};
+        state
+            .properties
+            .iter()
+            .find_map(|p| match p {
+                Property::Orientation(o) => Some(*o),
+                _ => None,
+            })
+            .map_or(JigsawJointType::Rollable, |orientation| match orientation {
+                Orientation::NorthUp
+                | Orientation::SouthUp
+                | Orientation::EastUp
+                | Orientation::WestUp => JigsawJointType::Aligned,
                 _ => JigsawJointType::Rollable,
-            }
-        } else {
-            JigsawJointType::Rollable
-        }
+            })
     }
 
     /// Loads a structure template from gzipped NBT bytes.
@@ -987,15 +1035,7 @@ impl StructureTemplate {
         for static_palette in static_template.palettes {
             let palette_entries: Vec<PaletteEntry> = static_palette
                 .iter()
-                .map(|p| {
-                    PaletteEntry::with_properties(
-                        p.name.to_string(),
-                        p.properties
-                            .iter()
-                            .map(|(k, v)| (k.to_string(), v.to_string()))
-                            .collect(),
-                    )
-                })
+                .map(|p| PaletteEntry::with_properties(p.name.to_string(), p.properties.to_vec()))
                 .collect();
 
             let mut block_info_list = Vec::with_capacity(block_count);
@@ -1404,6 +1444,8 @@ impl StructureTemplate {
 
 #[cfg(test)]
 mod tests {
+    use pumpkin_data::block_properties::{Facing, Half, Property};
+
     use super::*;
 
     #[test]
@@ -1415,8 +1457,8 @@ mod tests {
         let entry_with_props = PaletteEntry::with_properties(
             "minecraft:oak_stairs".to_string(),
             vec![
-                ("facing".to_string(), "north".to_string()),
-                ("half".to_string(), "bottom".to_string()),
+                Property::Facing(Facing::North),
+                Property::Half(Half::Bottom),
             ],
         );
         assert_eq!(entry_with_props.properties.len(), 2);

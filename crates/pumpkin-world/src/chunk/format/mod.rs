@@ -117,17 +117,20 @@ fn palette_entry(id: BlockStateId) -> pumpkin_nbt::tag::NbtTag {
     comp.put_string("Name", name);
     // A mod's states are the profile's to read; vanilla's the block's.
     let modded = pumpkin_data::mods::state_props(id);
-    let vanilla = block
-        .properties(id)
-        .map_or_else(Vec::new, |props| props.to_props());
-    let props: Vec<(&str, &str)> = if modded.is_empty() {
-        vanilla.iter().map(|(key, value)| (*key, *value)).collect()
+    if modded.is_empty() {
+        if let Some(props) = block.properties(id) {
+            let prop_vec = props.to_props();
+            if !prop_vec.is_empty() {
+                let mut props_comp = NbtCompound::new();
+                for p in prop_vec {
+                    props_comp.put_string(p.key_str(), p.value_str().to_owned());
+                }
+                comp.put_compound("Properties", props_comp);
+            }
+        }
     } else {
-        modded.to_vec()
-    };
-    if !props.is_empty() {
         let mut props_comp = NbtCompound::new();
-        for (key, value) in props {
+        for &(key, value) in modded {
             props_comp.put_string(key, value.to_owned());
         }
         comp.put_compound("Properties", props_comp);
@@ -1285,10 +1288,10 @@ mod tests {
 
         let repeater_state = Block::REPEATER
             .from_properties(&[
-                ("facing", "north"),
-                ("delay", "2"),
-                ("locked", "false"),
-                ("powered", "false"),
+                pumpkin_data::Property::Facing(pumpkin_data::block_properties::Facing::North),
+                pumpkin_data::Property::Delay(2),
+                pumpkin_data::Property::Locked(false),
+                pumpkin_data::Property::Powered(false),
             ])
             .to_state_id(&Block::REPEATER);
         assert_eq!(result[1], repeater_state);

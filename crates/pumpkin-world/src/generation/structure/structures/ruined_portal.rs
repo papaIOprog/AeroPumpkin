@@ -458,25 +458,24 @@ impl RuinedPortalPiece {
         region: &mut impl BlockPlacer,
         pos: Vector3<i32>,
     ) {
+        use pumpkin_data::Property;
         let state_id = region.get_block_state(&pos);
         let state = state_id.to_state();
         if !state.is_air() && state_id.to_block_id() != Block::VINE.id {
             let dir_idx = random.next_bounded_i32(4);
             // `Plane.HORIZONTAL`: north, east, south, west; the vine grows on the opposite face.
             let (dir, dir_offset, vine_face) = match dir_idx {
-                0 => (BlockDirection::North, Vector3::new(0, 0, -1), "south"),
-                1 => (BlockDirection::East, Vector3::new(1, 0, 0), "west"),
-                2 => (BlockDirection::South, Vector3::new(0, 0, 1), "north"),
-                _ => (BlockDirection::West, Vector3::new(-1, 0, 0), "east"),
+                0 => (BlockDirection::North, Vector3::new(0, 0, -1), Property::South(true)),
+                1 => (BlockDirection::East, Vector3::new(1, 0, 0), Property::West(true)),
+                2 => (BlockDirection::South, Vector3::new(0, 0, 1), Property::North(true)),
+                _ => (BlockDirection::West, Vector3::new(-1, 0, 0), Property::East(true)),
             };
             let neighbor_pos = pos + dir_offset;
             // Vanilla `Block.isFaceFull` of the support block's collision shape on `dir`.
             if region.get_block_state(&neighbor_pos).to_state().is_air() && state.is_side_solid(dir)
             {
-                let entry = PaletteEntry::with_properties(
-                    "minecraft:vine".to_string(),
-                    vec![(vine_face.to_string(), "true".to_string())],
-                );
+                let entry =
+                    PaletteEntry::with_properties("minecraft:vine".to_string(), vec![vine_face]);
                 if let Some(vine_state) =
                     BlockStateResolver::resolve(&entry, Rotation::None, Mirror::None)
                 {
@@ -498,7 +497,7 @@ impl RuinedPortalPiece {
             if region.get_block_state(&above).to_state().is_air() {
                 let entry = PaletteEntry::with_properties(
                     "minecraft:jungle_leaves".to_string(),
-                    vec![("persistent".to_string(), "true".to_string())],
+                    vec![pumpkin_data::Property::Persistent(true)],
                 );
                 if let Some(leaves_state) =
                     BlockStateResolver::resolve(&entry, Rotation::None, Mirror::None)
@@ -681,7 +680,9 @@ fn make_settings(
             mossiness: properties.mossiness,
         })
         .add_processor(StructureProcessor::ProtectedBlocks(
-            "#minecraft:features_cannot_replace".to_string(),
+            crate::generation::structure::template::processor::BlockTagFilter::Static(
+                pumpkin_data::tag::Block::MINECRAFT_FEATURES_CANNOT_REPLACE.1,
+            ),
         ))
         .add_processor(StructureProcessor::LavaSubmergedBlock);
 

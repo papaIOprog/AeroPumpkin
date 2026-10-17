@@ -443,16 +443,15 @@ fn can_attach_vertically(
         return true;
     }
     if side_block.name == "chain" || side_block.name == "minecraft:chain" {
-        return side_block
-            .properties(side_state.id)
-            .is_some_and(|p| p.to_props().iter().any(|(k, v)| *k == "axis" && *v == "y"));
+        return side_block.properties(side_state.id).is_some_and(|p| {
+            p.to_props()
+                .contains(&pumpkin_data::Property::Axis(pumpkin_data::block_properties::Axis::Y))
+        });
     }
     if side_block.name == "lantern" || side_block.name == "minecraft:lantern" {
-        let hanging = side_block.properties(side_state.id).is_some_and(|p| {
-            p.to_props()
-                .iter()
-                .any(|(k, v)| *k == "hanging" && *v == "true")
-        });
+        let hanging = side_block
+            .properties(side_state.id)
+            .is_some_and(|p| p.to_props().contains(&pumpkin_data::Property::Hanging(true)));
         return (d == BlockDirection::Down) == hanging;
     }
     if side_block.name == PLACARD && connected_direction(side_state.id) == Some(d) {

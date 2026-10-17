@@ -308,12 +308,9 @@ fn cooking_result(world: &World, item: &Item, kind: CookingKind) -> Option<ItemS
 
 fn is_unlit_campfire(block: &Block, state_id: BlockStateId) -> bool {
     block.has_tag(&tag::Block::MINECRAFT_CAMPFIRES)
-        && block.properties(state_id).is_some_and(|props| {
-            props
-                .to_props()
-                .iter()
-                .any(|(key, value)| *key == "lit" && *value == "false")
-        })
+        && block
+            .properties(state_id)
+            .is_some_and(|props| props.to_props().contains(&pumpkin_data::Property::Lit(false)))
 }
 
 /// `FanProcessing.applyProcessing(TransportedItemStack, ...)`.

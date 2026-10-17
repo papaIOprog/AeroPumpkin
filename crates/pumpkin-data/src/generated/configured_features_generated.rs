@@ -765,7 +765,7 @@ fn build_configured_features()
                                 ],
                             },
                         )),
-                        property: "age".to_string(),
+                        property: pumpkin_data::block_properties::PropertyKey::Age,
                         values: IntProvider::Object(NormalIntProvider::Uniform(
                             UniformIntProvider {
                                 min_inclusive: 23i32,
@@ -877,7 +877,7 @@ fn build_configured_features()
                                 ],
                             },
                         )),
-                        property: "age".to_string(),
+                        property: pumpkin_data::block_properties::PropertyKey::Age,
                         values: IntProvider::Object(NormalIntProvider::Uniform(
                             UniformIntProvider {
                                 min_inclusive: 23i32,
@@ -3554,7 +3554,7 @@ fn build_configured_features()
                                     .get_state()
                                 },
                             })),
-                            property: "age".to_string(),
+                            property: pumpkin_data::block_properties::PropertyKey::Age,
                             values: IntProvider::Object(NormalIntProvider::Uniform(
                                 UniformIntProvider {
                                     min_inclusive: 0i32,
@@ -6466,7 +6466,7 @@ fn build_configured_features()
                                     .get_state()
                                 },
                             })),
-                            property: "age".to_string(),
+                            property: pumpkin_data::block_properties::PropertyKey::Age,
                             values: IntProvider::Object(NormalIntProvider::Uniform(
                                 UniformIntProvider {
                                     min_inclusive: 0i32,

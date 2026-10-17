@@ -222,23 +222,13 @@ pub(super) fn pave_state_for(stack: &ItemStack) -> Option<BlockStateId> {
     if block.name.ends_with("_slab")
         && let Some(props) = block.properties(block.default_state.id)
     {
-        let mut pairs: Vec<(&str, &str)> = props.to_props().into_iter().collect();
-        for (k, v) in &mut pairs {
-            if *k == "type" {
-                *v = "double";
+        let mut props_list = props.to_props();
+        for p in &mut props_list {
+            if let pumpkin_data::Property::SlabType(t) = p {
+                *t = pumpkin_data::block_properties::SlabType::Double;
             }
         }
-        for state in block.states {
-            if let Some(sp) = block.properties(state.id) {
-                let sp = sp.to_props();
-                if pairs
-                    .iter()
-                    .all(|(k, v)| sp.iter().any(|(sk, sv)| sk == k && sv == v))
-                {
-                    return Some(state.id);
-                }
-            }
-        }
+        return Some(block.from_properties(&props_list).to_state_id(block));
     }
     (block.default_state.is_full_cube()
         && block

@@ -213,9 +213,9 @@ fn stair_facing_and_half(
     let props = block.properties(state_id)?.to_props();
     let facing = props
         .iter()
-        .find(|(k, _)| *k == "facing")
-        .and_then(|(_, v)| dir_of(v))?;
-    let half = match props.iter().find(|(k, _)| *k == "half")?.1 {
+        .find(|p| p.key_str() == "facing")
+        .and_then(|p| dir_of(p.value_str()))?;
+    let half = match props.iter().find(|p| p.key_str() == "half")?.value_str() {
         "top" => "top",
         _ => "bottom",
     };

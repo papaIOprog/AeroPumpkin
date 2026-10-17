@@ -13,7 +13,7 @@ use std::sync::OnceLock;
 #[cfg(feature = "block")]
 use crate::block_properties::COLLISION_SHAPES;
 #[cfg(feature = "block")]
-use crate::block_rotation::{Mirror, Rotation, transform_block_properties};
+use crate::block_rotation::{Mirror, Rotation, transform_modded_block_properties};
 #[cfg(feature = "block")]
 use crate::block_state::PistonBehavior;
 #[cfg(feature = "entity_type")]
@@ -478,7 +478,7 @@ pub(crate) fn state_rotated(
     if props.is_empty() {
         return None;
     }
-    let turned = transform_block_properties(block.name, props, rotation, mirror);
+    let turned = transform_modded_block_properties(block.name, props, rotation, mirror);
     if turned.is_empty() {
         return None;
     }

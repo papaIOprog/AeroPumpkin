@@ -4569,24 +4569,24 @@ fn harvest_at(world: &Arc<World>, pos: BlockPos, storages: &[Arc<MountedInventor
 /// Returns the replanted `BlockStateId` if `(block, state)` is a mature
 /// replantable crop (`HarvesterMovementBehaviour.isValidCrop` + `cutCrop`).
 fn harvest_crop_replant(block: &Block, state: BlockStateId) -> Option<BlockStateId> {
-    let (max_age, reset_age) = match block.name {
-        "wheat" | "carrots" | "potatoes" => ("7", "0"),
-        "beetroots" | "nether_wart" => ("3", "0"),
-        "sweet_berry_bush" => ("3", "1"),
-        "cocoa" => ("2", "0"),
-        "torchflower_crop" => ("1", "0"),
+    let (max_age, reset_age): (u8, u8) = match block.name {
+        "wheat" | "carrots" | "potatoes" => (7, 0),
+        "beetroots" | "nether_wart" => (3, 0),
+        "sweet_berry_bush" => (3, 1),
+        "cocoa" => (2, 0),
+        "torchflower_crop" => (1, 0),
         _ => return None,
     };
-    let props = block.properties(state)?.to_props();
-    let is_mature = props.iter().any(|(k, v)| *k == "age" && *v == max_age);
-    if !is_mature {
+    let mut props = block.properties(state)?.to_props();
+    let age = props.iter_mut().find_map(|p| match p {
+        pumpkin_data::Property::Age(a) => Some(a),
+        _ => None,
+    })?;
+    if *age != max_age {
         return None;
     }
-    let next_props: Vec<(&str, &str)> = props
-        .iter()
-        .map(|(k, v)| (*k, if *k == "age" { reset_age } else { *v }))
-        .collect();
-    Some(block.from_properties(&next_props).to_state_id(block))
+    *age = reset_age;
+    Some(block.from_properties(&props).to_state_id(block))
 }
 
 fn crop_seed_item(block: &Block) -> Option<&'static pumpkin_data::item::Item> {
@@ -5027,7 +5027,10 @@ pub(in crate::mods) fn block_state_to_nbt(id: BlockStateId) -> NbtTag {
         .properties(id)
         .map_or_else(Vec::new, |props| props.to_props());
     let props: Vec<(&str, &str)> = if modded.is_empty() {
-        vanilla.iter().map(|(k, v)| (*k, *v)).collect()
+        vanilla
+            .iter()
+            .map(|p| (p.key_str(), p.value_str()))
+            .collect()
     } else {
         modded.to_vec()
     };
@@ -5081,14 +5084,16 @@ pub(in crate::mods) fn nbt_to_block_state(nbt: &NbtCompound) -> Option<BlockStat
     let mut target: Vec<(&str, String)> = default_props
         .to_props()
         .into_iter()
-        .map(|(k, v)| (k, v.to_owned()))
+        .map(|p| (p.key_str(), p.value_str().to_owned()))
         .collect();
     for (k, v) in pairs {
         if let Some(slot) = target.iter_mut().find(|(key, _)| *key == k) {
             let valid_value = block.states.iter().any(|state| {
-                block
-                    .properties(state.id)
-                    .is_some_and(|p| p.to_props().iter().any(|(pk, pv)| *pk == k && *pv == v))
+                block.properties(state.id).is_some_and(|p| {
+                    p.to_props()
+                        .iter()
+                        .any(|prop| prop.key_str() == k && prop.value_str() == v)
+                })
             });
             if valid_value {
                 v.clone_into(&mut slot.1);
@@ -5099,10 +5104,11 @@ pub(in crate::mods) fn nbt_to_block_state(nbt: &NbtCompound) -> Option<BlockStat
     for state in block.states {
         if let Some(props) = block.properties(state.id) {
             let state_props = props.to_props();
-            if target_refs
-                .iter()
-                .all(|(k, v)| state_props.iter().any(|(pk, pv)| pk == k && pv == v))
-            {
+            if target_refs.iter().all(|(k, v)| {
+                state_props
+                    .iter()
+                    .any(|prop| prop.key_str() == *k && prop.value_str() == *v)
+            }) {
                 return Some(state.id);
             }
         }
@@ -5807,8 +5813,7 @@ fn is_waterlogged(block: &Block, state_id: BlockStateId) -> bool {
     block.properties(state_id).is_some_and(|props| {
         props
             .to_props()
-            .iter()
-            .any(|(k, v)| *k == "waterlogged" && *v == "true")
+            .contains(&pumpkin_data::Property::Waterlogged(true))
     })
 }
 
@@ -6156,7 +6161,7 @@ mod tests {
         assert!(
             decoded_props
                 .iter()
-                .any(|(k, v)| *k == "facing" && *v == "east")
+                .any(|p| p.key_str() == "facing" && p.value_str() == "east")
         );
     }
 }

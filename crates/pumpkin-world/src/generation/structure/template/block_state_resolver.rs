@@ -107,34 +107,49 @@ impl BlockStateResolver {
         };
 
         // If no properties, return default state
-        if entry.properties.is_empty() {
+        if entry.properties.is_empty() && entry.extra_properties.is_empty() {
             return Some(block.default_state);
         }
 
         // Transform properties for rotation/mirror using the unified vanilla logic
-        let transformed_props = pumpkin_data::transform_block_properties(
-            block.name,
-            &entry.properties,
-            rotation,
-            mirror,
-        );
-
-        // Convert to the format expected by from_properties
-        let props_slice = transformed_props
-            .iter()
-            .map(|(key, value)| (key.as_str(), value.as_str()))
-            .collect::<Vec<_>>();
-
-        // Get the state ID from properties. A mod's states are the
-        // profile's to read; the block's own knowledge ends with vanilla's.
-        let state = pumpkin_data::mods::state_with(block, &props_slice).map_or_else(
-            || {
-                let props_box = block.from_properties(&props_slice);
-                let state_id = props_box.to_state_id(block);
-                BlockState::from_id(state_id)
-            },
-            |state| state,
-        );
+        let state = if block.properties(block.default_state.id).is_some() {
+            let state_id = if rotation == Rotation::None && mirror == Mirror::None {
+                block.from_properties(&entry.properties).to_state_id(block)
+            } else {
+                let transformed_props = pumpkin_data::transform_block_properties(
+                    &entry.name,
+                    &entry.properties,
+                    rotation,
+                    mirror,
+                );
+                block.from_properties(&transformed_props).to_state_id(block)
+            };
+            BlockState::from_id(state_id)
+        } else {
+            // A mod's states are the profile's to read; vanilla's the block's.
+            let raw_pairs: Vec<(&str, &str)> = entry
+                .properties
+                .iter()
+                .map(|p| (p.key_str(), p.value_str()))
+                .chain(
+                    entry
+                        .extra_properties
+                        .iter()
+                        .map(|(k, v)| (k.as_str(), v.as_str())),
+                )
+                .collect();
+            let transformed = pumpkin_data::block_rotation::transform_modded_block_properties(
+                block.name,
+                &raw_pairs,
+                rotation,
+                mirror,
+            );
+            let props_slice: Vec<(&str, &str)> = transformed
+                .iter()
+                .map(|(k, v)| (k.as_str(), v.as_str()))
+                .collect();
+            pumpkin_data::mods::state_with(block, &props_slice).unwrap_or(block.default_state)
+        };
 
         Some(state)
     }
@@ -148,6 +163,10 @@ impl BlockStateResolver {
 
 #[cfg(test)]
 mod tests {
+    use pumpkin_data::block_properties::{
+        DoorHinge, DoubleBlockHalf, Facing, Half, Property, StairsShape,
+    };
+
     use super::*;
 
     #[test]
@@ -162,10 +181,10 @@ mod tests {
         let entry = PaletteEntry::with_properties(
             "minecraft:oak_stairs".to_string(),
             vec![
-                ("facing".to_string(), "north".to_string()),
-                ("half".to_string(), "bottom".to_string()),
-                ("shape".to_string(), "straight".to_string()),
-                ("waterlogged".to_string(), "false".to_string()),
+                Property::Facing(Facing::North),
+                Property::Half(Half::Bottom),
+                Property::StairsShape(StairsShape::Straight),
+                Property::Waterlogged(false),
             ],
         );
         let state = BlockStateResolver::resolve_simple(&entry);
@@ -176,26 +195,19 @@ mod tests {
     fn rotation_transforms_facing() {
         let entry = PaletteEntry::with_properties(
             "minecraft:furnace".to_string(),
-            vec![
-                ("facing".to_string(), "north".to_string()),
-                ("lit".to_string(), "false".to_string()),
-            ],
+            vec![Property::Facing(Facing::North), Property::Lit(false)],
         );
 
         // Get state with rotation
         let rotated = BlockStateResolver::resolve(&entry, Rotation::Clockwise90, Mirror::None);
         assert!(rotated.is_some());
-
-        // The rotated block should have facing=east after 90 degree clockwise rotation
-        // We can't easily verify the exact facing here without more infrastructure,
-        // but we can verify it resolves successfully
     }
 
     #[test]
     fn a_modded_block_keeps_its_properties_through_a_palette_entry() {
         install_test_profile();
         let block = Block::from_registry_key("test:spring").expect("the profile's spring");
-        let entry = PaletteEntry::with_properties(
+        let entry = PaletteEntry::with_raw_properties(
             "test:spring".to_string(),
             vec![
                 ("facing".to_string(), "east".to_string()),
@@ -226,10 +238,10 @@ mod tests {
         let entry = PaletteEntry::with_properties(
             "minecraft:oak_stairs".to_string(),
             vec![
-                ("facing".to_string(), "north".to_string()),
-                ("half".to_string(), "bottom".to_string()),
-                ("shape".to_string(), "inner_left".to_string()),
-                ("waterlogged".to_string(), "false".to_string()),
+                Property::Facing(Facing::North),
+                Property::Half(Half::Bottom),
+                Property::StairsShape(StairsShape::InnerLeft),
+                Property::Waterlogged(false),
             ],
         );
 
@@ -242,10 +254,10 @@ mod tests {
         let target_entry = PaletteEntry::with_properties(
             "minecraft:oak_stairs".to_string(),
             vec![
-                ("facing".to_string(), "west".to_string()),
-                ("half".to_string(), "bottom".to_string()),
-                ("shape".to_string(), "inner_right".to_string()),
-                ("waterlogged".to_string(), "false".to_string()),
+                Property::Facing(Facing::West),
+                Property::Half(Half::Bottom),
+                Property::StairsShape(StairsShape::InnerRight),
+                Property::Waterlogged(false),
             ],
         );
         let expected = BlockStateResolver::resolve_simple(&target_entry).unwrap();
@@ -257,11 +269,11 @@ mod tests {
         let entry = PaletteEntry::with_properties(
             "minecraft:oak_door".to_string(),
             vec![
-                ("facing".to_string(), "east".to_string()),
-                ("half".to_string(), "lower".to_string()),
-                ("hinge".to_string(), "left".to_string()),
-                ("open".to_string(), "false".to_string()),
-                ("powered".to_string(), "false".to_string()),
+                Property::Facing(Facing::East),
+                Property::DoubleBlockHalf(DoubleBlockHalf::Lower),
+                Property::Hinge(DoorHinge::Left),
+                Property::Open(false),
+                Property::Powered(false),
             ],
         );
 
@@ -272,11 +284,11 @@ mod tests {
         let target_entry = PaletteEntry::with_properties(
             "minecraft:oak_door".to_string(),
             vec![
-                ("facing".to_string(), "west".to_string()),
-                ("half".to_string(), "lower".to_string()),
-                ("hinge".to_string(), "right".to_string()),
-                ("open".to_string(), "false".to_string()),
-                ("powered".to_string(), "false".to_string()),
+                Property::Facing(Facing::West),
+                Property::DoubleBlockHalf(DoubleBlockHalf::Lower),
+                Property::Hinge(DoorHinge::Right),
+                Property::Open(false),
+                Property::Powered(false),
             ],
         );
         let expected = BlockStateResolver::resolve_simple(&target_entry).unwrap();

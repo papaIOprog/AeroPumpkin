@@ -556,9 +556,9 @@ fn straight_shape_of(block: &Block, state: BlockStateId) -> Option<&'static str>
         return matches!(shape, "east_west" | "north_south").then_some(shape);
     }
     let props = block.properties(state)?;
-    for (k, v) in props.to_props() {
-        if k == "shape" {
-            return match v {
+    for p in props.to_props() {
+        if p.key_str() == "shape" {
+            return match p.value_str() {
                 "east_west" => Some("east_west"),
                 "north_south" => Some("north_south"),
                 _ => None,

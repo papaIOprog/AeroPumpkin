@@ -427,9 +427,13 @@ fn props_of(block: &Block, id: BlockStateId) -> Vec<(&'static str, &'static str)
     if id.as_u16() >= BlockStateId::COUNT {
         return mods::state_props(id).to_vec();
     }
-    block
-        .properties(id)
-        .map_or_else(Vec::new, |props| props.to_props())
+    block.properties(id).map_or_else(Vec::new, |props| {
+        props
+            .to_props()
+            .into_iter()
+            .map(|p| (p.key_str(), p.value_str()))
+            .collect()
+    })
 }
 
 /// The state of `block` whose properties are exactly `props`.
@@ -438,7 +442,10 @@ fn state_with(block: &Block, props: &[(&'static str, &'static str)]) -> Option<B
     if first.id.as_u16() >= BlockStateId::COUNT {
         return mods::state_with(block, props).map(|state| state.id);
     }
-    let props: Vec<(&str, &str)> = props.iter().map(|(key, value)| (*key, *value)).collect();
+    let props: Vec<pumpkin_data::Property> = props
+        .iter()
+        .filter_map(|(key, value)| pumpkin_data::Property::from_str_pair(key, value))
+        .collect();
     Some(block.from_properties(&props).to_state_id(block))
 }
 
@@ -524,57 +531,71 @@ mod tests {
 
     #[test]
     fn a_furnace_keeps_its_facing_through_a_quarter_turn_about_that_facing() {
+        use pumpkin_data::Property;
+        use pumpkin_data::block_properties::Facing;
         let id = Block::FURNACE.states.iter().find(|state| {
             let props = Block::FURNACE.properties(state.id);
-            props.is_some_and(|props| props.to_props().contains(&("facing", "east")))
+            props.is_some_and(|props| props.to_props().contains(&Property::Facing(Facing::East)))
         });
         let id = id.unwrap_or(Block::FURNACE.default_state);
         let state = super::state(&Block::FURNACE, id.id, Axis::X, 1);
         let props = Block::FURNACE.properties(state);
-        assert!(props.is_some_and(|props| props.to_props().contains(&("facing", "east"))));
+        assert!(
+            props.is_some_and(|props| props.to_props().contains(&Property::Facing(Facing::East)))
+        );
         // Half way about the way it faces, it still faces that way; half
         // way about the other horizontal axis, it faces the other way.
         let state = super::state(&Block::FURNACE, id.id, Axis::X, 2);
         let props = Block::FURNACE.properties(state);
-        assert!(props.is_some_and(|props| props.to_props().contains(&("facing", "east"))));
+        assert!(
+            props.is_some_and(|props| props.to_props().contains(&Property::Facing(Facing::East)))
+        );
         let state = super::state(&Block::FURNACE, id.id, Axis::Z, 2);
         let props = Block::FURNACE.properties(state);
-        assert!(props.is_some_and(|props| props.to_props().contains(&("facing", "west"))));
+        assert!(
+            props.is_some_and(|props| props.to_props().contains(&Property::Facing(Facing::West)))
+        );
     }
 
     #[test]
     fn a_dispensers_facing_turns_with_the_contraption() {
+        use pumpkin_data::Property;
+        use pumpkin_data::block_properties::Facing;
         let id = Block::DISPENSER.states.iter().find(|state| {
             let props = Block::DISPENSER.properties(state.id);
-            props.is_some_and(|props| props.to_props().contains(&("facing", "up")))
+            props.is_some_and(|props| props.to_props().contains(&Property::Facing(Facing::Up)))
         });
         let id = id.unwrap_or(Block::DISPENSER.default_state);
         // A right-handed quarter turn about X takes up to south.
         let state = super::state(&Block::DISPENSER, id.id, Axis::X, 1);
         let props = Block::DISPENSER.properties(state);
-        assert!(props.is_some_and(|props| props.to_props().contains(&("facing", "south"))));
+        assert!(
+            props.is_some_and(|props| props.to_props().contains(&Property::Facing(Facing::South)))
+        );
     }
 
     #[test]
     fn a_slab_turned_upside_down_swaps_its_half() {
+        use pumpkin_data::Property;
+        use pumpkin_data::block_properties::SlabType;
         let bottom = Block::STONE_SLAB.states.iter().find(|state| {
             Block::STONE_SLAB
                 .properties(state.id)
-                .is_some_and(|props| props.to_props().contains(&("type", "bottom")))
+                .is_some_and(|props| props.to_props().contains(&Property::SlabType(SlabType::Bottom)))
         });
         let bottom = bottom.unwrap_or(Block::STONE_SLAB.default_state);
         let state = super::state(&Block::STONE_SLAB, bottom.id, Axis::X, 2);
         assert!(
             Block::STONE_SLAB
                 .properties(state)
-                .is_some_and(|props| props.to_props().contains(&("type", "top")))
+                .is_some_and(|props| props.to_props().contains(&Property::SlabType(SlabType::Top)))
         );
         // A quarter turn about a horizontal axis leaves it alone.
         let state = super::state(&Block::STONE_SLAB, bottom.id, Axis::Z, 1);
         assert!(
             Block::STONE_SLAB
                 .properties(state)
-                .is_some_and(|props| props.to_props().contains(&("type", "bottom")))
+                .is_some_and(|props| props.to_props().contains(&Property::SlabType(SlabType::Bottom)))
         );
     }
 

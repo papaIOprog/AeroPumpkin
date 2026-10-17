@@ -231,8 +231,8 @@ impl PistonBlockEntity {
             let prop_vec = props.to_props();
             if !prop_vec.is_empty() {
                 let mut props_comp = NbtCompound::new();
-                for (k, v) in prop_vec {
-                    props_comp.put_string(k, v.to_string());
+                for p in prop_vec {
+                    props_comp.put_string(p.key_str(), p.value_str().to_string());
                 }
                 state_comp.put_compound("Properties", props_comp);
             }

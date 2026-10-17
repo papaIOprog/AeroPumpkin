@@ -189,28 +189,27 @@ impl Block {
 
     #[must_use]
     pub fn is_waterlogged(&self, id: BlockStateId) -> bool {
-        let props = self.properties(id);
-        let owned;
-        let props: &[(&str, &str)] = match props.as_deref() {
-            Some(properties) => {
-                owned = properties.to_props();
-                &owned
-            }
-            // A mod's block: the dump's `(name, value)` pairs of the state.
-            None => crate::mods::state_props(id),
-        };
-        props
+        if let Some(properties) = self.properties(id) {
+            return properties
+                .to_props()
+                .contains(&crate::Property::Waterlogged(true));
+        }
+        // A mod's block: the dump's `(name, value)` pairs of the state.
+        crate::mods::state_props(id)
             .iter()
             .any(|(key, value)| *key == "waterlogged" && *value == "true")
     }
 
     #[must_use]
     pub fn is_waterloggable(&self) -> bool {
-        self.properties(self.default_state.id)
-            .is_some_and(|props| props.to_props().iter().any(|p| p.0 == "waterlogged"))
-            || crate::mods::state_props(self.default_state.id)
+        self.properties(self.default_state.id).is_some_and(|props| {
+            props
+                .to_props()
                 .iter()
-                .any(|p| p.0 == "waterlogged")
+                .any(|p| p.key() == crate::PropertyKey::Waterlogged)
+        }) || crate::mods::state_props(self.default_state.id)
+            .iter()
+            .any(|p| p.0 == "waterlogged")
     }
 
     /// Returns a new [`BlockStateId`] for the given [`BlockStateId`] with the
@@ -221,25 +220,28 @@ impl Block {
     pub fn set_waterlogged(&self, id: BlockStateId, value: bool) -> Option<BlockStateId> {
         if let Some(props) = self.properties(id) {
             let mut props = props.to_props();
-            let waterlogged = &mut props.iter_mut().find(|p| p.0 == "waterlogged")?.1;
-            let new_waterlogged = value.to_string();
-            if new_waterlogged.as_str() == *waterlogged {
+            let waterlogged = props.iter_mut().find_map(|p| match p {
+                crate::Property::Waterlogged(w) => Some(w),
+                _ => None,
+            })?;
+            if value == *waterlogged {
                 return None;
             }
 
-            *waterlogged = &new_waterlogged;
+            *waterlogged = value;
             return Some(self.from_properties(&props).to_state_id(self));
         }
         // A mod's block: the same over the dump's `(name, value)` pairs.
         let waterlogged = crate::mods::state_prop(id, "waterlogged")?;
-        if waterlogged == Self::bool_str(value) {
+        let new_waterlogged = if value { "true" } else { "false" };
+        if waterlogged == new_waterlogged {
             return None;
         }
         let props: Vec<(&str, &str)> = crate::mods::state_props(id)
             .iter()
             .map(|(key, val)| {
                 if *key == "waterlogged" {
-                    (*key, Self::bool_str(value))
+                    (*key, new_waterlogged)
                 } else {
                     (*key, *val)
                 }
@@ -251,7 +253,7 @@ impl Block {
     #[must_use]
     pub fn state_from_properties(
         &'static self,
-        properties: &[(&str, &str)],
+        properties: &[crate::Property],
     ) -> Option<&'static BlockState> {
         self.states.iter().find(|state| {
             let Some(state_properties) = self.properties(state.id) else {
@@ -260,10 +262,10 @@ impl Block {
             let state_properties = state_properties.to_props();
 
             state_properties.len() == properties.len()
-                && properties.iter().all(|(name, value)| {
-                    state_properties.iter().any(|(state_name, state_value)| {
-                        *state_name == *name && *state_value == *value
-                    })
+                && properties.iter().all(|prop| {
+                    state_properties
+                        .iter()
+                        .any(|state_prop| state_prop.matches_property(*prop))
                 })
         })
     }
@@ -297,11 +299,7 @@ impl Block {
                 crate::block_rotation::Rotation::None,
                 mirror,
             );
-            let transformed_refs: Vec<(&str, &str)> = transformed
-                .iter()
-                .map(|(k, v)| (k.as_str(), v.as_str()))
-                .collect();
-            let new_props = self.from_properties(&transformed_refs);
+            let new_props = self.from_properties(&transformed);
             let new_state_id = new_props.to_state_id(self);
             BlockState::from_id(new_state_id)
         } else {
@@ -328,11 +326,7 @@ impl Block {
                 rotation,
                 crate::block_rotation::Mirror::None,
             );
-            let transformed_refs: Vec<(&str, &str)> = transformed
-                .iter()
-                .map(|(k, v)| (k.as_str(), v.as_str()))
-                .collect();
-            let new_props = self.from_properties(&transformed_refs);
+            let new_props = self.from_properties(&transformed);
             let new_state_id = new_props.to_state_id(self);
             BlockState::from_id(new_state_id)
         } else {

@@ -164,7 +164,7 @@ pub struct BlockStateRule {
 
 pub struct RandomizedIntBlockStateProvider {
     pub source: Box<BlockStateProvider>,
-    pub property: String,
+    pub property: pumpkin_data::PropertyKey,
     pub values: IntProvider,
 }
 
@@ -174,36 +174,22 @@ impl RandomizedIntBlockStateProvider {
         base_state: &'static BlockState,
         random: &mut RandomGenerator,
     ) -> &'static BlockState {
-        let value = self.values.get(random);
-        let val_str = value.to_string();
         let block = Block::from_id(base_state.id.to_block_id());
-        block.properties(base_state.id).map_or_else(
-            || {
-                let props = [(self.property.as_str(), val_str.as_str())];
-                let new_state_id = block.from_properties(&props).to_state_id(block);
-                BlockState::from_id(new_state_id)
-            },
-            |props_source| {
-                let mut props: Vec<(&str, &str)> = props_source
-                    .to_props()
-                    .iter()
-                    .map(|(k, v)| (*k, *v))
-                    .collect();
-                let mut found = false;
-                for (k, v) in &mut props {
-                    if *k == self.property {
-                        *v = &val_str;
-                        found = true;
-                        break;
-                    }
-                }
-                if !found {
-                    props.push((&self.property, &val_str));
-                }
-                let new_state_id = block.from_properties(&props).to_state_id(block);
-                BlockState::from_id(new_state_id)
-            },
-        )
+        let Some(props_source) = block.properties(base_state.id) else {
+            return base_state;
+        };
+        let mut prop_list = props_source.to_props();
+        let Some(target_prop) = prop_list.iter_mut().find(|p| p.key() == self.property) else {
+            return base_state;
+        };
+        let value = self.values.get(random);
+        if let Ok(val_u8) = u8::try_from(value)
+            && let Some(new_prop) = pumpkin_data::Property::from_key_and_int(self.property, val_u8)
+        {
+            *target_prop = new_prop;
+        }
+        let new_state_id = block.from_properties(&prop_list).to_state_id(block);
+        BlockState::from_id(new_state_id)
     }
 
     pub fn get_for_bonemeal(
@@ -254,20 +240,24 @@ impl PillarBlockStateProvider {
         random: &mut RandomGenerator,
         _pos: BlockPos,
     ) -> &'static BlockState {
-        let axis_str = match random.next_bounded_i32(3) {
-            0 => "x",
-            1 => "y",
-            _ => "z",
+        // Vanilla `RotatedBlockProvider.getState`: `Direction.Axis.getRandom(random)` (3 axes).
+        let axis = match random.next_bounded_i32(3) {
+            0 => pumpkin_data::block_properties::Axis::X,
+            1 => pumpkin_data::block_properties::Axis::Y,
+            _ => pumpkin_data::block_properties::Axis::Z,
         };
         let block = Block::from_id(self.state.id.to_block_id());
         if let Some(props_source) = block.properties(self.state.id) {
-            let prop_list = props_source.to_props();
-            if prop_list.iter().any(|(k, _)| *k == "axis") {
-                let new_props: Vec<(&str, &str)> = prop_list
-                    .iter()
-                    .map(|(k, v)| (*k, if *k == "axis" { axis_str } else { *v }))
-                    .collect();
-                let new_props_obj = block.from_properties(new_props.as_slice());
+            let mut prop_list = props_source.to_props();
+            let mut modified = false;
+            for p in &mut prop_list {
+                if let pumpkin_data::Property::Axis(a) = p {
+                    *a = axis;
+                    modified = true;
+                }
+            }
+            if modified {
+                let new_props_obj = block.from_properties(prop_list.as_slice());
                 let new_state_id = new_props_obj.to_state_id(block);
                 return BlockState::from_id(new_state_id);
             }
