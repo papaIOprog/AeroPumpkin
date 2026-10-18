@@ -11,7 +11,9 @@ use pumpkin_util::text::click::ClickEvent;
 use pumpkin_util::text::hover::HoverEvent;
 use pumpkin_util::text::{TextComponent, color::NamedColor};
 use pumpkin_world::generation::generator::biome_finder::find_closest_biome_3d;
-use pumpkin_world::generation::generator::structure_finder::find_nearest_map_structure;
+use pumpkin_world::generation::generator::structure_finder::{
+    StructureSearch, find_nearest_map_structure,
+};
 use rustc_hash::FxHashSet;
 
 use crate::command::argument_builder::{ArgumentBuilder, argument, command, literal};
@@ -21,7 +23,7 @@ use crate::command::argument_types::resource_or_tag::{
     STRUCTURE_REGISTRY,
 };
 use crate::command::context::command_context::CommandContext;
-use crate::command::errors::error_types::CommandErrorType;
+use crate::command::errors::error_types::{CommandErrorType, LiteralCommandErrorType};
 use crate::command::node::dispatcher::CommandDispatcher;
 use crate::command::node::{CommandExecutor, CommandExecutorResult};
 
@@ -56,6 +58,11 @@ static STRUCTURE_NOT_FOUND_ERROR_TYPE: CommandErrorType<1> = CommandErrorType::n
     translation::bedrock::COMMANDS_LOCATE_STRUCTURE_FAIL_NOSTRUCTUREFOUND,
 );
 
+// The stronghold rings are computed in the background and a command can't wait for them.
+static STRUCTURE_PENDING_ERROR_TYPE: LiteralCommandErrorType = LiteralCommandErrorType::new(
+    "Stronghold positions are still being calculated, try again shortly",
+);
+
 static BIOME_NOT_FOUND_ERROR_TYPE: CommandErrorType<1> = CommandErrorType::new(
     translation::java::COMMANDS_LOCATE_BIOME_NOT_FOUND,
     translation::bedrock::COMMANDS_LOCATE_BIOME_FAIL,
@@ -77,7 +84,7 @@ fn coordinates_text(pos: &BlockPos, absolute_y: bool) -> TextComponent {
         "~".to_string()
     };
 
-    TextComponent::translate_cross(
+    let coordinates = TextComponent::translate_cross(
         translation::java::CHAT_COORDINATES,
         translation::java::CHAT_COORDINATES,
         [
@@ -85,6 +92,12 @@ fn coordinates_text(pos: &BlockPos, absolute_y: bool) -> TextComponent {
             TextComponent::text(y.clone()),
             TextComponent::text(z.to_string()),
         ],
+    );
+
+    TextComponent::translate_cross(
+        translation::java::CHAT_SQUARE_BRACKETS,
+        translation::java::CHAT_SQUARE_BRACKETS,
+        [coordinates],
     )
     .color_named(NamedColor::Green)
     .click_event(ClickEvent::SuggestCommand {
@@ -177,11 +190,20 @@ impl CommandExecutor for LocateStructureExecutor {
         let world = context.source.world();
         let world_gen = world.level.world_gen.load_full();
 
-        let Some((target, found)) =
-            find_nearest_map_structure(origin, &structures, STRUCTURE_SEARCH_RADIUS, &world_gen)
-        else {
-            return Err(STRUCTURE_NOT_FOUND_ERROR_TYPE
-                .create_without_context(TextComponent::text(searched.printable())));
+        let (target, found) = match find_nearest_map_structure(
+            origin,
+            &structures,
+            STRUCTURE_SEARCH_RADIUS,
+            &world_gen,
+        ) {
+            StructureSearch::Found(target, found) => (target, found),
+            StructureSearch::Pending => {
+                return Err(STRUCTURE_PENDING_ERROR_TYPE.create_without_context());
+            }
+            StructureSearch::NotFound => {
+                return Err(STRUCTURE_NOT_FOUND_ERROR_TYPE
+                    .create_without_context(TextComponent::text(searched.printable())));
+            }
         };
 
         let distance = horizontal_distance(&origin, &target);

@@ -600,18 +600,21 @@ impl VillagerEntity {
     fn create_explorer_map(&self, destination: &str, given: &ItemStack) -> Option<ItemStack> {
         use pumpkin_data::data_component::DataComponent;
         use pumpkin_data::data_component_impl::{DataComponentImpl, ItemNameImpl, MapIdImpl};
-        use pumpkin_world::generation::generator::structure_finder::find_nearest_map_structure;
+        use pumpkin_world::generation::generator::structure_finder::{
+            StructureSearch, find_nearest_map_structure,
+        };
 
         let (structure, name, icon_type) = explorer_map_target(destination)?;
 
         let world = self.get_entity().world.load().clone();
-        let target = find_nearest_map_structure(
+        let StructureSearch::Found(target, _) = find_nearest_map_structure(
             self.get_entity().block_pos.load(),
             &[structure],
             100,
             &world.level.world_gen(),
-        )?
-        .0;
+        ) else {
+            return None;
+        };
         let server = world.server.upgrade()?;
         let map_id = server.next_map_id();
         let map = server.map_manager.create_map(

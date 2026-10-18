@@ -19,7 +19,9 @@ use pumpkin_data::world::WorldEvent;
 use pumpkin_data::{Block, BlockDirection};
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
-use pumpkin_world::generation::generator::structure_finder::find_nearest_map_structure;
+use pumpkin_world::generation::generator::structure_finder::{
+    StructureSearch, find_nearest_map_structure,
+};
 use pumpkin_world::world::BlockFlags;
 
 use crate::entity::player::Player;
@@ -132,11 +134,14 @@ impl ItemBehaviour for EnderEyeItem {
 
 fn find_stronghold(world: &Arc<World>, origin: BlockPos) -> Option<BlockPos> {
     // The 100-ring search radius matches vanilla's `EnderEyeItem.use`.
-    find_nearest_map_structure(
+    // Pending positions leave the eye unthrown and unconsumed, so the player can retry.
+    match find_nearest_map_structure(
         origin,
         &[StructureKeys::Stronghold],
         100,
         &world.level.world_gen(),
-    )
-    .map(|(pos, _)| pos)
+    ) {
+        StructureSearch::Found(pos, _) => Some(pos),
+        StructureSearch::NotFound | StructureSearch::Pending => None,
+    }
 }

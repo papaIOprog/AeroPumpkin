@@ -12,7 +12,8 @@ use crate::{
             height_sampler::NoiseHeightSampler,
             lazily_generate_structure,
             placement::{
-                GlobalStructureCache, get_structure_chunk_in_region, should_generate_structure,
+                GlobalStructureCache, StrongholdLayout, get_structure_chunk_in_region,
+                should_generate_structure,
             },
             structures::{StructureGeneratorContext, create_chunk_random},
         },
@@ -26,6 +27,14 @@ struct FoundStructure<T> {
     pos: BlockPos,
     distance_sq: f64,
     found: T,
+}
+
+/// Result of [`find_nearest_map_structure`].
+#[derive(Debug, Clone)]
+pub enum StructureSearch {
+    Found(BlockPos, StructureKeys),
+    NotFound,
+    Pending,
 }
 
 /// Vanilla `StructurePlacement.getLocatePos`: the chunk's corner plus the placement's
@@ -51,15 +60,17 @@ fn dist_sq(origin: &BlockPos, pos: &BlockPos) -> f64 {
 /// Candidates of a random spread are only *possible* sites: the biome at one can reject every
 /// structure in the set, so each candidate's start is generated like `getStructureGeneratingAt`
 /// does. Explorer maps and eyes of ender rely on this as much as `/locate`.
+/// Returns [`StructureSearch::Pending`] while the stronghold positions are still
+/// being computed, so the caller can retry instead of reporting a wrong result.
 #[must_use]
 pub fn find_nearest_map_structure(
     origin: BlockPos,
     structures: &[StructureKeys],
     max_search_radius: i32,
     generator: &WorldGenerator,
-) -> Option<(BlockPos, StructureKeys)> {
+) -> StructureSearch {
     let WorldGenerator::Noise(noise_generator) = generator else {
-        return None;
+        return StructureSearch::NotFound;
     };
     let world_seed = noise_generator.random_config.seed as i64;
     let global_cache = &noise_generator.global_structure_cache;
@@ -67,9 +78,12 @@ pub fn find_nearest_map_structure(
     // Vanilla groups the structures by their placement.
     let mut sets: Vec<(&'static StructureSet, Vec<StructureKeys>)> = Vec::new();
     for &key in structures {
-        let set = StructureSet::ALL
+        let Some(set) = StructureSet::ALL
             .iter()
-            .find(|set| set.structures.iter().any(|entry| entry.structure == key))?;
+            .find(|set| set.structures.iter().any(|entry| entry.structure == key))
+        else {
+            return StructureSearch::NotFound;
+        };
         match sets.iter_mut().find(|(known, _)| std::ptr::eq(*known, set)) {
             Some((_, keys)) => keys.push(key),
             None => sets.push((set, vec![key])),
@@ -78,17 +92,22 @@ pub fn find_nearest_map_structure(
 
     let mut best: Option<FoundStructure<StructureKeys>> = None;
     for (set, keys) in &sets {
-        if let StructurePlacementType::ConcentricRings(_) = &set.placement.placement_type
-            && let Some(found) = nearest_ring_position(origin, &set.placement, global_cache)
-            && best
-                .as_ref()
-                .is_none_or(|b| found.distance_sq < b.distance_sq)
-        {
-            best = Some(FoundStructure {
-                pos: found.pos,
-                distance_sq: found.distance_sq,
-                found: keys[0],
-            });
+        if let StructurePlacementType::ConcentricRings(_) = &set.placement.placement_type {
+            match nearest_ring_position(origin, &set.placement, global_cache) {
+                ConcentricSearch::Pending => return StructureSearch::Pending,
+                ConcentricSearch::Done(Some(found))
+                    if best
+                        .as_ref()
+                        .is_none_or(|b| found.distance_sq < b.distance_sq) =>
+                {
+                    best = Some(FoundStructure {
+                        pos: found.pos,
+                        distance_sq: found.distance_sq,
+                        found: keys[0],
+                    });
+                }
+                ConcentricSearch::Done(_) => {}
+            }
         }
     }
 
@@ -121,7 +140,9 @@ pub fn find_nearest_map_structure(
         }
     }
 
-    best.map(|found| (found.pos, found.found))
+    best.map_or(StructureSearch::NotFound, |found| {
+        StructureSearch::Found(found.pos, found.found)
+    })
 }
 
 /// The nearest stronghold ring position, measured from the chunk centres like vanilla.
@@ -129,9 +150,15 @@ fn nearest_ring_position(
     origin: BlockPos,
     placement: &StructurePlacement,
     global_cache: &GlobalStructureCache,
-) -> Option<FoundStructure<()>> {
-    global_cache
-        .get_stronghold_chunks()
+) -> ConcentricSearch {
+    // No block, callers run in server tasks and the tick, which shutdown waits on
+    let strongholds = match global_cache.try_get_stronghold_chunks() {
+        StrongholdLayout::Ready(strongholds) => strongholds,
+        StrongholdLayout::Pending => return ConcentricSearch::Pending,
+        StrongholdLayout::Failed => return ConcentricSearch::Done(None),
+    };
+
+    strongholds
         .iter()
         .map(|&(cx, cz)| {
             let center = BlockPos::new((cx << 4) + 8, 32, (cz << 4) + 8);
@@ -142,6 +169,15 @@ fn nearest_ring_position(
             }
         })
         .min_by(|a, b| a.distance_sq.total_cmp(&b.distance_sq))
+        .map_or(ConcentricSearch::Done(None), |found| {
+            ConcentricSearch::Done(Some(found))
+        })
+}
+
+/// Outcome of a stronghold lookup: the ring positions may still be computing.
+enum ConcentricSearch {
+    Pending,
+    Done(Option<FoundStructure<()>>),
 }
 
 /// Vanilla `getNearestGeneratedStructure` for one radius: the ring's edge is scanned x first and
