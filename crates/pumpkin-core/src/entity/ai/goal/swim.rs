@@ -1,6 +1,6 @@
 use std::sync::atomic::Ordering;
 
-use super::{Controls, Goal};
+use super::{Controls, Goal, GoalReach};
 use crate::entity::mob::Mob;
 use rand::RngExt;
 
@@ -30,6 +30,10 @@ impl SwimGoal {
 }
 
 impl Goal for SwimGoal {
+    fn tick_reach(&self, _mob: &dyn Mob, _running: bool) -> Option<GoalReach> {
+        Some(GoalReach::default())
+    }
+
     fn can_start(&mut self, mob: &dyn Mob) -> bool {
         mob.get_mob_entity()
             .navigator
@@ -45,27 +49,12 @@ impl Goal for SwimGoal {
     }
 
     fn tick(&mut self, mob: &dyn Mob) {
-        // While it is chasing something, height belongs to the swim controller: buoyancy
-        // would fight a mob following a player who dived, and pumping it up is what used
-        // to surface an attacking mob that was meant to stay under.
-        if mob
-            .get_mob_entity()
-            .target
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .is_some()
-        {
-            return;
-        }
-
-        // Push straight onto the velocity instead of setting the shared jump flag: the
-        // navigator rewrites that flag every tick it follows a path, so a mob chasing
-        // something would lose its buoyancy and sink. The 0.8 mirrors vanilla's jitter.
         if mob.get_random().random::<f32>() < 0.8 {
-            let entity = &mob.get_mob_entity().living_entity.entity;
-            let mut velocity = entity.velocity.load();
-            velocity.y += 0.04;
-            entity.velocity.store(velocity);
+            mob.get_mob_entity()
+                .jump_control
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .jump();
         }
     }
 

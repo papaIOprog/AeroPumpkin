@@ -32,16 +32,16 @@ pub fn init(mob_entity: &MobEntity) {
         .lock()
         .unwrap_or_else(PoisonError::into_inner) = Box::new(FishMoveControl);
 
-    let mut goals = mob_entity
+    mob_entity
         .goals_selector
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
-    goals.add_goal(0, EscapeDangerGoal::new(1.25));
-    goals.add_goal(
+        .add_goal(0, EscapeDangerGoal::new(1.25));
+    mob_entity.goals_selector.add_goal(
         2,
         Box::new(AvoidEntityGoal::new(&EntityType::PLAYER, 8.0, 1.6, 1.4)),
     );
-    goals.add_goal(4, Box::new(WanderAroundGoal::swimming(1.0, 40)));
+    mob_entity
+        .goals_selector
+        .add_goal(4, Box::new(WanderAroundGoal::swimming(1.0, 40)));
 }
 
 /// Vanilla's `AbstractFish.travel`: in water a fish swims at a fraction of the

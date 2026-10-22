@@ -5,10 +5,8 @@ use pumpkin_data::entity::EntityType;
 use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_nbt::compound::NbtCompound;
-use pumpkin_util::Difficulty;
 
 use crate::entity::ai::control::drowned_move_control::DrownedMoveControl;
-use crate::entity::ai::goal::Goal;
 use crate::entity::ai::goal::active_target::ActiveTargetGoal;
 use crate::entity::ai::goal::drowned_go_to_beach::DrownedGoToBeachGoal;
 use crate::entity::ai::goal::drowned_go_to_water::DrownedGoToWaterGoal;
@@ -137,122 +135,109 @@ impl DrownedEntity {
         let mob: &dyn Mob = self;
         let mob_entity = &self.entity.mob_entity;
 
-        let mut stopped_goals = {
-            let mut goal_selector = mob_entity
-                .goals_selector
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
+        // Vanilla's drowned does not float: it sinks unless it has a reason to
+        // swim, so the zombie's float goal comes off and the move control plus the
+        // water travel do the work instead.
+        mob_entity.goals_selector.remove_goal::<SwimGoal>(mob);
 
-            // Vanilla's drowned does not float: it sinks unless it has a reason to
-            // swim, so the zombie's float goal comes off and the move control plus the
-            // water travel do the work instead.
-            let mut stopped = goal_selector.remove_goals::<SwimGoal>();
+        // Vanilla adds the water goal first, then the trident throw, then the melee
+        // at the same priority — ties go to whichever was added first, as in the
+        // goal selector's iteration order.
+        mob_entity
+            .goals_selector
+            .add_goal(1, DrownedGoToWaterGoal::new(1.0));
+        mob_entity.goals_selector.add_goal(
+            2,
+            Box::new(DrownedTridentAttackGoal::new(ranged, 1.0, 40, 10.0)),
+        );
+        mob_entity
+            .goals_selector
+            .remove_goal::<ZombieAttackGoal>(mob);
+        mob_entity
+            .goals_selector
+            .add_goal(2, ZombieAttackGoal::new(1.0, false).gated_by(ok_target));
+        mob_entity
+            .goals_selector
+            .add_goal(5, DrownedGoToBeachGoal::new(1.0));
+        mob_entity
+            .goals_selector
+            .add_goal(6, DrownedSwimUpGoal::new(1.0));
 
-            // Vanilla adds the water goal first, then the trident throw, then the melee
-            // at the same priority — ties go to whichever was added first, as in the
-            // goal selector's iteration order.
-            goal_selector.add_goal(1, DrownedGoToWaterGoal::new(1.0));
-            goal_selector.add_goal(
-                2,
-                Box::new(DrownedTridentAttackGoal::new(ranged, 1.0, 40, 10.0)),
-            );
-            stopped.extend(goal_selector.remove_goals::<ZombieAttackGoal>());
-            goal_selector.add_goal(2, ZombieAttackGoal::new(1.0, false).gated_by(ok_target));
-            goal_selector.add_goal(5, DrownedGoToBeachGoal::new(1.0));
-            goal_selector.add_goal(6, DrownedSwimUpGoal::new(1.0));
+        // The plain stroll at 7 stays as the zombie installed it: vanilla's
+        // day/night instinct lives in the goals above, not in where it wanders.
+        mob_entity
+            .target_selector
+            .remove_goal::<ActiveTargetGoal>(mob);
 
-            // The plain stroll at 7 stays as the zombie installed it: vanilla's
-            // day/night instinct lives in the goals above, not in where it wanders.
-            stopped
-        };
-
-        let mut stopped_targets = {
-            let mut target_selector = mob_entity
-                .target_selector
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
-
-            let stopped = target_selector.remove_goals::<ActiveTargetGoal>();
-
-            // Vanilla `DrownedEntity` target list: players only while it is dark or
-            // they are wet, merchants and golems and axolotls unconditionally, and
-            // turtle hatchlings last.
-            target_selector.add_goal(
-                2,
-                Box::new(ActiveTargetGoal::new(
-                    mob_entity,
-                    &EntityType::PLAYER,
-                    10,
-                    true,
-                    false,
-                    Some(gated_to_water_or_night),
-                )),
-            );
-            target_selector.add_goal(
-                3,
-                Box::new(ActiveTargetGoal::new(
-                    mob_entity,
-                    &EntityType::VILLAGER,
-                    10,
-                    false,
-                    false,
-                    None::<fn(&LivingEntity, &World) -> bool>,
-                )),
-            );
-            target_selector.add_goal(
-                3,
-                Box::new(ActiveTargetGoal::new(
-                    mob_entity,
-                    &EntityType::WANDERING_TRADER,
-                    10,
-                    false,
-                    false,
-                    None::<fn(&LivingEntity, &World) -> bool>,
-                )),
-            );
-            target_selector.add_goal(
-                3,
-                Box::new(ActiveTargetGoal::new(
-                    mob_entity,
-                    &EntityType::IRON_GOLEM,
-                    10,
-                    true,
-                    false,
-                    None::<fn(&LivingEntity, &World) -> bool>,
-                )),
-            );
-            target_selector.add_goal(
-                3,
-                Box::new(ActiveTargetGoal::new(
-                    mob_entity,
-                    &EntityType::AXOLOTL,
-                    10,
-                    true,
-                    false,
-                    None::<fn(&LivingEntity, &World) -> bool>,
-                )),
-            );
-            target_selector.add_goal(
-                5,
-                Box::new(ActiveTargetGoal::new(
-                    mob_entity,
-                    &EntityType::TURTLE,
-                    10,
-                    true,
-                    false,
-                    Some(baby_turtle_on_land),
-                )),
-            );
-
-            stopped
-        };
-
-        for goal in &mut stopped_goals {
-            goal.stop(mob);
-        }
-        for goal in &mut stopped_targets {
-            goal.stop(mob);
-        }
+        // Vanilla `DrownedEntity` target list: players only while it is dark or
+        // they are wet, merchants and golems and axolotls unconditionally, and
+        // turtle hatchlings last.
+        mob_entity.target_selector.add_goal(
+            2,
+            Box::new(ActiveTargetGoal::new(
+                mob_entity,
+                &EntityType::PLAYER,
+                10,
+                true,
+                false,
+                Some(gated_to_water_or_night),
+            )),
+        );
+        mob_entity.target_selector.add_goal(
+            3,
+            Box::new(ActiveTargetGoal::new(
+                mob_entity,
+                &EntityType::VILLAGER,
+                10,
+                false,
+                false,
+                None::<fn(&LivingEntity, &World) -> bool>,
+            )),
+        );
+        mob_entity.target_selector.add_goal(
+            3,
+            Box::new(ActiveTargetGoal::new(
+                mob_entity,
+                &EntityType::WANDERING_TRADER,
+                10,
+                false,
+                false,
+                None::<fn(&LivingEntity, &World) -> bool>,
+            )),
+        );
+        mob_entity.target_selector.add_goal(
+            3,
+            Box::new(ActiveTargetGoal::new(
+                mob_entity,
+                &EntityType::IRON_GOLEM,
+                10,
+                true,
+                false,
+                None::<fn(&LivingEntity, &World) -> bool>,
+            )),
+        );
+        mob_entity.target_selector.add_goal(
+            3,
+            Box::new(ActiveTargetGoal::new(
+                mob_entity,
+                &EntityType::AXOLOTL,
+                10,
+                true,
+                false,
+                None::<fn(&LivingEntity, &World) -> bool>,
+            )),
+        );
+        mob_entity.target_selector.add_goal(
+            5,
+            Box::new(ActiveTargetGoal::new(
+                mob_entity,
+                &EntityType::TURTLE,
+                10,
+                true,
+                false,
+                Some(baby_turtle_on_land),
+            )),
+        );
     }
 
     /// Vanilla `DrownedEntity.performRangedAttack`: throw a copy of the held trident,
@@ -329,7 +314,7 @@ impl Mob for DrownedEntity {
     /// Vanilla `Drowned.updateSwimming`: while it has a mind of its own and a
     /// reason to swim, the swimming flag is on -- the client plays the swim
     /// animation from that flag alone.
-    fn mob_tick(&self, caller: &dyn EntityBase) {
+    fn mob_tick(&self, _caller: &dyn EntityBase) {
         let entity = self.get_entity();
         let swimming = !self.entity.mob_entity.is_no_ai()
             && entity.touching_water.load(Ordering::Relaxed)

@@ -105,6 +105,34 @@ pub mod predicate;
 /// The maximum number of scoreboard tags an entity can carry, matching Vanilla.
 pub const MAX_SCOREBOARD_TAGS: usize = 1024;
 
+/// Push strength per axis in `Entity.push`.
+pub(crate) const PUSH_STRENGTH: f64 = 0.05f32 as f64;
+
+/// Fluid current speeds of `updateFluidHeightAndDoFluidPushing`.
+const WATER_PUSH_SPEED: f64 = 0.014;
+const FAST_LAVA_PUSH_SPEED: f64 = 0.007;
+const LAVA_PUSH_SPEED: f64 = 0.002_333_333;
+
+/// Speed range of `moveTowardsClosestSpace`.
+const PUSH_OUT_MIN_SPEED: f64 = 0.1;
+const PUSH_OUT_RANDOM_SPEED: f64 = 0.2;
+pub(crate) const MAX_PUSH_OUT_SPEED: f64 = PUSH_OUT_MIN_SPEED + PUSH_OUT_RANDOM_SPEED;
+
+#[must_use]
+pub(crate) const fn lava_push_speed(fast_lava: bool) -> f64 {
+    if fast_lava {
+        FAST_LAVA_PUSH_SPEED
+    } else {
+        LAVA_PUSH_SPEED
+    }
+}
+
+/// Speed water and lava currents can add together in one tick.
+#[must_use]
+pub(crate) const fn max_fluid_push_speed(fast_lava: bool) -> f64 {
+    WATER_PUSH_SPEED + lava_push_speed(fast_lava)
+}
+
 /// Returns the [`EntityStatus`] that should be broadcast when the given
 /// equipment slot breaks.
 #[must_use]
@@ -249,6 +277,12 @@ pub trait EntityBase: Send + Sync + std::any::Any {
             .add_raw(0.0, self.bedrock_y_offset(), 0.0)
     }
 
+    /// What this entity can touch next tick; `None` means a conservative reach.
+    fn audited_reach(&self) -> Option<crate::world::entity_islands::AuditedReach> {
+        self.get_mob()
+            .and_then(|mob| mob.get_mob_entity().audited_reach(mob))
+    }
+
     fn get_mob(&self) -> Option<&dyn mob::Mob> {
         None
     }
@@ -347,6 +381,22 @@ pub trait EntityBase: Send + Sync + std::any::Any {
 
     fn can_hit(&self) -> bool {
         false
+    }
+
+    fn is_immobile(&self) -> bool {
+        self.get_living_entity()
+            .is_some_and(LivingEntity::is_dead_or_dying)
+    }
+
+    fn get_controlling_passenger(&self) -> Option<Arc<dyn EntityBase>> {
+        None
+    }
+
+    fn can_control_vehicle(&self) -> bool {
+        !self
+            .get_entity()
+            .entity_type
+            .has_tag(&tag::EntityType::MINECRAFT_NON_CONTROLLING_RIDER)
     }
 
     fn is_flutterer(&self) -> bool {
@@ -597,8 +647,8 @@ pub trait EntityBase: Send + Sync + std::any::Any {
             }
             dx *= d2;
             dz *= d2;
-            dx *= 0.05;
-            dz *= 0.05;
+            dx *= PUSH_STRENGTH;
+            dz *= PUSH_STRENGTH;
 
             if !self_entity.has_passengers() && self.is_pushable() {
                 let mut vel = self_entity.velocity.load();
@@ -859,7 +909,9 @@ pub struct Entity {
     pub leashed_to: std::sync::Mutex<Option<Weak<dyn EntityBase>>>,
     /// Cooldown before entity can mount again after dismounting
     pub riding_cooldown: AtomicI32,
-    /// The age of the entity in ticks. Negative values indicate a baby.
+    /// Vanilla `Entity.tickCount`: ticks this entity has been ticked.
+    pub tick_count: AtomicI32,
+    /// Vanilla `AgeableMob.age`. Negative values indicate a baby.
     pub age: AtomicI32,
 
     pub current_biome: ArcSwap<&'static Biome>,
@@ -962,7 +1014,6 @@ impl EntityBoundingBox {
         }
     }
 }
-
 impl Entity {
     pub fn new(
         world: Arc<World>,
@@ -1008,6 +1059,13 @@ impl Entity {
             .level
             .get_rough_biome(&BlockPos::new(floor_x, floor_y, floor_z));
 
+        let bounding_box = EntityBoundingBox::new(
+            &world,
+            entity_id,
+            entity_type,
+            BoundingBox::new_from_pos(position.x, position.y, position.z, &bounding_box_size),
+        );
+
         Self {
             entity_id,
             entity_uuid,
@@ -1031,12 +1089,6 @@ impl Entity {
             swimming: AtomicBool::new(false),
             invisible: AtomicBool::new(false),
             glowing: AtomicBool::new(false),
-            bounding_box: EntityBoundingBox::new(
-                &world,
-                entity_id,
-                entity_type,
-                BoundingBox::new_from_pos(position.x, position.y, position.z, &bounding_box_size),
-            ),
             world: ArcSwap::new(world),
             sprinting: AtomicBool::new(false),
             fall_flying: AtomicBool::new(false),
@@ -1046,6 +1098,7 @@ impl Entity {
             pitch: AtomicCell::new(0.0),
             velocity: AtomicCell::new(Vector3::new(0.0, 0.0, 0.0)),
             pose: AtomicCell::new(EntityPose::Standing),
+            bounding_box,
             entity_dimension: AtomicCell::new(bounding_box_size),
             invulnerable: AtomicBool::new(false),
             damage_immunities: std::sync::Mutex::new(Vec::new()),
@@ -1065,6 +1118,7 @@ impl Entity {
             leashed_to: std::sync::Mutex::new(None),
 
             riding_cooldown: AtomicI32::new(0),
+            tick_count: AtomicI32::new(0),
             age: AtomicI32::new(0),
             current_biome: ArcSwap::new(Arc::new(current_biome)),
             last_biome_update_pos: AtomicCell::new(BlockPos::new(floor_x, floor_y, floor_z)),
@@ -1171,8 +1225,7 @@ impl Entity {
         }
     }
 
-    /// Sets the entity's age in ticks.
-    /// Negative values indicate that the entity is a baby.
+    /// Sets the entity's growth age. Negative values indicate that the entity is a baby.
     pub fn set_age(&self, age: i32) {
         self.age.store(age, Relaxed);
     }
@@ -1789,13 +1842,9 @@ impl Entity {
             }
         }
 
-        let lava_speed = if world.dimension.fast_lava {
-            0.007
-        } else {
-            0.002_333_333
-        };
+        let lava_speed = lava_push_speed(world.dimension.fast_lava);
 
-        self.push_by_fluid(0.014, fluid_push[0], fluid_n[0]);
+        self.push_by_fluid(WATER_PUSH_SPEED, fluid_push[0], fluid_n[0]);
 
         self.push_by_fluid(lava_speed, fluid_push[1], fluid_n[1]);
 
@@ -2087,7 +2136,7 @@ impl Entity {
             }
         }
 
-        let amplitude = rand::random::<f64>().mul_add(0.2, 0.1);
+        let amplitude = rand::random::<f64>().mul_add(PUSH_OUT_RANDOM_SPEED, PUSH_OUT_MIN_SPEED);
 
         let axis = direction.to_axis().into();
 
@@ -2382,7 +2431,7 @@ impl Entity {
         // Vanilla parity: full-freeze damage is tick-phase based.
         if can_freeze
             && new_frozen_ticks >= Self::MAX_FROZEN_TICKS
-            && self.age.load(Ordering::Relaxed) % Self::FREEZE_DAMAGE_INTERVAL == 0
+            && self.tick_count.load(Ordering::Relaxed) % Self::FREEZE_DAMAGE_INTERVAL == 0
         {
             let world = self.world.load_full();
             if world.level_info.load().game_rules.freeze_damage
