@@ -144,6 +144,41 @@ fn give_player_bucket_item(player: &Player, item: &'static Item) {
     }
 }
 
+pub(crate) fn give_filled_bucket_stack(
+    stack: &mut ItemStack,
+    player: &Player,
+    mut filled: ItemStack,
+) {
+    if player.gamemode.load() == GameMode::Creative {
+        let has_item = {
+            let inv = player
+                .inventory
+                .main_inventory
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            inv.iter().any(|s| s.item.id == filled.item.id)
+        };
+        if has_item {
+            return;
+        }
+        player.inventory.insert_stack_anywhere(&mut filled);
+    } else if stack.item_count == 1 {
+        *stack = filled;
+    } else {
+        stack.decrement(1);
+        let was_added = player.inventory.insert_stack_anywhere(&mut filled);
+        if !was_added && !filled.is_empty() {
+            player
+                .world()
+                .drop_stack(&player.position().to_block_pos(), filled);
+        }
+    }
+}
+
+pub(crate) fn fill_bucket_stack(stack: &mut ItemStack, player: &Player, item: &'static Item) {
+    give_filled_bucket_stack(stack, player, ItemStack::new(1, item));
+}
+
 pub(crate) fn try_pickup_fluid_at(
     world: &Arc<World>,
     block_pos: BlockPos,
@@ -355,9 +390,7 @@ impl ItemBehaviour for EmptyBucketItem {
     fn use_on_entity(&self, _item: &mut ItemStack, player: &Player, entity: Arc<dyn EntityBase>) {
         let ent = entity.get_entity();
         let entity_type = ent.entity_type;
-        if (entity_type == &EntityType::COW
-            || entity_type == &EntityType::MOOSHROOM
-            || entity_type == &EntityType::GOAT)
+        if (entity_type == &EntityType::MOOSHROOM || entity_type == &EntityType::GOAT)
             && ent.age.load(Ordering::Relaxed) >= 0
         {
             let world = ent.world.load();

@@ -1,10 +1,11 @@
 use super::{Controls, Goal, GoalReach, to_goal_ticks};
-use crate::entity::ai::util::default_random_pos;
+use crate::entity::ai::util::{default_random_pos, land_random_pos};
 use crate::entity::{ai::pathfinder::NavigatorGoal, mob::Mob};
 use pumpkin_util::math::vector3::Vector3;
 use rand::RngExt;
 
 pub const DEFAULT_INTERVAL: i32 = 120;
+pub const PROBABILITY: f32 = 0.001;
 
 pub struct WanderAroundGoal {
     goal_control: Controls,
@@ -13,6 +14,7 @@ pub struct WanderAroundGoal {
     interval: i32,
     force_trigger: bool,
     position: fn(&dyn Mob) -> Option<Vector3<f64>>,
+    water_avoiding_probability: Option<f32>,
 }
 
 impl WanderAroundGoal {
@@ -30,6 +32,7 @@ impl WanderAroundGoal {
             interval,
             force_trigger: false,
             position: land_position,
+            water_avoiding_probability: None,
         }
     }
 
@@ -42,6 +45,13 @@ impl WanderAroundGoal {
         }
     }
 
+    #[must_use]
+    pub const fn water_avoiding(speed: f64) -> Self {
+        let mut goal = Self::new(speed);
+        goal.water_avoiding_probability = Some(PROBABILITY);
+        goal
+    }
+
     /// Run once on the next check, ignoring the interval.
     pub const fn trigger(&mut self) {
         self.force_trigger = true;
@@ -49,6 +59,19 @@ impl WanderAroundGoal {
 
     pub const fn set_interval(&mut self, interval: i32) {
         self.interval = interval;
+    }
+
+    fn get_position(&self, mob: &dyn Mob) -> Option<Vector3<f64>> {
+        let Some(probability) = self.water_avoiding_probability else {
+            return (self.position)(mob);
+        };
+        if mob.get_entity().is_in_water() {
+            land_random_pos::get_pos(mob, 15, 7).or_else(|| default_random_pos::get_pos(mob, 10, 7))
+        } else if mob.get_random().random::<f32>() >= probability {
+            land_random_pos::get_pos(mob, 10, 7)
+        } else {
+            default_random_pos::get_pos(mob, 10, 7)
+        }
     }
 }
 
@@ -85,7 +108,7 @@ impl Goal for WanderAroundGoal {
             }
         }
 
-        self.target = (self.position)(mob);
+        self.target = self.get_position(mob);
         if self.target.is_none() {
             return false;
         }
