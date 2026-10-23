@@ -219,6 +219,21 @@ impl BlockDirection {
     }
 
     #[must_use]
+    pub fn get_nearest(x: f64, y: f64, z: f64) -> Self {
+        let mut best_dir = Self::North;
+        let mut max_dot = f64::NEG_INFINITY;
+        for dir in Self::all() {
+            let offset = dir.to_offset();
+            let dot = x * f64::from(offset.x) + y * f64::from(offset.y) + z * f64::from(offset.z);
+            if dot > max_dot {
+                max_dot = dot;
+                best_dir = dir;
+            }
+        }
+        best_dir
+    }
+
+    #[must_use]
     pub const fn to_horizontal_axis(&self) -> Option<HorizontalAxis> {
         match self {
             Self::North | Self::South => Some(HorizontalAxis::Z),

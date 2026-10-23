@@ -119,7 +119,10 @@ impl BedrockClient {
                                         state.id,
                                     );
                                 crate::block::blocks::note::NoteBlock::play_note(
-                                    &props, &world, &location,
+                                    &props,
+                                    &world,
+                                    &location,
+                                    Some(player.as_ref()),
                                 );
                                 player.increment_stat(
                                     pumpkin_data::statistic::StatisticCategory::Custom,

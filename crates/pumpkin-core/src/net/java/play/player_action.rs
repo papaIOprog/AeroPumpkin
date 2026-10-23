@@ -64,7 +64,12 @@ impl JavaClient {
                             pumpkin_data::block_properties::NoteBlockLikeProperties::from_state_id(
                                 state.id,
                             );
-                        crate::block::blocks::note::NoteBlock::play_note(&props, &world, &position);
+                        crate::block::blocks::note::NoteBlock::play_note(
+                            &props,
+                            &world,
+                            &position,
+                            Some(player.as_ref()),
+                        );
                         player.increment_stat(
                             StatisticCategory::Custom,
                             CustomStatistic::PlayNoteblock as i32,
