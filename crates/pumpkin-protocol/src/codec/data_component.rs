@@ -2368,12 +2368,15 @@ impl DataComponentCodec<Self> for EntityDataImpl {
 
 impl DataComponentCodec<Self> for BucketEntityDataImpl {
     fn serialize(&self, seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
-        seq.write_nbt(NbtTag::Compound(pumpkin_nbt::compound::NbtCompound::new()))
+        seq.write_nbt(NbtTag::Compound(self.nbt.clone().unwrap_or_default()))
     }
 
     fn deserialize(seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
-        let _nbt = seq.get_nbt_with_version(&JavaMinecraftVersion::V_1_21)?;
-        Ok(Self)
+        let nbt = match seq.get_nbt_with_version(&JavaMinecraftVersion::V_1_21)? {
+            Some(NbtTag::Compound(c)) => Some(c),
+            _ => None,
+        };
+        Ok(Self { nbt })
     }
 }
 

@@ -46,14 +46,27 @@ impl DataComponentImpl for EntityDataImpl {
     default_impl!(EntityData);
 }
 
-#[derive(Clone, Debug, Hash, PartialEq, Eq)]
-pub struct BucketEntityDataImpl;
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct BucketEntityDataImpl {
+    pub nbt: Option<NbtCompound>,
+}
+#[allow(non_upper_case_globals)]
+pub const BucketEntityDataImpl: BucketEntityDataImpl = BucketEntityDataImpl { nbt: None };
 impl BucketEntityDataImpl {
-    pub const fn read_data(_data: &NbtTag) -> Option<Self> {
-        Some(Self)
+    pub fn read_data(data: &NbtTag) -> Option<Self> {
+        if let NbtTag::Compound(c) = data {
+            Some(Self {
+                nbt: Some(c.clone()),
+            })
+        } else {
+            Some(Self { nbt: None })
+        }
     }
 }
 impl DataComponentImpl for BucketEntityDataImpl {
+    fn write_data(&self) -> NbtTag {
+        NbtTag::Compound(self.nbt.clone().unwrap_or_default())
+    }
     default_impl!(BucketEntityData);
 }
 

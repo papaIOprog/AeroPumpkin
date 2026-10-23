@@ -7,12 +7,14 @@ use crate::{
 };
 use pumpkin_data::{
     Block, BlockDirection,
+    data_component_impl::{BucketEntityDataImpl, CustomNameImpl},
     entity::EntityType,
     fluid::Fluid,
     item::Item,
     item_stack::ItemStack,
     sound::{Sound, SoundCategory},
 };
+use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_util::{
     GameMode,
     math::{position::BlockPos, vector3::Vector3},
@@ -109,47 +111,13 @@ const fn get_fill_sound(item: &Item) -> Sound {
     }
 }
 
-fn give_player_bucket_item(player: &Player, item: &'static Item) {
-    if player.gamemode.load() == GameMode::Creative {
-        let has_item = {
-            let inv = player
-                .inventory
-                .main_inventory
-                .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            inv.iter().any(|stack| stack.item.id == item.id)
-        };
-        if has_item {
-            return;
-        }
-        let mut item_stack = ItemStack::new(1, item);
-        player.inventory.insert_stack_anywhere(&mut item_stack);
-    } else {
-        let item_stack = ItemStack::new(1, item);
-        let mut held_stack = player.inventory.held_item();
-
-        if held_stack.item_count == 1 {
-            player.inventory.set_held_item(item_stack);
-        } else {
-            held_stack.decrement(1);
-            player.inventory.set_held_item(held_stack);
-            let mut stack_to_give = item_stack;
-            let was_added = player.inventory.insert_stack_anywhere(&mut stack_to_give);
-            if !was_added && !stack_to_give.is_empty() {
-                player
-                    .world()
-                    .drop_stack(&player.position().to_block_pos(), stack_to_give);
-            }
-        }
-    }
-}
-
-pub(crate) fn give_filled_bucket_stack(
+fn give_filled_bucket_stack(
     stack: &mut ItemStack,
     player: &Player,
     mut filled: ItemStack,
+    limit_creative_stack_size: bool,
 ) {
-    if player.gamemode.load() == GameMode::Creative {
+    if limit_creative_stack_size && player.gamemode.load() == GameMode::Creative {
         let has_item = {
             let inv = player
                 .inventory
@@ -162,10 +130,10 @@ pub(crate) fn give_filled_bucket_stack(
             return;
         }
         player.inventory.insert_stack_anywhere(&mut filled);
-    } else if stack.item_count == 1 {
+    } else if stack.item_count == 1 && player.gamemode.load() != GameMode::Creative {
         *stack = filled;
     } else {
-        stack.decrement(1);
+        stack.decrement_unless_creative(player.gamemode.load(), 1);
         let was_added = player.inventory.insert_stack_anywhere(&mut filled);
         if !was_added && !filled.is_empty() {
             player
@@ -175,10 +143,55 @@ pub(crate) fn give_filled_bucket_stack(
     }
 }
 
-pub(crate) fn fill_bucket_stack(stack: &mut ItemStack, player: &Player, item: &'static Item) {
-    give_filled_bucket_stack(stack, player, ItemStack::new(1, item));
+pub(crate) fn give_filled_mob_bucket(stack: &mut ItemStack, player: &Player, bucket: ItemStack) {
+    give_filled_bucket_stack(stack, player, bucket, false);
 }
 
+pub(crate) fn fill_bucket_stack(stack: &mut ItemStack, player: &Player, item: &'static Item) {
+    give_filled_bucket_stack(stack, player, ItemStack::new(1, item), true);
+}
+
+fn apply_mob_bucket_components(bucket_stack: &ItemStack, mob: &dyn EntityBase, _player: &Player) {
+    if let Some(bucketable) = mob.get_mob().and_then(|mob| mob.as_bucketable()) {
+        if let Some(data) = bucket_stack.get_data_component::<BucketEntityDataImpl>()
+            && let Some(nbt) = &data.nbt
+        {
+            bucketable.load_from_bucket_tag(nbt);
+        }
+        bucketable.set_from_bucket(true);
+        return;
+    }
+    if let Some(bucket_data) = bucket_stack.get_data_component::<BucketEntityDataImpl>()
+        && let Some(ref raw_nbt) = bucket_data.nbt
+        && !raw_nbt.is_empty()
+    {
+        let mut nbt = raw_nbt.clone();
+        for key in ["id", "UUID", "Pos"] {
+            nbt.child_tags.remove(key);
+        }
+        if !nbt.is_empty() {
+            let mut merged = NbtCompound::new();
+            mob.write_nbt(&mut merged);
+            merged.merge(&nbt);
+            mob.read_nbt_non_mut(&merged);
+        }
+    }
+    if let Some(custom_name) = bucket_stack.get_data_component::<CustomNameImpl>() {
+        mob.get_entity().set_custom_name(custom_name.name.clone());
+    }
+    if let Some(mob_trait) = mob.get_mob() {
+        mob_trait
+            .get_mob_entity()
+            .persistence_required
+            .store(true, Ordering::Relaxed);
+    }
+}
+
+fn give_player_bucket_item(player: &Player, item: &'static Item) {
+    let mut held_stack = player.inventory.held_item();
+    fill_bucket_stack(&mut held_stack, player, item);
+    player.inventory.set_held_item(held_stack);
+}
 pub(crate) fn try_pickup_fluid_at(
     world: &Arc<World>,
     block_pos: BlockPos,
@@ -474,6 +487,7 @@ impl ItemBehaviour for FilledBucketItem {
             &place_pos.to_f64(),
         );
 
+        let bucket_stack = player.inventory.held_item();
         if let Some((entity_type, _)) = get_mob_for_bucket(item) {
             let spawn_coord = Vector3::new(
                 f64::from(place_pos.0.x) + 0.5,
@@ -481,7 +495,21 @@ impl ItemBehaviour for FilledBucketItem {
                 f64::from(place_pos.0.z) + 0.5,
             );
             let mob = from_type(entity_type, spawn_coord, &world, Uuid::new_v4());
-            world.spawn_entity(mob);
+            if mob.get_mob().and_then(|mob| mob.as_bucketable()).is_some() {
+                crate::entity::mob::spawn::finalize_spawn(&mob, &world, None);
+                apply_mob_bucket_components(&bucket_stack, mob.as_ref(), player);
+                if world.spawn_creature(
+                    mob.clone(),
+                    crate::plugin::api::events::entity::creature_spawn::CreatureSpawnReason::Bucket,
+                    world.get_player_by_uuid(player.gameprofile.id),
+                ) && let Some(fish) = mob.get_mob().and_then(|mob| mob.as_fish())
+                {
+                    fish.play_ambient_sound();
+                }
+            } else {
+                apply_mob_bucket_components(&bucket_stack, mob.as_ref(), player);
+                world.spawn_entity(mob);
+            }
         }
 
         if player.gamemode.load() != GameMode::Creative {
@@ -493,6 +521,13 @@ impl ItemBehaviour for FilledBucketItem {
     }
 
     fn use_on_entity(&self, item: &mut ItemStack, player: &Player, entity: Arc<dyn EntityBase>) {
+        if entity
+            .get_mob()
+            .and_then(|mob| mob.as_bucketable())
+            .is_some()
+        {
+            return;
+        }
         if item.item.id == Item::WATER_BUCKET.id {
             let entity_type = entity.get_entity().entity_type;
             let result_item = if entity_type == &EntityType::AXOLOTL {
