@@ -68,6 +68,6 @@ crate::impl_abstract_fish!(
     SalmonEntity,
     bucket: &Item::SALMON_BUCKET,
     flop: Sound::EntitySalmonFlop,
-    ambient: Sound::EntitySalmonAmbient
+    ambient: Some(Sound::EntitySalmonAmbient)
 );
 crate::impl_schooling_fish!(SalmonEntity);
