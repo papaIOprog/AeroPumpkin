@@ -459,6 +459,10 @@ mod tests {
         fn set_block(&mut self, pos: BlockPos, block: &'static Block) {
             self.blocks.insert(pos, block.default_state.id);
         }
+
+        fn clip(&self, context: &ClipContext) -> BlockHitResult {
+            clip(self, context)
+        }
     }
 
     impl BlockAccessor for TestWorld {

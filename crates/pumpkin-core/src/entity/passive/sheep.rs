@@ -288,8 +288,7 @@ impl Mob for SheepEntity {
         group_data: Option<SpawnGroupData>,
     ) -> Option<SpawnGroupData> {
         self.set_color(self.get_random_sheep_color());
-        self.mob_entity.finalize_spawn_base();
-        group_data
+        self.finalize_spawn_super(group_data)
     }
 
     fn mob_interact(&self, player: &Arc<Player>, item_stack: &mut ItemStack) -> bool {

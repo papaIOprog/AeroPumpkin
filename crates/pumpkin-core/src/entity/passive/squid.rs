@@ -1,7 +1,4 @@
-use std::sync::{
-    Arc,
-    atomic::{AtomicI32, Ordering::Relaxed},
-};
+use std::sync::{Arc, atomic::Ordering::Relaxed};
 
 use crossbeam::atomic::AtomicCell;
 use pumpkin_data::{
@@ -14,7 +11,7 @@ use pumpkin_data::{
 use pumpkin_util::math::{cos, sin, vector3::Vector3};
 use rand::RngExt;
 
-use super::water_animal::{AMBIENT_SOUND_INTERVAL, WaterAnimal};
+use super::water_animal::WaterAnimal;
 use crate::entity::{
     Entity, EntityBase,
     ai::{goal::Goal, pathfinder::node::PathType},
@@ -44,7 +41,6 @@ pub struct SquidData {
     x_body_rot: AtomicCell<f32>,
     x_body_rot_o: AtomicCell<f32>,
     y_body_rot_o: AtomicCell<f32>,
-    ambient_sound_time: AtomicI32,
 }
 
 impl SquidData {
@@ -62,7 +58,6 @@ impl SquidData {
             x_body_rot: AtomicCell::new(0.0),
             x_body_rot_o: AtomicCell::new(0.0),
             y_body_rot_o: AtomicCell::new(0.0),
-            ambient_sound_time: AtomicI32::new(0),
         });
         mob.goals_selector
             .add_goal(0, Box::new(SquidRandomMovementGoal { data: data.clone() }));
@@ -152,33 +147,7 @@ pub trait Squid: WaterAnimal {
         self.squid_data()
             .y_body_rot_o
             .store(self.get_entity().body_yaw.load());
-        if !self.get_mob_entity().living_entity.is_dead_or_dying()
-            && self.get_random().random_range(0..1000)
-                < self.squid_data().ambient_sound_time.fetch_add(1, Relaxed)
-        {
-            self.reset_ambient_sound_time();
-            self.make_sound(self.ambient_sound());
-        }
-        self.handle_air_supply(caller);
-    }
-
-    fn reset_ambient_sound_time(&self) {
-        self.squid_data()
-            .ambient_sound_time
-            .store(-AMBIENT_SOUND_INTERVAL, Relaxed);
-    }
-
-    fn make_sound(&self, sound: Sound) {
-        let entity = self.get_entity();
-        if !entity.is_silent() {
-            entity.world.load().play_sound_raw(
-                sound as u16,
-                SoundCategory::Neutral,
-                &entity.pos.load(),
-                SOUND_VOLUME,
-                self.get_mob_entity().living_entity.get_pitch(),
-            );
-        }
+        self.handle_air_supply(self.get_entity().air_supply.load(Relaxed), caller);
     }
 
     fn rotate_vector(&self, vector: Vector3<f64>) -> Vector3<f64> {
@@ -323,6 +292,12 @@ macro_rules! squid_mob_hooks {
         fn as_custom_sound(&self) -> Option<&dyn $crate::entity::custom_sound::CustomSound> {
             Some(self)
         }
+        fn get_ambient_sound(&self) -> Option<pumpkin_data::sound::Sound> {
+            Some($crate::entity::passive::squid::Squid::ambient_sound(self))
+        }
+        fn get_ambient_sound_interval(&self) -> i32 {
+            $crate::entity::passive::water_animal::AMBIENT_SOUND_INTERVAL
+        }
         fn base_tick(&self) {
             $crate::entity::passive::squid::Squid::squid_base_tick(self, self);
         }
@@ -376,14 +351,7 @@ macro_rules! impl_squid {
                 SoundCategory::Neutral
             }
             fn sound_volume(&self) -> f32 {
-                if self.get_entity().is_silent() {
-                    0.0
-                } else {
-                    $crate::entity::passive::squid::SOUND_VOLUME
-                }
-            }
-            fn on_hurt_sound(&self) {
-                self.reset_ambient_sound_time();
+                $crate::entity::passive::squid::SOUND_VOLUME
             }
         }
     };
