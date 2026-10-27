@@ -1,46 +1,102 @@
-use std::sync::Arc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicI32, Ordering::Relaxed},
+};
 
+use pumpkin_data::{
+    particle::Particle,
+    sound::{Sound, SoundCategory},
+};
+use pumpkin_nbt::compound::NbtCompound;
+use rand::RngExt;
+
+use super::{
+    squid::{Squid, SquidData, impl_squid},
+    water_animal::WaterAnimal,
+};
 use crate::entity::{
     Entity, EntityBase,
     mob::{Mob, MobEntity},
-    passive::squid::SquidMovement,
 };
 
-/// Represents a Glow Squid, a passive aquatic mob that emits a glowing particle effect.
-///
-/// Wiki: <https://minecraft.wiki/w/Glow_Squid>
+const DEFAULT_DARK_TICKS_REMAINING: i32 = 0;
+const DARK_TICKS_AFTER_DAMAGE: i32 = 100;
+
 pub struct GlowSquidEntity {
     pub mob_entity: MobEntity,
-    pub movement: SquidMovement,
+    squid_data: Arc<SquidData>,
+    dark_ticks_remaining: AtomicI32,
 }
 
 impl GlowSquidEntity {
     pub fn new(entity: Entity) -> Arc<Self> {
+        let mob_entity = MobEntity::new(entity);
+        let squid_data = SquidData::new(&mob_entity);
         Arc::new(Self {
-            mob_entity: MobEntity::new(entity),
-            movement: SquidMovement::new(),
+            mob_entity,
+            squid_data,
+            dark_ticks_remaining: AtomicI32::new(DEFAULT_DARK_TICKS_REMAINING),
         })
+    }
+
+    pub fn get_dark_ticks_remaining(&self) -> i32 {
+        self.dark_ticks_remaining.load(Relaxed)
+    }
+
+    fn set_dark_ticks(&self, ticks: i32) {
+        self.dark_ticks_remaining.store(ticks, Relaxed);
+        self.get_entity().set_synced_data(
+            pumpkin_data::tracked_data::glow_squid::DARK_TICKS_REMAINING,
+            ticks,
+        );
     }
 }
 
 impl Mob for GlowSquidEntity {
-    fn remove_when_far_away(&self, _distance_sq: f64) -> bool {
-        false
+    crate::squid_mob_hooks!();
+
+    fn mob_ai_step(&self) {
+        self.squid_ai_step();
+        let dark_ticks = self.get_dark_ticks_remaining();
+        if dark_ticks > 0 {
+            self.set_dark_ticks(dark_ticks - 1);
+        }
+        // The server discards GLOW particles but still draws their coordinates.
+        let mut rng = self.get_random();
+        let _ = (
+            rng.random::<f64>(),
+            rng.random::<f64>(),
+            rng.random::<f64>(),
+        );
     }
 
-    fn get_mob_entity(&self) -> &MobEntity {
-        &self.mob_entity
+    fn mob_init_data_tracker(&self) {
+        self.set_dark_ticks(self.get_dark_ticks_remaining());
     }
 
-    fn mob_tick(&self, _caller: &dyn EntityBase) {
-        self.movement.tick(self);
+    fn mob_write_nbt(&self, nbt: &mut NbtCompound) {
+        nbt.put_int("DarkTicksRemaining", self.get_dark_ticks_remaining());
     }
 
-    fn custom_travel(&self, caller: &dyn EntityBase) -> bool {
-        SquidMovement::travel(self, caller)
+    fn mob_read_nbt(&self, nbt: &NbtCompound) {
+        self.set_dark_ticks(
+            nbt.get_int("DarkTicksRemaining")
+                .unwrap_or(DEFAULT_DARK_TICKS_REMAINING),
+        );
     }
 
-    fn mob_is_pushed_by_fluids(&self) -> bool {
-        false
+    fn on_damage_with_context(
+        &self,
+        _damage_type: pumpkin_data::damage::DamageType,
+        _source: Option<&dyn EntityBase>,
+        _cause: Option<&dyn EntityBase>,
+    ) -> bool {
+        let hurt = self.squid_hurt();
+        if hurt {
+            self.set_dark_ticks(DARK_TICKS_AFTER_DAMAGE);
+        }
+        hurt
     }
 }
+
+impl_squid!(GlowSquidEntity, ambient: Sound::EntityGlowSquidAmbient, squirt: Sound::EntityGlowSquidSquirt, ink: Particle::GlowSquidInk);

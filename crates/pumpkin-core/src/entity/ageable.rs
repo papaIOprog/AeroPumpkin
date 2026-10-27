@@ -5,6 +5,7 @@ use crate::entity::mob::Mob;
 
 pub const BABY_START_AGE: i32 = -24000;
 pub const FORCED_AGE_PARTICLE_TICKS: i32 = 40;
+pub const AGE_LOCK_COOLDOWN_TICKS: i32 = 40;
 
 pub struct AgeableData {
     pub forced_age: AtomicI32,
@@ -51,19 +52,39 @@ pub trait AgeableMob: Mob {
         if (old_age < 0 && new_age >= 0) || (old_age >= 0 && new_age < 0) {
             let is_baby = new_age < 0;
             entity.set_synced_data(tracked_data::animal_entity::DATA_BABY_ID, is_baby);
+            self.age_boundary_reached();
         }
     }
 
-    fn is_age_locked(&self) -> bool {
-        self.get_ageable_data().age_locked.load(Relaxed)
-    }
+    fn age_boundary_reached(&self) {}
 
-    fn set_age_locked(&self, locked: bool) {
-        self.get_ageable_data().age_locked.store(locked, Relaxed);
+    fn finalize_ageable_spawn(
+        &self,
+        group_data: Option<crate::entity::mob::spawn::SpawnGroupData>,
+        baby_spawn_chance: f32,
+    ) -> Option<crate::entity::mob::spawn::SpawnGroupData> {
+        use crate::entity::mob::spawn::SpawnGroupData;
+        use rand::RngExt;
+
+        let (group_size, baby_spawn_chance) = match group_data {
+            Some(SpawnGroupData::Ageable {
+                group_size,
+                baby_spawn_chance,
+            }) => (group_size, baby_spawn_chance),
+            _ => (0, baby_spawn_chance),
+        };
+        if group_size > 0 && self.get_random().random::<f32>() <= baby_spawn_chance {
+            self.set_baby(true);
+        }
+        self.get_mob_entity().finalize_spawn_base();
+        Some(SpawnGroupData::Ageable {
+            group_size: group_size + 1,
+            baby_spawn_chance,
+        })
     }
 
     fn can_age_up(&self) -> bool {
-        self.is_baby() && !self.is_age_locked()
+        self.is_baby()
     }
 
     fn age_up(&self, seconds: i32, forced: bool) {
@@ -105,7 +126,6 @@ pub trait AgeableMob: Mob {
                 "ForcedAge",
                 self.get_ageable_data().forced_age.load(Relaxed),
             );
-            nbt.put_bool("AgeLocked", self.is_age_locked());
         }
     }
 
@@ -115,7 +135,6 @@ pub trait AgeableMob: Mob {
             self.get_ageable_data()
                 .forced_age
                 .store(nbt.get_int("ForcedAge").unwrap_or(0), Relaxed);
-            self.set_age_locked(nbt.get_bool("AgeLocked").unwrap_or(false));
         }
     }
 
