@@ -6,8 +6,8 @@ use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_nbt::compound::NbtCompound;
 
+use crate::entity::ai::behavior::hunting::{self, Hunt};
 use crate::entity::ai::control::drowned_move_control::DrownedMoveControl;
-use crate::entity::ai::goal::active_target::ActiveTargetGoal;
 use crate::entity::ai::goal::drowned_go_to_beach::DrownedGoToBeachGoal;
 use crate::entity::ai::goal::drowned_go_to_water::DrownedGoToWaterGoal;
 use crate::entity::ai::goal::drowned_swim_up::DrownedSwimUpGoal;
@@ -16,6 +16,7 @@ use crate::entity::ai::goal::swim::SwimGoal;
 use crate::entity::ai::goal::zombie_attack::ZombieAttackGoal;
 use crate::entity::ai::pathfinder::Navigator;
 use crate::entity::ai::pathfinder::node::PathType;
+use crate::entity::ai::target_match::TargetMatch;
 use crate::entity::living::LivingEntity;
 use crate::entity::mob::equipment::RegionalDifficulty;
 use crate::entity::mob::spawn::SpawnGroupData;
@@ -25,6 +26,14 @@ use crate::entity::projectile::arrow::ArrowPickup;
 use crate::entity::projectile::trident::TridentEntity;
 use crate::entity::{Entity, EntityBase};
 use crate::world::World;
+
+const DROWNED_HUNTS: &[Hunt] = &[
+    Hunt::new(2, TargetMatch::Type(&EntityType::PLAYER), true).matching(ok_target_candidate),
+    Hunt::new(3, TargetMatch::VILLAGER_LIKE, false),
+    Hunt::new(3, TargetMatch::Type(&EntityType::IRON_GOLEM), true),
+    Hunt::new(3, TargetMatch::Type(&EntityType::AXOLOTL), true),
+    hunting::baby_turtles(5, true),
+];
 
 /// Vanilla `Drowned.travelInWater`.
 ///
@@ -56,21 +65,13 @@ fn ok_target(mob: &dyn Mob) -> bool {
         return false;
     };
 
-    !mob.get_entity().world.load().is_day()
-        || target.get_entity().touching_water.load(Ordering::Relaxed)
+    !mob.get_entity().world.load().is_bright_outside()
+        || target.get_entity().is_in_water()
 }
 
-/// The same rule as [`ok_target`] for the target goals, which are handed the candidate
-/// rather than the mob.
-fn gated_to_water_or_night(target: &LivingEntity, world: &World) -> bool {
-    target.entity.touching_water.load(Ordering::Relaxed) || !world.is_day()
-}
-
-/// Vanilla `Turtle.BABY_ON_LAND_SELECTOR`: a drowned only hunts turtle hatchlings that
-/// are out of the water.
-fn baby_turtle_on_land(target: &LivingEntity, _world: &World) -> bool {
-    target.entity.age.load(Ordering::Relaxed) < 0
-        && !target.entity.touching_water.load(Ordering::Relaxed)
+/// Vanilla `okTarget`: players only at night or in water.
+fn ok_target_candidate(_hunter: &dyn Mob, target: &LivingEntity, world: &World) -> bool {
+    !world.is_bright_outside() || target.entity.is_in_water()
 }
 
 pub struct DrownedEntity {
@@ -93,7 +94,13 @@ impl DrownedEntity {
 
     fn create(entity: Entity, can_break_doors: bool) -> Arc<Self> {
         let drowned = Arc::new(Self {
-            entity: ZombieEntityBase::with_can_break_doors(entity, can_break_doors),
+            entity: ZombieEntityBase::with_targets(
+                entity,
+                can_break_doors,
+                ZombieEntityBase::revenge_goal()
+                    .ignoring(|entity_type| entity_type == &EntityType::DROWNED),
+                DROWNED_HUNTS,
+            ),
             searching_for_land: AtomicBool::new(false),
         });
 
@@ -162,82 +169,6 @@ impl DrownedEntity {
         mob_entity
             .goals_selector
             .add_goal(6, DrownedSwimUpGoal::new(1.0));
-
-        // The plain stroll at 7 stays as the zombie installed it: vanilla's
-        // day/night instinct lives in the goals above, not in where it wanders.
-        mob_entity
-            .target_selector
-            .remove_goal::<ActiveTargetGoal>(mob);
-
-        // Vanilla `DrownedEntity` target list: players only while it is dark or
-        // they are wet, merchants and golems and axolotls unconditionally, and
-        // turtle hatchlings last.
-        mob_entity.target_selector.add_goal(
-            2,
-            Box::new(ActiveTargetGoal::new(
-                mob_entity,
-                &EntityType::PLAYER,
-                10,
-                true,
-                false,
-                Some(gated_to_water_or_night),
-            )),
-        );
-        mob_entity.target_selector.add_goal(
-            3,
-            Box::new(ActiveTargetGoal::new(
-                mob_entity,
-                &EntityType::VILLAGER,
-                10,
-                false,
-                false,
-                None::<fn(&LivingEntity, &World) -> bool>,
-            )),
-        );
-        mob_entity.target_selector.add_goal(
-            3,
-            Box::new(ActiveTargetGoal::new(
-                mob_entity,
-                &EntityType::WANDERING_TRADER,
-                10,
-                false,
-                false,
-                None::<fn(&LivingEntity, &World) -> bool>,
-            )),
-        );
-        mob_entity.target_selector.add_goal(
-            3,
-            Box::new(ActiveTargetGoal::new(
-                mob_entity,
-                &EntityType::IRON_GOLEM,
-                10,
-                true,
-                false,
-                None::<fn(&LivingEntity, &World) -> bool>,
-            )),
-        );
-        mob_entity.target_selector.add_goal(
-            3,
-            Box::new(ActiveTargetGoal::new(
-                mob_entity,
-                &EntityType::AXOLOTL,
-                10,
-                true,
-                false,
-                None::<fn(&LivingEntity, &World) -> bool>,
-            )),
-        );
-        mob_entity.target_selector.add_goal(
-            5,
-            Box::new(ActiveTargetGoal::new(
-                mob_entity,
-                &EntityType::TURTLE,
-                10,
-                true,
-                false,
-                Some(baby_turtle_on_land),
-            )),
-        );
     }
 
     /// Vanilla `DrownedEntity.performRangedAttack`: throw a copy of the held trident,

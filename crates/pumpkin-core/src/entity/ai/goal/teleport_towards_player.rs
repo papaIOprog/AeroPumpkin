@@ -8,6 +8,7 @@ use crate::entity::mob::Mob;
 use crate::entity::mob::enderman::{EndermanEntity, PLAYER_EYE_HEIGHT};
 use crate::entity::mob::neutral::NeutralMob;
 use crate::entity::player::Player;
+use crate::plugin::api::events::entity::entity_target::TargetReason;
 use crate::world::World;
 use pumpkin_data::attributes::Attributes;
 
@@ -52,14 +53,10 @@ impl TeleportTowardsPlayerGoal {
         let entity = &enderman.mob_entity.living_entity.entity;
         let world = entity.world.load();
         let pos = entity.pos.load();
-        let follow_range = enderman
-            .mob_entity
-            .living_entity
-            .get_attribute_value(&Attributes::GENERIC_FOLLOW_RANGE);
-
         // A nearer player that is not anger-inducing must not hide a farther one that is.
+        // The conditions carry the follow range.
         let enderman_base: &dyn EntityBase = enderman;
-        world.get_nearest_player(pos, follow_range, |player| {
+        world.get_nearest_player(pos, f64::INFINITY, |player| {
             self.target_predicate
                 .test(&world, Some(enderman_base), player.as_ref())
                 && Self::is_anger_inducing(enderman, player, &world)
@@ -134,7 +131,7 @@ impl Goal for TeleportTowardsPlayerGoal {
                     self.committed_target = None;
                     return false;
                 }
-                mob.set_mob_target(Some(target));
+                mob.set_mob_target(Some(target), TargetReason::ClosestPlayer);
             }
             true
         } else {

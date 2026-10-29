@@ -257,6 +257,9 @@ impl Animal for DonkeyEntity {
 }
 
 impl Mob for DonkeyEntity {
+    fn is_tamed(&self) -> bool {
+        self.is_tame()
+    }
     fn as_ageable(&self) -> Option<&dyn AgeableMob> {
         Some(self)
     }

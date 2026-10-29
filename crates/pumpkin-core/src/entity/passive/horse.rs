@@ -88,6 +88,7 @@ impl HorseEntity {
         {
             let goal_selector = &mob_arc.mob_entity.goals_selector;
 
+            // TODO: RunAroundLikeCrazyGoal at 1, the only way to tame by riding.
             goal_selector.add_goal(0, Box::new(SwimGoal::default()));
             goal_selector.add_goal(
                 1,
@@ -251,6 +252,9 @@ impl Animal for HorseEntity {
 }
 
 impl Mob for HorseEntity {
+    fn is_tamed(&self) -> bool {
+        self.is_tame()
+    }
     fn as_ageable(&self) -> Option<&dyn AgeableMob> {
         Some(self)
     }
