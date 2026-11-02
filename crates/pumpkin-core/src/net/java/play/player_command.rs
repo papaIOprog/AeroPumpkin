@@ -58,9 +58,6 @@ impl JavaClient {
             Action::StartHorseJump | Action::StopHorseJump => {
                 debug!("todo");
             }
-            Action::OpenVehicleInventory => {
-                player.open_vehicle_inventory();
-            }
             Action::StartFlyingElytra => {
                 let fall_flying = entity.check_fall_flying();
                 if entity.is_fall_flying() != fall_flying {
