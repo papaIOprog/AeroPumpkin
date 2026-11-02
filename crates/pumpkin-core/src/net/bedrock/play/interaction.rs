@@ -2,8 +2,11 @@
 use super::*;
 
 impl BedrockClient {
-    pub fn handle_interaction(&self, packet: &SInteract) {
+    pub fn handle_interaction(&self, player: &Arc<Player>, packet: &SInteract) {
         if matches!(packet.action, Action::OpenInventory) {
+            if player.open_vehicle_inventory() {
+                return;
+            }
             if self.inventory_opened.load(Ordering::Relaxed) {
                 return;
             }

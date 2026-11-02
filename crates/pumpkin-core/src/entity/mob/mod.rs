@@ -464,6 +464,27 @@ impl MobEntity {
     }
 
     /// Equips `stack` and tells tracking clients, returning what was in the slot.
+    #[must_use]
+    pub fn first_passenger(&self) -> Option<Arc<dyn EntityBase>> {
+        self.living_entity
+            .entity
+            .passengers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .first()
+            .cloned()
+    }
+
+    #[must_use]
+    pub fn is_slot_empty(&self, slot: &EquipmentSlot) -> bool {
+        self.living_entity
+            .entity_equipment
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(slot)
+            .is_empty()
+    }
+
     pub fn set_item_slot(&self, slot: &EquipmentSlot, stack: ItemStack) -> ItemStack {
         let previous = self
             .living_entity
@@ -1338,6 +1359,18 @@ pub trait Mob: EntityBase + Send + Sync {
         true
     }
 
+    /// Vanilla `Mob.isEquippableInSlot`: whether `stack` may be equipped in `slot`.
+    fn is_equippable_in_slot(&self, stack: &ItemStack, slot: &EquipmentSlot) -> bool {
+        match slot {
+            EquipmentSlot::Saddle(_) => stack.item == &Item::SADDLE,
+            EquipmentSlot::Body(_) => {
+                stack.item.registry_key.ends_with("_horse_armor")
+                    || stack.item == &Item::WOLF_ARMOR
+            }
+            _ => true,
+        }
+    }
+
     fn should_check_fall_damage(&self) -> bool {
         true
     }
@@ -1519,6 +1552,12 @@ pub trait Mob: EntityBase + Send + Sync {
     /// Vanilla `HasCustomInventoryScreen.openCustomInventoryScreen`, opened
     /// by the player command packet while riding. Does nothing by default.
     fn open_custom_inventory_screen(&self, _player: &Arc<crate::entity::player::Player>) {}
+
+    fn as_abstract_horse(
+        &self,
+    ) -> Option<&dyn crate::entity::passive::abstract_horse::AbstractHorse> {
+        None
+    }
 
     /// How much this mob likes standing on `pos`, used to rank stroll candidates.
     fn get_walk_target_value(&self, pos: &BlockPos) -> f32 {

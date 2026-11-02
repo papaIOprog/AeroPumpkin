@@ -1,5 +1,8 @@
 use std::sync::Arc;
 
+use pumpkin_protocol::bedrock::server::actor_event::ActorEventID;
+use rand::RngExt;
+
 use super::{Controls, Goal, to_goal_ticks};
 use crate::entity::EntityBase;
 use crate::entity::ai::pathfinder::NavigatorGoal;
@@ -77,7 +80,45 @@ impl<M: TemperamentalMount + EntityBase> Goal for RunAroundLikeCrazyGoal<M> {
         navigator.set_progress(NavigatorGoal::new(mob_pos, self.pos, self.speed_modifier));
     }
 
-    fn tick(&mut self, _mob: &dyn Mob) {
+    fn tick(&mut self, mob: &dyn Mob) {
+        if let Some(horse) = mob.as_abstract_horse() {
+            if mob.is_tamed() || mob.get_random().random_range(0..self.get_tick_count(50)) != 0 {
+                return;
+            }
+            let entity = mob.get_entity();
+            let Some(passenger) = mob.get_mob_entity().first_passenger() else {
+                return;
+            };
+
+            if passenger.get_player().is_some()
+                && let Some(player) = entity
+                    .world
+                    .load()
+                    .get_player_by_id(passenger.get_entity().entity_id)
+            {
+                let temper = horse.get_temper();
+                let max_temper = horse.get_max_temper();
+                if max_temper > 0
+                    && mob.get_random().random_range(0..max_temper) < temper
+                    && mob.approve_taming(&player)
+                {
+                    horse.tame_with_name(&player);
+                    return;
+                }
+                horse.modify_temper(Self::TEMPER_GAIN);
+            }
+
+            let mount: Arc<dyn EntityBase> = self.mount.clone();
+            entity.eject_passengers(&mount);
+            horse.make_mad();
+            entity.world.load().send_entity_status(
+                entity,
+                EntityStatus::TamingFailed,
+                Some(ActorEventID::TamingFailed),
+            );
+            return;
+        }
+
         // Vanilla: every ~50 ticks roll the temper once.
         if !rand::random::<u32>().is_multiple_of(to_goal_ticks(50).unsigned_abs()) {
             return;

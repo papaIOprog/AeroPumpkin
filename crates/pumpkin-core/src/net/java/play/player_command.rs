@@ -47,7 +47,8 @@ impl JavaClient {
             // Vanilla: the client sends this when the inventory key is pressed
             // while riding a mob with its own inventory screen.
             Action::OpenVehicleInventory => {
-                if let Some(vehicle) = player.get_entity().get_vehicle()
+                if !player.open_vehicle_inventory()
+                    && let Some(vehicle) = player.get_entity().get_vehicle()
                     && let Some(mob) = vehicle.get_mob()
                 {
                     mob.open_custom_inventory_screen(player);
@@ -56,6 +57,9 @@ impl JavaClient {
 
             Action::StartHorseJump | Action::StopHorseJump => {
                 debug!("todo");
+            }
+            Action::OpenVehicleInventory => {
+                player.open_vehicle_inventory();
             }
             Action::StartFlyingElytra => {
                 let fall_flying = entity.check_fall_flying();
