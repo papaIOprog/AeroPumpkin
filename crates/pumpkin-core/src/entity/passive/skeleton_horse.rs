@@ -1,15 +1,9 @@
-use std::sync::{
-    Arc, Weak,
-    atomic::{AtomicI32, AtomicU8, Ordering},
-};
+use std::sync::{Arc, Weak};
 
-use crossbeam::atomic::AtomicCell;
 use pumpkin_data::entity::EntityType;
-use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
-use pumpkin_data::sound::{Sound, SoundCategory};
+use pumpkin_data::sound::Sound;
 use pumpkin_nbt::compound::NbtCompound;
-use uuid::Uuid;
 
 use crate::entity::{
     Entity, EntityBase,
@@ -18,23 +12,16 @@ use crate::entity::{
         escape_danger::EscapeDangerGoal, look_around::RandomLookAroundGoal,
         look_at_entity::LookAtEntityGoal, swim::SwimGoal, wander_around::WanderAroundGoal,
     },
-    mob::{Mob, MobEntity},
+    mob::{Mob, MobEntity, equipment::equip_on_target},
+    passive::abstract_horse::{AbstractHorse, AbstractHorseData},
     passive::animal::Animal,
     player::Player,
 };
 
-pub const FLAG_TAME: u8 = 2;
-pub const FLAG_SADDLE: u8 = 4;
-pub const FLAG_EATING: u8 = 16;
-pub const FLAG_STANDING: u8 = 32;
-pub const FLAG_OPEN_MOUTH: u8 = 64;
-
 pub struct SkeletonHorseEntity {
     pub mob_entity: MobEntity,
     pub ageable_data: AgeableData,
-    pub flags: AtomicU8,
-    pub temper: AtomicI32,
-    pub owner: AtomicCell<Option<Uuid>>,
+    horse_data: AbstractHorseData,
 }
 
 impl SkeletonHorseEntity {
@@ -43,9 +30,7 @@ impl SkeletonHorseEntity {
         let horse = Self {
             mob_entity,
             ageable_data: AgeableData::default(),
-            flags: AtomicU8::new(0),
-            temper: AtomicI32::new(0),
-            owner: AtomicCell::new(None),
+            horse_data: AbstractHorseData::default(),
         };
         let mob_arc = Arc::new(horse);
         let mob_weak: Weak<dyn Mob> = {
@@ -68,51 +53,9 @@ impl SkeletonHorseEntity {
 
         mob_arc
     }
-
-    #[must_use]
-    pub fn has_flag(&self, flag: u8) -> bool {
-        (self.flags.load(Ordering::Relaxed) & flag) != 0
-    }
-
-    pub fn set_flag(&self, flag: u8, val: bool) {
-        let current = self.flags.load(Ordering::Relaxed);
-        let new_flags = if val { current | flag } else { current & !flag };
-        self.flags.store(new_flags, Ordering::Relaxed);
-        let entity = self.get_entity();
-        entity.set_synced_data(
-            pumpkin_data::tracked_data::skeleton_horse::DATA_ID_FLAGS,
-            new_flags as i8,
-        );
-    }
-
-    #[must_use]
-    pub fn is_tame(&self) -> bool {
-        self.has_flag(FLAG_TAME)
-    }
-
-    pub fn set_tame(&self, val: bool) {
-        self.set_flag(FLAG_TAME, val);
-    }
-
-    #[must_use]
-    pub fn is_saddled(&self) -> bool {
-        self.has_flag(FLAG_SADDLE)
-    }
-
-    pub fn set_saddled(&self, val: bool) {
-        self.set_flag(FLAG_SADDLE, val);
-    }
 }
 
-impl AgeableMob for SkeletonHorseEntity {
-    fn get_ageable_data(&self) -> &AgeableData {
-        &self.ageable_data
-    }
-
-    fn default_baby_spawn_chance(&self) -> f32 {
-        crate::entity::ageable::ABSTRACT_HORSE_BABY_SPAWN_CHANCE
-    }
-}
+crate::impl_abstract_horse!(SkeletonHorseEntity);
 
 impl Animal for SkeletonHorseEntity {
     fn is_food(&self, _item_stack: &ItemStack) -> bool {
@@ -121,80 +64,29 @@ impl Animal for SkeletonHorseEntity {
 }
 
 impl Mob for SkeletonHorseEntity {
-    fn is_tamed(&self) -> bool {
-        self.is_tame()
-    }
-
-    fn as_ageable(&self) -> Option<&dyn AgeableMob> {
-        Some(self)
-    }
-
-    fn as_animal(&self) -> Option<&dyn Animal> {
-        Some(self)
-    }
+    crate::abstract_horse_mob_hooks!();
 
     fn mob_write_nbt(&self, nbt: &mut NbtCompound) {
-        self.write_ageable_nbt(nbt);
-        nbt.put_bool("Tame", self.is_tame());
-        nbt.put_int("Temper", self.temper.load(Ordering::Relaxed));
-        if let Some(owner) = self.owner.load() {
-            nbt.put_uuid("Owner", owner);
-        }
+        self.write_horse_nbt(nbt);
     }
 
     fn mob_read_nbt(&self, nbt: &NbtCompound) {
-        self.read_ageable_nbt(nbt);
-        if let Some(tame) = nbt.get_bool("Tame") {
-            self.set_tame(tame);
-        }
-        if let Some(temper) = nbt.get_int("Temper") {
-            self.temper.store(temper, Ordering::Relaxed);
-        }
-        if let Some(owner) = nbt.get_uuid("Owner") {
-            self.owner.store(Some(owner));
-        }
-    }
-
-    fn get_mob_entity(&self) -> &MobEntity {
-        &self.mob_entity
+        self.read_horse_nbt(nbt);
     }
 
     fn mob_init_data_tracker(&self) {
-        let entity = self.get_entity();
-        let is_baby = entity.age.load(Ordering::Relaxed) < 0;
-        if is_baby {
-            entity.set_synced_data(
-                pumpkin_data::tracked_data::skeleton_horse::DATA_BABY_ID,
-                true,
-            );
-        }
-        entity.set_synced_data(
-            pumpkin_data::tracked_data::skeleton_horse::DATA_ID_FLAGS,
-            self.flags.load(Ordering::Relaxed) as i8,
-        );
+        self.init_horse_data_tracker();
     }
 
     fn mob_interact(&self, player: &Arc<Player>, item_stack: &mut ItemStack) -> bool {
-        let item = item_stack.get_item();
-
-        if self.is_tame() && item == &Item::SADDLE && !self.is_saddled() && !self.is_baby() {
-            self.set_saddled(true);
-            item_stack.decrement_unless_creative(player.gamemode.load(), 1);
-            let entity = self.get_entity();
-            let world = entity.world.load();
-            world.play_sound(
-                Sound::EntityHorseSaddle,
-                SoundCategory::Neutral,
-                &entity.pos.load(),
-            );
+        if equip_on_target(self, player, item_stack) {
             return true;
         }
 
-        if !self.is_baby() && !self.get_entity().has_passengers() {
+        if !self.is_baby() {
             let world = player.world();
             let ent = &self.mob_entity.living_entity.entity;
-            if player.get_entity().can_ride()
-                && let Some(vehicle) = world.get_entity_by_id(ent.entity_id)
+            if let Some(vehicle) = world.get_entity_by_id(ent.entity_id)
                 && let Some(passenger) = world.get_player_by_id(player.entity_id())
             {
                 ent.add_passenger(vehicle, passenger as Arc<dyn EntityBase>);

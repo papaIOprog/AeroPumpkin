@@ -1128,6 +1128,11 @@ impl pumpkin_inventory::Inventory for EquipmentSlotContainer {
                     .persistence_required
                     .store(true, std::sync::atomic::Ordering::Relaxed);
             }
+            if self.slot == EquipmentSlot::SADDLE
+                && let Some(horse) = mob.as_abstract_horse()
+            {
+                horse.sync_saddle_flag();
+            }
         });
     }
 
@@ -1142,6 +1147,65 @@ impl pumpkin_inventory::Inventory for EquipmentSlotContainer {
     fn as_any(&self) -> &dyn std::any::Any {
         self
     }
+}
+
+/// Vanilla 1.21.1 `Mob.equipOnTarget`: right-clicking a mob with a saddle or
+/// body armor/carpet equips it directly into the matching equipment slot.
+pub fn equip_on_target(
+    mob: &dyn crate::entity::mob::Mob,
+    player: &crate::entity::player::Player,
+    stack: &mut ItemStack,
+) -> bool {
+    let slot = if stack.item == &Item::SADDLE {
+        &EquipmentSlot::SADDLE
+    } else if stack.item.registry_key.ends_with("_horse_armor")
+        || stack.item == &Item::WOLF_ARMOR
+        || stack.item.registry_key.ends_with("_carpet")
+    {
+        &EquipmentSlot::BODY
+    } else {
+        return false;
+    };
+
+    let mob_entity = mob.get_mob_entity();
+    let living = &mob_entity.living_entity;
+    if !mob.can_use_slot(slot)
+        || !mob.is_equippable_in_slot(stack, slot)
+        || !mob_entity.is_slot_empty(slot)
+        || !living.entity.is_alive()
+    {
+        return false;
+    }
+
+    let mut equipped = stack.clone();
+    equipped.item_count = 1;
+    stack.decrement_unless_creative(player.gamemode.load(), 1);
+    mob_entity.set_item_slot_and_drop_when_killed(slot, equipped);
+    if *slot == EquipmentSlot::SADDLE
+        && let Some(horse) = mob.as_abstract_horse()
+    {
+        horse.sync_saddle_flag();
+    }
+
+    let entity = &living.entity;
+    if !entity.is_silent() {
+        let sound = if *slot == EquipmentSlot::SADDLE {
+            mob.as_abstract_horse()
+                .map_or(pumpkin_data::sound::Sound::EntityHorseSaddle, |horse| {
+                    horse.get_saddle_equip_sound()
+                })
+        } else if stack.item.registry_key.ends_with("_carpet") {
+            pumpkin_data::sound::Sound::EntityLlamaSwag
+        } else {
+            pumpkin_data::sound::Sound::EntityHorseArmor
+        };
+        entity.world.load().play_sound(
+            sound,
+            pumpkin_data::sound::SoundCategory::Neutral,
+            &entity.pos.load(),
+        );
+    }
+    true
 }
 
 #[cfg(test)]

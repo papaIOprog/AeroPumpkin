@@ -502,6 +502,15 @@ impl MobEntity {
         self.set_guaranteed_drop(slot);
     }
 
+    pub fn read_legacy_saddle(&self, saddled: bool) {
+        if saddled && self.is_slot_empty(&EquipmentSlot::SADDLE) {
+            self.set_item_slot_and_drop_when_killed(
+                &EquipmentSlot::SADDLE,
+                ItemStack::new(1, &Item::SADDLE),
+            );
+        }
+    }
+
     fn write_drop_chances(&self, nbt: &mut NbtCompound) {
         let chances = self
             .living_entity
@@ -1356,6 +1365,10 @@ pub trait Mob: EntityBase + Send + Sync {
     fn drop_inventory(&self) {}
 
     fn can_dispenser_equip_into_slot(&self, _slot: &EquipmentSlot) -> bool {
+        true
+    }
+
+    fn can_use_slot(&self, _slot: &EquipmentSlot) -> bool {
         true
     }
 

@@ -29,12 +29,14 @@ use crate::entity::passive::animal::Animal;
 use crate::entity::player::Player;
 
 pub const FLAG_TAME: i8 = 2;
+pub const FLAG_SADDLE: i8 = 4;
 pub const FLAG_BRED: i8 = 8;
 pub const FLAG_EATING: i8 = 16;
 pub const FLAG_STANDING: i8 = 32;
 pub const FLAG_OPEN_MOUTH: i8 = 64;
 pub const SOUND_VOLUME: f32 = 0.8;
 pub const AMBIENT_SOUND_INTERVAL: i32 = 400;
+pub const CHESTED_INVENTORY_COLUMNS: i32 = 5;
 const MOMMY_RANGE: f64 = 16.0;
 const MOMMY_MIN_DISTANCE_SQ: f64 = 4.0;
 
@@ -58,7 +60,7 @@ impl Default for AbstractHorseData {
     }
 }
 
-pub trait AbstractHorse: Animal {
+pub trait AbstractHorse: Animal + AgeableMob {
     fn horse_data(&self) -> &AbstractHorseData;
 
     fn get_max_temper(&self) -> i32 {
@@ -112,7 +114,18 @@ pub trait AbstractHorse: Animal {
         self.set_flag(FLAG_TAME, tamed);
         let entity = self.get_entity();
         entity.set_bedrock_flag(entity_data_flag::TAMED, tamed);
-        entity.send_bedrock_actor_data(&self.bedrock_container_data());
+        if let Some(data) = self.bedrock_container_data() {
+            entity.send_bedrock_actor_data(&data);
+        }
+    }
+
+    /// Mirrors vanilla 1.21.1 `AbstractHorse.syncSaddleToClients`: bit 4 of `DATA_ID_FLAGS`
+    /// tells the 1.21.1 client to render the saddle on the mount.
+    fn sync_saddle_flag(&self) {
+        self.set_flag(
+            FLAG_SADDLE,
+            !self.get_mob_entity().is_slot_empty(&EquipmentSlot::SADDLE),
+        );
     }
 
     fn is_bred(&self) -> bool {
@@ -169,21 +182,33 @@ pub trait AbstractHorse: Animal {
             has_chest,
         );
         entity.set_bedrock_flag(entity_data_flag::CHESTED, has_chest);
-        entity.send_bedrock_actor_data(&self.bedrock_container_data());
+        if let Some(data) = self.bedrock_container_data() {
+            entity.send_bedrock_actor_data(&data);
+        }
     }
 
     fn get_inventory_columns(&self) -> i32 {
         0
     }
 
+    fn get_saddle_equip_sound(&self) -> Sound {
+        Sound::EntityHorseSaddle
+    }
+
     /// The Java mount screen slot Bedrock shows as its one equipment slot.
-    fn bedrock_equip_slot(&self) -> usize;
+    fn bedrock_equip_slot(&self) -> usize {
+        MountScreenHandler::SLOT_SADDLE
+    }
 
     /// The `UpdateEquip` slot list Bedrock uses to draw the equipment slot.
-    fn bedrock_equip_slots(&self) -> NbtCompound;
+    fn bedrock_equip_slots(&self) -> NbtCompound {
+        NbtCompound::new()
+    }
 
     /// The actor data Bedrock reads to size and open the mount inventory.
-    fn bedrock_container_data(&self) -> SyncedActorDataList;
+    fn bedrock_container_data(&self) -> Option<SyncedActorDataList> {
+        None
+    }
 
     fn inventory(&self) -> Arc<SimpleInventory> {
         self.horse_data()
@@ -289,11 +314,18 @@ pub trait AbstractHorse: Animal {
 
     fn init_horse_data_tracker(&self) {
         let entity = self.get_entity();
+        if self.is_baby() {
+            entity.set_synced_data(tracked_data::abstract_horse_entity::DATA_BABY_ID, true);
+        }
+        self.sync_saddle_flag();
         entity.set_synced_data(
             tracked_data::abstract_horse_entity::DATA_ID_FLAGS,
             self.horse_data().flags.load(Relaxed),
         );
-        entity.set_synced_data(
+    }
+
+    fn init_chested_horse_data_tracker(&self) {
+        self.get_entity().set_synced_data(
             tracked_data::abstract_donkey_entity::CHEST,
             self.has_chest(),
         );
@@ -303,7 +335,7 @@ pub trait AbstractHorse: Animal {
         nbt.put_bool("EatingHaystack", self.is_eating());
         nbt.put_bool("Bred", self.is_bred());
         nbt.put_int("Temper", self.get_temper());
-        nbt.put_bool("Tame", self.get_flag(FLAG_TAME));
+        nbt.put_bool("Tame", self.is_tamed());
         if let Some(owner) = self.get_owner() {
             nbt.put_uuid("Owner", owner);
         }
@@ -315,6 +347,14 @@ pub trait AbstractHorse: Animal {
         self.set_temper(nbt.get_int("Temper").unwrap_or(0));
         self.set_tamed(nbt.get_bool("Tame").unwrap_or(false));
         self.set_owner(nbt.get_uuid("Owner"));
+        if let Some(saddle_nbt) = nbt.get_compound("SaddleItem")
+            && let Some(saddle) = ItemStack::read_item_stack(saddle_nbt)
+            && saddle.item == &Item::SADDLE
+        {
+            self.get_mob_entity()
+                .set_item_slot_and_drop_when_killed(&EquipmentSlot::SADDLE, saddle);
+        }
+        self.sync_saddle_flag();
     }
 
     fn write_chested_horse_nbt(&self, nbt: &mut NbtCompound) {
@@ -354,7 +394,7 @@ pub fn generate_speed(mut probability: impl FnMut() -> f64) -> f64 {
 
 /// The path is dropped on purpose; only the navigator target is kept, so the foal heads for
 /// its parent on the next path recompute.
-pub fn follow_mommy<H: AbstractHorse + AgeableMob>(horse: &H) {
+pub fn follow_mommy<H: AbstractHorse>(horse: &H) {
     if !horse.is_bred() || !horse.is_baby() || horse.is_eating() {
         return;
     }
@@ -393,4 +433,109 @@ pub fn follow_mommy<H: AbstractHorse + AgeableMob>(horse: &H) {
                 .create_path(&mob_entity.living_entity, mommy_pos, 0);
         }
     }
+}
+/// Only a living, tamed adult takes a saddle.
+pub fn can_use_slot<H: AbstractHorse>(horse: &H, slot: &EquipmentSlot) -> bool {
+    *slot != EquipmentSlot::SADDLE
+        || (horse.get_entity().is_alive() && !horse.is_baby() && horse.is_tamed())
+}
+
+pub fn can_dispenser_equip_into_slot(mob: &dyn Mob, slot: &EquipmentSlot) -> bool {
+    ((*slot == EquipmentSlot::BODY || *slot == EquipmentSlot::SADDLE) && mob.is_tamed())
+        || mob.get_mob_entity().can_pick_up_loot()
+}
+
+/// Generates the `AgeableMob` and `AbstractHorse` impls. The type needs `ageable_data` and
+/// `horse_data` fields; extra `AbstractHorse` methods go in the braces.
+#[macro_export]
+macro_rules! impl_abstract_horse {
+    ($horse:ty) => {
+        $crate::impl_abstract_horse!($horse, {});
+    };
+    ($horse:ty, { $($extra:tt)* }) => {
+        impl $crate::entity::ageable::AgeableMob for $horse {
+            fn get_ageable_data(&self) -> &$crate::entity::ageable::AgeableData {
+                &self.ageable_data
+            }
+
+            fn default_baby_spawn_chance(&self) -> f32 {
+                $crate::entity::ageable::ABSTRACT_HORSE_BABY_SPAWN_CHANCE
+            }
+        }
+
+        impl $crate::entity::passive::abstract_horse::AbstractHorse for $horse {
+            fn horse_data(&self) -> &$crate::entity::passive::abstract_horse::AbstractHorseData {
+                &self.horse_data
+            }
+
+            $($extra)*
+        }
+    };
+}
+
+/// Generates the `Mob` methods every horse shares. Use inside `impl Mob for ...`; camels pass
+/// `always_tamed`.
+#[macro_export]
+macro_rules! abstract_horse_mob_hooks {
+    () => {
+        fn is_tamed(&self) -> bool {
+            $crate::entity::passive::abstract_horse::AbstractHorse::get_flag(
+                self,
+                $crate::entity::passive::abstract_horse::FLAG_TAME,
+            )
+        }
+
+        $crate::abstract_horse_mob_hooks!(@shared);
+    };
+    (always_tamed) => {
+        fn is_tamed(&self) -> bool {
+            true
+        }
+
+        $crate::abstract_horse_mob_hooks!(@shared);
+    };
+    (@shared) => {
+        fn get_mob_entity(&self) -> &$crate::entity::mob::MobEntity {
+            &self.mob_entity
+        }
+
+        fn as_ageable(&self) -> Option<&dyn $crate::entity::ageable::AgeableMob> {
+            Some(self)
+        }
+
+        fn as_animal(&self) -> Option<&dyn $crate::entity::passive::animal::Animal> {
+            Some(self)
+        }
+
+        fn as_abstract_horse(
+            &self,
+        ) -> Option<&dyn $crate::entity::passive::abstract_horse::AbstractHorse> {
+            Some(self)
+        }
+
+        fn open_custom_inventory_screen(&self, player: &std::sync::Arc<$crate::entity::player::Player>) {
+            $crate::entity::passive::abstract_horse::AbstractHorse::open_horse_inventory_screen(
+                self, player,
+            );
+        }
+
+        fn get_owner_uuid(&self) -> Option<uuid::Uuid> {
+            $crate::entity::passive::abstract_horse::AbstractHorse::get_owner(self)
+        }
+
+        fn can_dispenser_equip_into_slot(
+            &self,
+            slot: &pumpkin_data::data_component_impl::EquipmentSlot,
+        ) -> bool {
+            $crate::entity::passive::abstract_horse::can_dispenser_equip_into_slot(self, slot)
+        }
+
+        fn get_ambient_sound_interval(&self) -> i32 {
+            $crate::entity::passive::abstract_horse::AMBIENT_SOUND_INTERVAL
+        }
+
+        fn drop_inventory(&self) {
+            $crate::entity::passive::abstract_horse::AbstractHorse::drop_horse_inventory(self);
+        }
+    };
 }
