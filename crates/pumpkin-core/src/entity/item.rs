@@ -168,6 +168,11 @@ impl ItemEntity {
         self.thrower.store(Some(uuid));
     }
 
+    #[must_use]
+    pub fn get_thrower(&self) -> Option<uuid::Uuid> {
+        self.thrower.load()
+    }
+
     pub fn get_pickup_delay(&self) -> u8 {
         self.pickup_delay.load(Ordering::Relaxed)
     }
@@ -582,7 +587,12 @@ impl EntityBase for ItemEntity {
     /// Vanilla `ItemEntity.getOwner`: the thrower.
     fn get_owner_entity(&self) -> Option<Arc<dyn EntityBase>> {
         let uuid = self.thrower.load()?;
-        self.entity.world.load().get_entity_by_uuid(uuid)
+        let world = self.entity.world.load();
+        world.get_entity_by_uuid(uuid).or_else(|| {
+            world
+                .get_player_by_uuid(uuid)
+                .map(|player| player as Arc<dyn EntityBase>)
+        })
     }
 
     fn audited_reach(&self) -> Option<AuditedReach> {

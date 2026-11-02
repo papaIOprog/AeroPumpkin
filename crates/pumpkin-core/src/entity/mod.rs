@@ -185,8 +185,25 @@ pub trait EntityBase: Send + Sync + std::any::Any {
 
     fn write_custom_nbt(&self, _nbt: &mut NbtCompound) {}
 
+    fn get_max_air_supply(&self) -> i32 {
+        self.get_mob()
+            .map_or(breath::MAX_AIR, mob::Mob::mob_max_air_supply)
+    }
+
+    fn increase_air_supply(&self, current: i32) -> i32 {
+        self.get_mob().map_or_else(
+            || {
+                current
+                    .wrapping_add(breath::AIR_RECOVERY_RATE)
+                    .min(self.get_max_air_supply())
+            },
+            |mob| mob.mob_increase_air_supply(current),
+        )
+    }
+
     fn read_nbt_non_mut(&self, nbt: &NbtCompound) {
-        self.get_entity().read_nbt_non_mut(nbt);
+        self.get_entity()
+            .read_nbt_with_max_air_supply(nbt, self.get_max_air_supply());
         if let Some(living) = self.get_living_entity() {
             living.read_living_nbt_non_mut(nbt);
         }
@@ -2800,9 +2817,26 @@ impl Entity {
     }
 
     #[must_use]
+    pub fn is_in_rain(&self) -> bool {
+        let pos = self.block_pos.load();
+        let world = self.world.load();
+        world.is_raining_at(&pos)
+            || world.is_raining_at(&BlockPos::floored(
+                f64::from(pos.0.x),
+                self.bounding_box.load().max.y,
+                f64::from(pos.0.z),
+            ))
+    }
+
+    #[must_use]
+    pub fn is_in_water_or_rain(&self) -> bool {
+        self.is_in_water() || self.is_in_rain()
+    }
+
+    #[must_use]
     pub fn is_submerged_in_water(&self) -> bool {
         let pos = self.pos.load();
-        let eye_y = pos.y + self.get_eye_height();
+        let eye_y = pos.y + f64::from(self.entity_dimension.load().eye_height);
         let eye_pos = BlockPos::floored(pos.x, eye_y, pos.z);
         let world = self.world.load();
         let (fluid, state) = world.get_fluid_and_fluid_state(&eye_pos);
@@ -4366,7 +4400,7 @@ impl Entity {
         // todo more...
     }
 
-    pub fn read_nbt_non_mut(&self, nbt: &NbtCompound) {
+    fn read_placement_nbt(&self, nbt: &NbtCompound) {
         if let Some(position) = nbt.get_list("Pos")
             && position.len() >= 3
         {
@@ -4399,17 +4433,24 @@ impl Entity {
             self.head_yaw.store(yaw);
             self.last_sent_head_yaw.store(yaw_byte, Relaxed);
         }
-        // Only keys present are applied, so partial NBT leaves the rest untouched.
-        if let Some(fire) = nbt.get_short("Fire") {
-            self.fire_ticks.store(i32::from(fire), Relaxed);
-        }
-        if let Some(on_ground) = nbt.get_bool("OnGround") {
-            self.on_ground.store(on_ground, Relaxed);
-        }
-        if self.entity_type != &EntityType::PLAYER
-            && let Some(air) = nbt.get_short("Air")
-        {
-            let air = i32::from(air);
+    }
+
+    pub fn read_nbt_non_mut(&self, nbt: &NbtCompound) {
+        self.read_nbt_with_max_air_supply(nbt, breath::MAX_AIR);
+    }
+
+    fn read_nbt_with_max_air_supply(&self, nbt: &NbtCompound, max_air_supply: i32) {
+        self.read_placement_nbt(nbt);
+        self.fire_ticks.store(
+            i32::from(nbt.get_numeric_short("Fire").unwrap_or(0)),
+            Relaxed,
+        );
+        self.on_ground
+            .store(nbt.get_bool("OnGround").unwrap_or(false), Relaxed);
+        if self.entity_type != &EntityType::PLAYER {
+            let air = nbt
+                .get_numeric_short("Air")
+                .map_or(max_air_supply, i32::from);
             self.air_supply.store(air, Relaxed);
             self.set_synced_data(tracked_data::entity::DATA_AIR_SUPPLY_ID, VarInt(air));
         }
