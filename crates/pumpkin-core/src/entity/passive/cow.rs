@@ -1,7 +1,7 @@
 use std::sync::{Arc, Weak};
 
 use pumpkin_data::item_stack::ItemStack;
-use pumpkin_data::sound::{Sound, SoundCategory};
+use pumpkin_data::sound::Sound;
 use pumpkin_data::{entity::EntityType, item::Item};
 use pumpkin_nbt::compound::NbtCompound;
 
@@ -81,10 +81,6 @@ impl CustomSound for CowEntity {
 
     fn sound_volume(&self) -> f32 {
         SOUND_VOLUME
-    }
-
-    fn sound_category(&self) -> SoundCategory {
-        SoundCategory::Neutral
     }
 }
 

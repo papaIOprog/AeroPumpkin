@@ -5,7 +5,7 @@ use std::sync::{
 
 use pumpkin_data::game_event::GameEvent;
 use pumpkin_data::item_stack::ItemStack;
-use pumpkin_data::sound::{Sound, SoundCategory};
+use pumpkin_data::sound::Sound;
 use pumpkin_data::{entity::EntityType, item::Item};
 use pumpkin_nbt::compound::NbtCompound;
 use rand::RngExt;
@@ -120,10 +120,6 @@ impl CustomSound for ChickenEntity {
 
     fn hurt_sound(&self) -> Option<Sound> {
         Some(Sound::EntityChickenHurt)
-    }
-
-    fn sound_category(&self) -> SoundCategory {
-        SoundCategory::Neutral
     }
 }
 

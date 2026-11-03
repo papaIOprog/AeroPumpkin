@@ -1243,6 +1243,18 @@ pub trait Mob: EntityBase + Send + Sync {
 
     fn mob_on_rider_positioned(&self, _passenger: &dyn EntityBase) {}
 
+    fn mob_consume_sound(&self, _stack: &ItemStack) -> Option<pumpkin_data::sound::Sound> {
+        None
+    }
+
+    fn mob_sound_source(&self) -> pumpkin_data::sound::SoundCategory {
+        if self.get_entity().entity_type.category == &pumpkin_data::entity::MobCategory::MONSTER {
+            pumpkin_data::sound::SoundCategory::Hostile
+        } else {
+            pumpkin_data::sound::SoundCategory::Neutral
+        }
+    }
+
     fn mob_controlling_passenger(&self) -> Option<Arc<dyn EntityBase>> {
         if self.get_mob_entity().is_no_ai() {
             return None;
@@ -1539,8 +1551,8 @@ pub trait Mob: EntityBase + Send + Sync {
         let custom_sound = self.as_custom_sound();
         self.get_mob_entity().living_entity.make_sound(
             sound,
-            custom_sound.map_or(
-                pumpkin_data::sound::SoundCategory::Players,
+            custom_sound.map_or_else(
+                || self.sound_source(),
                 crate::entity::custom_sound::CustomSound::sound_category,
             ),
             custom_sound.map_or(1.0, crate::entity::custom_sound::CustomSound::sound_volume),
@@ -2371,6 +2383,10 @@ impl<T: Mob + Send + 'static> EntityBase for T {
 
     fn on_rider_positioned(&self, passenger: &dyn EntityBase) {
         self.mob_on_rider_positioned(passenger);
+    }
+
+    fn sound_source(&self) -> pumpkin_data::sound::SoundCategory {
+        self.mob_sound_source()
     }
 
     fn get_experience_reward(&self, _killer: Option<&dyn EntityBase>) -> u32 {

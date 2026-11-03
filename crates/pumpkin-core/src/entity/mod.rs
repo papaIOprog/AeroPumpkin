@@ -487,6 +487,17 @@ pub trait EntityBase: Send + Sync + std::any::Any {
 
     fn on_rider_positioned(&self, _passenger: &dyn EntityBase) {}
 
+    fn sound_source(&self) -> pumpkin_data::sound::SoundCategory {
+        let entity_type = self.get_entity().entity_type;
+        if entity_type == &EntityType::PLAYER {
+            pumpkin_data::sound::SoundCategory::Players
+        } else if entity_type.category == &pumpkin_data::entity::MobCategory::MONSTER {
+            pumpkin_data::sound::SoundCategory::Hostile
+        } else {
+            pumpkin_data::sound::SoundCategory::Neutral
+        }
+    }
+
     fn can_control_vehicle(&self) -> bool {
         !self
             .get_entity()
