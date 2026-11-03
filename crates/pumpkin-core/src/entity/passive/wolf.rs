@@ -309,7 +309,6 @@ impl Mob for WolfEntity {
 
     fn mob_interact(&self, player: &Arc<Player>, item_stack: &mut ItemStack) -> bool {
         let item = item_stack.get_item();
-        let ambient = Sound::EntityWolfAmbient;
         if self.is_tame() {
             if self.is_food(item_stack)
                 && self.mob_entity.living_entity.health.load()
@@ -317,7 +316,6 @@ impl Mob for WolfEntity {
             {
                 item_stack.decrement_unless_creative(player.gamemode.load(), 1);
                 self.mob_entity.living_entity.heal(2.0);
-                self.play_eating_sound(ambient);
                 return true;
             }
 
@@ -330,7 +328,7 @@ impl Mob for WolfEntity {
                     return true;
                 }
 
-                let parent_interaction = self.animal_interact(player, item_stack, ambient);
+                let parent_interaction = self.animal_interact(player, item_stack);
                 if !parent_interaction {
                     if self.order_to_sit(!self.is_ordered_to_sit()) {
                         self.stop_and_forget_target();
@@ -353,7 +351,7 @@ impl Mob for WolfEntity {
             return true;
         }
 
-        self.animal_interact(player, item_stack, ambient)
+        self.animal_interact(player, item_stack)
     }
 }
 

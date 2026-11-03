@@ -189,7 +189,7 @@ impl Mob for PigEntity {
                 return true;
             }
         }
-        self.animal_interact(player, item_stack, Sound::EntityPigAmbient)
+        self.animal_interact(player, item_stack)
     }
 }
 

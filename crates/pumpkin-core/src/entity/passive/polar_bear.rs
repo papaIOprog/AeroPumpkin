@@ -5,7 +5,6 @@ use std::sync::{
 
 use pumpkin_data::entity::EntityType;
 use pumpkin_data::item_stack::ItemStack;
-use pumpkin_data::sound::Sound;
 use pumpkin_nbt::compound::NbtCompound;
 
 use crate::entity::ai::behavior::hunting::{self, Hunt};
@@ -164,6 +163,6 @@ impl Mob for PolarBearEntity {
     }
 
     fn mob_interact(&self, player: &Arc<Player>, item_stack: &mut ItemStack) -> bool {
-        self.animal_interact(player, item_stack, Sound::EntityPolarBearAmbient)
+        self.animal_interact(player, item_stack)
     }
 }

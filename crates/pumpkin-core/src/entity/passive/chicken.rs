@@ -236,6 +236,6 @@ impl Mob for ChickenEntity {
     }
 
     fn mob_interact(&self, player: &Arc<Player>, item_stack: &mut ItemStack) -> bool {
-        self.animal_interact(player, item_stack, Sound::EntityChickenAmbient)
+        self.animal_interact(player, item_stack)
     }
 }

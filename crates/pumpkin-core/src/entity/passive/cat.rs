@@ -200,17 +200,6 @@ impl CatEntity {
         let entity = self.get_entity();
         entity.set_synced_data(pumpkin_data::tracked_data::cat::HEAD_DOWN, relax);
     }
-
-    pub fn play_eating_sound(&self) {
-        let mob_entity = self.get_mob_entity();
-        let entity = &mob_entity.living_entity.entity;
-        let world = entity.world.load();
-        world.play_sound(
-            pumpkin_data::sound::Sound::EntityCatEat,
-            pumpkin_data::sound::SoundCategory::Neutral,
-            &entity.pos.load(),
-        );
-    }
 }
 
 impl CustomSound for CatEntity {
@@ -227,6 +216,10 @@ impl Animal for CatEntity {
     /// `Cat.removeWhenFarAway`
     fn remove_when_far_away(&self, _distance_sq: f64) -> bool {
         !self.is_tame() && self.get_entity().age.load(Ordering::Relaxed) > 2400
+    }
+
+    fn play_eating_sound(&self) {
+        self.play_entity_sound(pumpkin_data::sound::Sound::EntityCatEat, 1.0, 1.0);
     }
 
     fn is_food(&self, item_stack: &ItemStack) -> bool {

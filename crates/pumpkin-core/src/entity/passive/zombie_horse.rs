@@ -157,6 +157,6 @@ impl Mob for ZombieHorseEntity {
         if let Some(result) = self.interact_with_held_item(player, item_stack, false) {
             return result;
         }
-        self.horse_mob_interact(player, item_stack, Sound::EntityZombieHorseAmbient)
+        self.horse_mob_interact(player, item_stack)
     }
 }

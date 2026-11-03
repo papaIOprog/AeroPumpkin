@@ -1,7 +1,7 @@
 use std::sync::{Arc, Weak};
 
 use pumpkin_data::item_stack::ItemStack;
-use pumpkin_data::sound::Sound;
+use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_data::{entity::EntityType, item::Item};
 use pumpkin_nbt::compound::NbtCompound;
 
@@ -20,7 +20,7 @@ use crate::entity::{
 };
 use crate::item::items::bucket::fill_bucket_stack;
 
-const TEMPT_ITEMS: &[&Item] = &[&Item::WHEAT];
+const SOUND_VOLUME: f32 = 0.4;
 
 /// Represents a Cow, a common passive mob that provides milk, leather, and beef.
 ///
@@ -49,7 +49,14 @@ impl CowEntity {
             goal_selector.add_goal(0, Box::new(SwimGoal::default()));
             goal_selector.add_goal(1, EscapeDangerGoal::new(2.0));
             goal_selector.add_goal(2, BreedGoal::new(1.0));
-            goal_selector.add_goal(3, Box::new(TemptGoal::new(1.25, TEMPT_ITEMS, false)));
+            goal_selector.add_goal(
+                3,
+                Box::new(TemptGoal::with_tag(
+                    1.25,
+                    &pumpkin_data::tag::Item::MINECRAFT_COW_FOOD,
+                    false,
+                )),
+            );
             goal_selector.add_goal(4, Box::new(FollowParentGoal::new(1.25)));
             goal_selector.add_goal(5, Box::new(WanderAroundGoal::water_avoiding(1.0)));
             goal_selector.add_goal(
@@ -71,6 +78,14 @@ impl CustomSound for CowEntity {
     fn hurt_sound(&self) -> Option<Sound> {
         Some(Sound::EntityCowHurt)
     }
+
+    fn sound_volume(&self) -> f32 {
+        SOUND_VOLUME
+    }
+
+    fn sound_category(&self) -> SoundCategory {
+        SoundCategory::Neutral
+    }
 }
 
 impl AgeableMob for CowEntity {
@@ -85,11 +100,14 @@ impl Animal for CowEntity {
         item_stack
             .item
             .has_tag(&pumpkin_data::tag::Item::MINECRAFT_COW_FOOD)
-            || TEMPT_ITEMS.iter().any(|i| i.id == item_stack.item.id)
     }
 }
 
 impl Mob for CowEntity {
+    fn get_ambient_sound(&self) -> Option<Sound> {
+        Some(Sound::EntityCowAmbient)
+    }
+
     fn has_audited_tick(&self) -> bool {
         true
     }
@@ -133,6 +151,6 @@ impl Mob for CowEntity {
             fill_bucket_stack(item_stack, player, &Item::MILK_BUCKET);
             return true;
         }
-        self.animal_interact(player, item_stack, Sound::EntityCowAmbient)
+        self.animal_interact(player, item_stack)
     }
 }
