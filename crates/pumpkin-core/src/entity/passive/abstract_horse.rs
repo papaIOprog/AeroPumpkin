@@ -64,7 +64,6 @@ pub const BEDROCK_HORSE_INVENTORY_SIZE: i32 = 2;
 pub const BEDROCK_SADDLE_INVENTORY_SIZE: i32 = 1;
 pub const BEDROCK_CHESTED_INVENTORY_SIZE: i32 = 16;
 const STAND_TICKS: i32 = 20;
-const STEP_VOLUME_SCALE: f32 = 0.15;
 pub const JUMP_SOUND_VOLUME: f32 = 0.4;
 const GALLOP_START_STEPS: i32 = 5;
 const GALLOP_STEP_INTERVAL: i32 = 3;
@@ -119,11 +118,35 @@ pub trait AbstractHorse: Animal + AgeableMob {
     }
 
     fn get_angry_sound(&self) -> Option<Sound> {
-        None
+        let entity_type = self.get_entity().entity_type;
+        if entity_type == &EntityType::HORSE || entity_type == &EntityType::ZOMBIE_HORSE {
+            Some(Sound::EntityHorseAngry)
+        } else if entity_type == &EntityType::DONKEY {
+            Some(Sound::EntityDonkeyAngry)
+        } else if entity_type == &EntityType::MULE {
+            Some(Sound::EntityMuleAngry)
+        } else if entity_type == &EntityType::LLAMA || entity_type == &EntityType::TRADER_LLAMA {
+            Some(Sound::EntityLlamaAngry)
+        } else {
+            None
+        }
     }
 
     fn get_eating_sound(&self) -> Option<Sound> {
-        None
+        let entity_type = self.get_entity().entity_type;
+        if entity_type == &EntityType::HORSE || entity_type == &EntityType::ZOMBIE_HORSE {
+            Some(Sound::EntityHorseEat)
+        } else if entity_type == &EntityType::DONKEY {
+            Some(Sound::EntityDonkeyEat)
+        } else if entity_type == &EntityType::MULE {
+            Some(Sound::EntityMuleEat)
+        } else if entity_type == &EntityType::LLAMA || entity_type == &EntityType::TRADER_LLAMA {
+            Some(Sound::EntityLlamaEat)
+        } else if entity_type == &EntityType::CAMEL {
+            Some(Sound::EntityCamelEat)
+        } else {
+            None
+        }
     }
 
     fn ambient_sound(&self) -> Option<Sound> {
@@ -159,6 +182,13 @@ pub trait AbstractHorse: Animal + AgeableMob {
 
     fn can_eat_grass(&self) -> bool {
         true
+    }
+
+    fn on_hurt(&self)
+    where
+        Self: Sized,
+    {
+        stand_on_hurt(self);
     }
 
     fn on_leash_pull(&self) {
@@ -202,6 +232,11 @@ pub trait AbstractHorse: Animal + AgeableMob {
     }
 
     fn randomize_attributes(&self) {}
+
+    fn refresh_age_dimensions(&self) {
+        let entity = self.get_entity();
+        entity.set_default_dimensions(Entity::age_dimensions(entity.entity_type, self.is_baby()));
+    }
 
     fn finalize_horse_spawn(
         &self,
@@ -430,10 +465,8 @@ pub trait AbstractHorse: Animal + AgeableMob {
             (1.0, 30, 3, false)
         } else if item == &Item::HAY_BLOCK {
             (20.0, 180, 0, false)
-        } else if item == &Item::APPLE || item == &Item::CARROT {
+        } else if item == &Item::APPLE {
             (3.0, 60, 3, false)
-        } else if item == &Item::RED_MUSHROOM {
-            (3.0, 0, 3, false)
         } else if item == &Item::GOLDEN_CARROT {
             (4.0, 60, 5, true)
         } else if item == &Item::GOLDEN_APPLE || item == &Item::ENCHANTED_GOLDEN_APPLE {
@@ -636,6 +669,14 @@ pub trait AbstractHorse: Animal + AgeableMob {
         );
     }
 
+    fn get_saddle_equip_sound(&self) -> Sound {
+        if self.get_entity().entity_type == &EntityType::CAMEL {
+            Sound::EntityCamelSaddle
+        } else {
+            Sound::EntityHorseSaddle
+        }
+    }
+
     fn is_bred(&self) -> bool {
         self.get_flag(FLAG_BRED)
     }
@@ -695,10 +736,6 @@ pub trait AbstractHorse: Animal + AgeableMob {
 
     fn get_inventory_columns(&self) -> i32 {
         0
-    }
-
-    fn get_saddle_equip_sound(&self) -> Sound {
-        Sound::EntityHorseSaddle
     }
 
     /// The Java mount screen slot Bedrock shows as its one equipment slot.
@@ -1016,11 +1053,6 @@ pub fn start_riding<H: AbstractHorse + ?Sized>(horse: &H, player: &Arc<Player>) 
     }
 }
 
-fn is_holding(player: &Player, item: &Item) -> bool {
-    let inventory = player.inventory();
-    inventory.held_item().item == item || inventory.off_hand_item().item == item
-}
-
 pub fn spawn_age_up_particle(entity: &Entity, rng: &mut impl rand::Rng) {
     let width = f64::from(entity.width());
     let height = f64::from(entity.height());
@@ -1137,6 +1169,10 @@ macro_rules! impl_abstract_horse {
                 $crate::entity::ageable::ABSTRACT_HORSE_BABY_SPAWN_CHANCE
             }
 
+            fn age_boundary_reached(&self) {
+                $crate::entity::passive::abstract_horse::AbstractHorse::refresh_age_dimensions(self);
+            }
+
             $($ageable)*
         }
 
@@ -1246,7 +1282,7 @@ macro_rules! abstract_horse_mob_hooks {
             _damage_type: pumpkin_data::damage::DamageType,
             _source: Option<&dyn $crate::entity::EntityBase>,
         ) {
-            $crate::entity::passive::abstract_horse::stand_on_hurt(self);
+            $crate::entity::passive::abstract_horse::AbstractHorse::on_hurt(self);
         }
 
         fn drop_inventory(&self) {

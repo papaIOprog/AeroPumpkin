@@ -86,7 +86,6 @@ crate::impl_abstract_horse!(
                 generate_zombie_horse_speed(|| rng.random()),
             );
         }
-
         fn get_angry_sound(&self) -> Option<Sound> {
             Some(Sound::EntityHorseAngry)
         }

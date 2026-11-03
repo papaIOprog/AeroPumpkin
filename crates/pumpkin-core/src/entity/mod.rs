@@ -475,6 +475,16 @@ pub trait EntityBase: Send + Sync + std::any::Any {
         None
     }
 
+    /// The seat of `passenger` relative to this entity, when the extracted attachment points
+    /// don't describe it.
+    fn passenger_attachment_point(
+        &self,
+        _passenger: &dyn EntityBase,
+        _index: usize,
+    ) -> Option<Vector3<f64>> {
+        None
+    }
+
     fn can_control_vehicle(&self) -> bool {
         !self
             .get_entity()
@@ -1331,6 +1341,17 @@ impl Entity {
         }
 
         metadata
+    }
+
+    /// The type's baby size (scaled by 0.5 in 1.21.1) for babies, its adult size otherwise.
+    #[must_use]
+    pub fn age_dimensions(entity_type: &EntityType, baby: bool) -> EntityDimensions {
+        let dims = Self::type_dimensions(entity_type);
+        if baby {
+            EntityDimensions::new(dims.width * 0.5, dims.height * 0.5, dims.eye_height * 0.5)
+        } else {
+            dims
+        }
     }
 
     /// The type's default size, vanilla `EntityType.getDimensions`.
@@ -3096,6 +3117,21 @@ impl Entity {
             tick: VarULong(0),
         };
         world.broadcast_to_chunk_bedrock(chunk_pos, &packet);
+    }
+
+    /// Vanilla `gameEvent(event)`: at the entity, with itself as the source.
+    pub(crate) fn emit_own_game_event(
+        &self,
+        caller: &dyn EntityBase,
+        event: pumpkin_data::game_event::GameEvent,
+    ) {
+        self.world.load().emit_game_event_with_context(
+            event.name(),
+            self.pos.load(),
+            &crate::world::game_event::GameEventContext {
+                source_entity: Some(caller),
+            },
+        );
     }
 
     /// Plays sound at this entity's position with the entity's sound category

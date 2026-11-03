@@ -169,6 +169,14 @@ impl GoalSelector {
         }
     }
 
+    pub fn is_running<G: Goal + 'static>(&self) -> bool {
+        let type_id = TypeId::of::<G>();
+        Self::lock(self)
+            .goals
+            .iter()
+            .any(|entry| entry.type_id == type_id && entry.is_running())
+    }
+
     fn retire_matching(
         &self,
         mut matches: impl FnMut(&RegisteredGoal) -> bool,

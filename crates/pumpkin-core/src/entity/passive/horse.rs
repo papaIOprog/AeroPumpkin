@@ -239,7 +239,6 @@ crate::impl_abstract_horse!(HorseEntity, {
             generate_jump_strength(|| rng.random()),
         );
     }
-
     fn get_angry_sound(&self) -> Option<Sound> {
         Some(Sound::EntityHorseAngry)
     }
@@ -286,6 +285,12 @@ impl Mob for HorseEntity {
 
     fn can_use_slot(&self, slot: &EquipmentSlot) -> bool {
         crate::entity::passive::abstract_horse::can_use_slot(self, slot)
+    }
+
+    fn mob_set_variant_name(&self, name: &str) {
+        if let Some(color) = HorseVariant::from_name(name) {
+            self.set_variant(pack_variant(color.id(), markings_id(self.get_variant())));
+        }
     }
 
     fn mob_write_nbt(&self, nbt: &mut NbtCompound) {
