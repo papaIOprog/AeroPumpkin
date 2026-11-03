@@ -1241,6 +1241,8 @@ pub trait Mob: EntityBase + Send + Sync {
         None
     }
 
+    fn mob_on_rider_positioned(&self, _passenger: &dyn EntityBase) {}
+
     fn mob_controlling_passenger(&self) -> Option<Arc<dyn EntityBase>> {
         if self.get_mob_entity().is_no_ai() {
             return None;
@@ -2365,6 +2367,10 @@ impl<T: Mob + Send + 'static> EntityBase for T {
         index: usize,
     ) -> Option<Vector3<f64>> {
         self.mob_passenger_attachment_point(passenger, index)
+    }
+
+    fn on_rider_positioned(&self, passenger: &dyn EntityBase) {
+        self.mob_on_rider_positioned(passenger);
     }
 
     fn get_experience_reward(&self, _killer: Option<&dyn EntityBase>) -> u32 {

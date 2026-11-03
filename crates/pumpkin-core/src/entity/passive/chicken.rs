@@ -29,15 +29,6 @@ use crate::plugin::api::events::entity::entity_drop_item::EntityDropItemEvent;
 const EGG_LAY_TIME: std::ops::Range<i32> = 6000..12000;
 const CHICKEN_JOCKEY_EXPERIENCE_REWARD: u32 = 10;
 
-const TEMPT_ITEMS: &[&Item] = &[
-    &Item::WHEAT_SEEDS,
-    &Item::MELON_SEEDS,
-    &Item::PUMPKIN_SEEDS,
-    &Item::BEETROOT_SEEDS,
-    &Item::TORCHFLOWER_SEEDS,
-    &Item::PITCHER_POD,
-];
-
 /// Represents a Chicken, a passive mob that lays eggs and is immune to fall damage.
 ///
 /// Wiki: <https://minecraft.wiki/w/Chicken>
@@ -76,7 +67,14 @@ impl ChickenEntity {
             goal_selector.add_goal(0, Box::new(SwimGoal::default()));
             goal_selector.add_goal(1, EscapeDangerGoal::new(1.4));
             goal_selector.add_goal(2, BreedGoal::new(1.0));
-            goal_selector.add_goal(3, Box::new(TemptGoal::new(1.0, TEMPT_ITEMS, false)));
+            goal_selector.add_goal(
+                3,
+                Box::new(TemptGoal::with_tag(
+                    1.0,
+                    &pumpkin_data::tag::Item::MINECRAFT_CHICKEN_FOOD,
+                    false,
+                )),
+            );
             goal_selector.add_goal(4, Box::new(FollowParentGoal::new(1.1)));
             goal_selector.add_goal(5, Box::new(WanderAroundGoal::water_avoiding(1.0)));
             goal_selector.add_goal(
@@ -123,6 +121,10 @@ impl CustomSound for ChickenEntity {
     fn hurt_sound(&self) -> Option<Sound> {
         Some(Sound::EntityChickenHurt)
     }
+
+    fn sound_category(&self) -> SoundCategory {
+        SoundCategory::Neutral
+    }
 }
 
 impl AgeableMob for ChickenEntity {
@@ -137,11 +139,23 @@ impl Animal for ChickenEntity {
         item_stack
             .item
             .has_tag(&pumpkin_data::tag::Item::MINECRAFT_CHICKEN_FOOD)
-            || TEMPT_ITEMS.iter().any(|i| i.id == item_stack.item.id)
     }
 }
 
 impl Mob for ChickenEntity {
+    fn get_ambient_sound(&self) -> Option<Sound> {
+        Some(Sound::EntityChickenAmbient)
+    }
+
+    fn mob_on_rider_positioned(&self, passenger: &dyn EntityBase) {
+        if passenger.get_living_entity().is_some() {
+            passenger
+                .get_entity()
+                .body_yaw
+                .store(self.get_entity().body_yaw.load());
+        }
+    }
+
     fn has_audited_tick(&self) -> bool {
         true
     }
@@ -218,10 +232,8 @@ impl Mob for ChickenEntity {
         {
             let mut rng = self.get_random();
             if self.lay_egg() {
-                entity.world.load().play_sound_fine(
+                self.play_entity_sound(
                     Sound::EntityChickenEgg,
-                    SoundCategory::Neutral,
-                    &entity.pos.load(),
                     1.0,
                     (rng.random::<f32>() - rng.random::<f32>()).mul_add(0.2, 1.0),
                 );

@@ -485,6 +485,8 @@ pub trait EntityBase: Send + Sync + std::any::Any {
         None
     }
 
+    fn on_rider_positioned(&self, _passenger: &dyn EntityBase) {}
+
     fn can_control_vehicle(&self) -> bool {
         !self
             .get_entity()
