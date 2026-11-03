@@ -55,9 +55,9 @@ impl JavaClient {
                 }
             }
 
-            Action::StartHorseJump | Action::StopHorseJump => {
-                debug!("todo");
-            }
+            Action::StartHorseJump => player.start_riding_jump(server, command.jump_boost.0),
+            // Releasing the jump key does nothing on any rideable mob.
+            Action::StopHorseJump => {}
             Action::StartFlyingElytra => {
                 let fall_flying = entity.check_fall_flying();
                 if entity.is_fall_flying() != fall_flying {

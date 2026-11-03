@@ -1,38 +1,51 @@
 use std::sync::{
-    Arc, Weak,
+    Arc,
     atomic::{AtomicI32, Ordering},
 };
 
+use pumpkin_data::attributes::Attributes;
 use pumpkin_data::data_component_impl::EquipmentSlot;
 use pumpkin_data::entity::EntityType;
-use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::sound::Sound;
 use pumpkin_data::tag::{self, Taggable};
 use pumpkin_inventory::mount_screen_handler::{MountEquipFilter, MountEquipFilters};
 use pumpkin_nbt::compound::NbtCompound;
+use pumpkin_protocol::bedrock::client::set_actor_data::{
+    MetadataValue, SyncedActorDataList, entity_data_key,
+};
 use pumpkin_protocol::codec::var_int::VarInt;
 use rand::RngExt;
 
 use crate::entity::{
     Entity, EntityBase,
-    ageable::{AgeableData, AgeableMob},
-    ai::goal::{
-        breed::BreedGoal, escape_danger::EscapeDangerGoal, follow_parent::FollowParentGoal,
-        look_around::RandomLookAroundGoal, look_at_entity::LookAtEntityGoal, swim::SwimGoal,
-        tempt::TemptGoal, wander_around::WanderAroundGoal,
+    ageable::{AgeableData, AgeableMob, DEFAULT_BABY_SPAWN_CHANCE},
+    mob::spawn::SpawnGroupData,
+    mob::{Mob, MobEntity},
+    passive::abstract_horse::{
+        AbstractHorse, AbstractHorseData, add_horse_behaviour_goals, generate_jump_strength,
+        generate_max_health, generate_speed, register_horse_goals,
     },
-    mob::{Mob, MobEntity, equipment::equip_on_target},
-    passive::abstract_horse::{AbstractHorse, AbstractHorseData},
     passive::animal::Animal,
     player::Player,
 };
+use crate::world::World;
 
-const TEMPT_ITEMS: &[&Item] = &[
-    &Item::GOLDEN_APPLE,
-    &Item::ENCHANTED_GOLDEN_APPLE,
-    &Item::GOLDEN_CARROT,
-];
+const HORSE_PARTNERS: &[&EntityType] = &[&EntityType::HORSE, &EntityType::DONKEY];
+const MARKINGS_SHIFT: i32 = 8;
+const ID_MASK: i32 = 0xFF;
+
+const fn pack_variant(color: i32, markings: i32) -> i32 {
+    (color & ID_MASK) | ((markings & ID_MASK) << MARKINGS_SHIFT)
+}
+
+const fn color_id(variant: i32) -> i32 {
+    variant & ID_MASK
+}
+
+const fn markings_id(variant: i32) -> i32 {
+    (variant >> MARKINGS_SHIFT) & ID_MASK
+}
 
 pub struct HorseEntity {
     pub mob_entity: MobEntity,
@@ -44,39 +57,16 @@ pub struct HorseEntity {
 impl HorseEntity {
     pub fn new(entity: Entity) -> Arc<Self> {
         let mob_entity = MobEntity::new(entity);
-        let mut rng = rand::rng();
-        let color = rng.random_range(0..7);
-        let style = rng.random_range(0..5);
-        let variant = color | (style << 8);
-
         let horse = Self {
             mob_entity,
             ageable_data: AgeableData::default(),
             horse_data: AbstractHorseData::default(),
-            variant: AtomicI32::new(variant),
+            variant: AtomicI32::default(),
         };
         let mob_arc = Arc::new(horse);
-        let mob_weak: Weak<dyn Mob> = {
-            let mob_arc: Arc<dyn Mob> = mob_arc.clone();
-            Arc::downgrade(&mob_arc)
-        };
-
-        {
-            let goal_selector = &mob_arc.mob_entity.goals_selector;
-
-            // TODO: RunAroundLikeCrazyGoal at 1, the only way to tame by riding.
-            goal_selector.add_goal(0, Box::new(SwimGoal::default()));
-            goal_selector.add_goal(1, EscapeDangerGoal::new(1.2));
-            goal_selector.add_goal(2, BreedGoal::new(1.0));
-            goal_selector.add_goal(3, Box::new(TemptGoal::new(1.25, TEMPT_ITEMS, false)));
-            goal_selector.add_goal(4, Box::new(FollowParentGoal::new(1.0)));
-            goal_selector.add_goal(6, Box::new(WanderAroundGoal::new(0.7)));
-            goal_selector.add_goal(
-                7,
-                LookAtEntityGoal::with_default(mob_weak, &EntityType::PLAYER, 6.0),
-            );
-            goal_selector.add_goal(8, Box::new(RandomLookAroundGoal::default()));
-        };
+        let mob: Arc<dyn Mob> = mob_arc.clone();
+        register_horse_goals(&mob);
+        add_horse_behaviour_goals(mob.as_ref());
 
         mob_arc
     }
@@ -90,6 +80,88 @@ impl HorseEntity {
         self.variant.store(variant, Ordering::Relaxed);
         let entity = self.get_entity();
         entity.set_synced_data(pumpkin_data::tracked_data::horse::VARIANT, VarInt(variant));
+        entity.send_bedrock_actor_data(&self.bedrock_variant_data());
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(i32)]
+pub enum HorseVariant {
+    White = 0,
+    Creamy = 1,
+    Chestnut = 2,
+    Brown = 3,
+    Black = 4,
+    Gray = 5,
+    DarkBrown = 6,
+}
+
+impl HorseVariant {
+    pub const ALL: [Self; 7] = [
+        Self::White,
+        Self::Creamy,
+        Self::Chestnut,
+        Self::Brown,
+        Self::Black,
+        Self::Gray,
+        Self::DarkBrown,
+    ];
+
+    #[must_use]
+    pub const fn id(self) -> i32 {
+        self as i32
+    }
+
+    #[must_use]
+    pub const fn by_id(id: i32) -> Self {
+        match id.rem_euclid(7) {
+            1 => Self::Creamy,
+            2 => Self::Chestnut,
+            3 => Self::Brown,
+            4 => Self::Black,
+            5 => Self::Gray,
+            6 => Self::DarkBrown,
+            _ => Self::White,
+        }
+    }
+
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name.strip_prefix("minecraft:").unwrap_or(name) {
+            "white" => Some(Self::White),
+            "creamy" => Some(Self::Creamy),
+            "chestnut" => Some(Self::Chestnut),
+            "brown" => Some(Self::Brown),
+            "black" => Some(Self::Black),
+            "gray" => Some(Self::Gray),
+            "dark_brown" => Some(Self::DarkBrown),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(i32)]
+pub enum HorseMarkings {
+    None = 0,
+    White = 1,
+    WhiteField = 2,
+    WhiteDots = 3,
+    BlackDots = 4,
+}
+
+impl HorseMarkings {
+    pub const ALL: [Self; 5] = [
+        Self::None,
+        Self::White,
+        Self::WhiteField,
+        Self::WhiteDots,
+        Self::BlackDots,
+    ];
+
+    #[must_use]
+    pub const fn id(self) -> i32 {
+        self as i32
     }
 }
 
@@ -100,22 +172,115 @@ crate::impl_abstract_horse!(HorseEntity, {
             armor: MountEquipFilter::HorseArmor,
         }
     }
+
+    fn finalize_horse_spawn(
+        &self,
+        _world: &Arc<World>,
+        group_data: Option<SpawnGroupData>,
+    ) -> Option<SpawnGroupData> {
+        let mut rng = self.get_random();
+        let (color, group_size) = match group_data {
+            Some(SpawnGroupData::Horse { color, group_size }) => (color, group_size),
+            _ => (
+                HorseVariant::ALL[rng.random_range(0..HorseVariant::ALL.len())],
+                0,
+            ),
+        };
+        let markings = HorseMarkings::ALL[rng.random_range(0..HorseMarkings::ALL.len())];
+        self.set_variant(pack_variant(color.id(), markings.id()));
+        self.randomize_attributes();
+        let group_size = match self.finalize_ageable_spawn(Some(SpawnGroupData::Ageable {
+            group_size,
+            should_spawn_baby: true,
+            baby_spawn_chance: DEFAULT_BABY_SPAWN_CHANCE,
+        })) {
+            Some(SpawnGroupData::Ageable { group_size, .. }) => group_size,
+            _ => group_size + 1,
+        };
+        Some(SpawnGroupData::Horse { color, group_size })
+    }
+
+    fn bedrock_variant_data(&self) -> SyncedActorDataList {
+        let variant = self.get_variant();
+        let mut data = SyncedActorDataList::new();
+        data.set(
+            entity_data_key::VARIANT,
+            MetadataValue::Int(color_id(variant)),
+        );
+        data.set(
+            entity_data_key::MARK_VARIANT,
+            MetadataValue::Int(markings_id(variant)),
+        );
+        data
+    }
+
+    fn ambient_sound(&self) -> Option<Sound> {
+        Some(Sound::EntityHorseAmbient)
+    }
+
+    fn get_hurt_sound(&self) -> Option<Sound> {
+        Some(Sound::EntityHorseHurt)
+    }
+
+    fn get_death_sound(&self) -> Option<Sound> {
+        Some(Sound::EntityHorseDeath)
+    }
+
+    fn randomize_attributes(&self) {
+        let mut rng = self.get_random();
+        let living = &self.mob_entity.living_entity;
+        living.set_max_health(generate_max_health(|bound| rng.random_range(0..bound)));
+        living.set_attribute_base(
+            &Attributes::GENERIC_MOVEMENT_SPEED,
+            generate_speed(|| rng.random()),
+        );
+        living.set_attribute_base(
+            &Attributes::GENERIC_JUMP_STRENGTH,
+            generate_jump_strength(|| rng.random()),
+        );
+    }
+
+    fn get_angry_sound(&self) -> Option<Sound> {
+        Some(Sound::EntityHorseAngry)
+    }
+
+    fn get_eating_sound(&self) -> Option<Sound> {
+        Some(Sound::EntityHorseEat)
+    }
 });
 
 impl Animal for HorseEntity {
     fn is_food(&self, item_stack: &ItemStack) -> bool {
         item_stack.item.has_tag(&tag::Item::MINECRAFT_HORSE_FOOD)
-            || item_stack.item == &Item::WHEAT
-            || item_stack.item == &Item::SUGAR
-            || item_stack.item == &Item::HAY_BLOCK
-            || item_stack.item == &Item::APPLE
-            || item_stack.item == &Item::GOLDEN_CARROT
-            || item_stack.item == &Item::GOLDEN_APPLE
-            || item_stack.item == &Item::ENCHANTED_GOLDEN_APPLE
+    }
+
+    fn can_mate(&self, partner: &dyn EntityBase) -> bool {
+        self.can_mate_with(partner, HORSE_PARTNERS)
+    }
+
+    fn get_breed_offspring(&self, partner: &dyn EntityBase) -> Arc<dyn EntityBase> {
+        let Some(other) = partner.cast_any().downcast_ref::<Self>() else {
+            return self.breed_offspring(partner, &EntityType::MULE);
+        };
+        let baby = self.breed_offspring(partner, &EntityType::HORSE);
+        if let Some(foal) = baby.cast_any().downcast_ref::<Self>() {
+            let mut rng = self.get_random();
+            let color = match rng.random_range(0..9) {
+                0..4 => color_id(self.get_variant()),
+                4..8 => color_id(other.get_variant()),
+                _ => rng.random_range(0..HorseVariant::ALL.len() as i32),
+            };
+            let markings = match rng.random_range(0..5) {
+                0..2 => markings_id(self.get_variant()),
+                2..4 => markings_id(other.get_variant()),
+                _ => rng.random_range(0..HorseMarkings::ALL.len() as i32),
+            };
+            foal.set_variant(pack_variant(color, markings));
+        }
+        baby
     }
 }
 
-// TODO: random health, speed and jump at spawn and averaged for foals (`AbstractHorse`); needs attribute NBT.
 impl Mob for HorseEntity {
     crate::abstract_horse_mob_hooks!();
 
@@ -144,21 +309,12 @@ impl Mob for HorseEntity {
     }
 
     fn mob_interact(&self, player: &Arc<Player>, item_stack: &mut ItemStack) -> bool {
-        if equip_on_target(self, player, item_stack) {
-            return true;
+        if let Some(result) = self.handle_important_interactions(player, item_stack) {
+            return result;
         }
-
-        if !self.is_baby() && !self.is_food(item_stack) {
-            let world = player.world();
-            let ent = &self.mob_entity.living_entity.entity;
-            if let Some(vehicle) = world.get_entity_by_id(ent.entity_id)
-                && let Some(passenger) = world.get_player_by_id(player.entity_id())
-            {
-                ent.add_passenger(vehicle, passenger as Arc<dyn EntityBase>);
-                return true;
-            }
+        if let Some(result) = self.interact_with_held_item(player, item_stack, true) {
+            return result;
         }
-
-        self.animal_interact(player, item_stack, Sound::EntityHorseAmbient)
+        self.horse_mob_interact(player, item_stack, Sound::EntityHorseAmbient)
     }
 }

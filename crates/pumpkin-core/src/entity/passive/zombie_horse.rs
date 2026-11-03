@@ -1,23 +1,26 @@
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, atomic::Ordering};
 
+use pumpkin_data::attributes::Attributes;
 use pumpkin_data::data_component_impl::EquipmentSlot;
-use pumpkin_data::entity::EntityType;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::sound::Sound;
 use pumpkin_nbt::compound::NbtCompound;
+use rand::RngExt;
 
 use crate::entity::{
     Entity, EntityBase,
-    ageable::{AgeableData, AgeableMob},
-    ai::goal::{
-        escape_danger::EscapeDangerGoal, look_around::RandomLookAroundGoal,
-        look_at_entity::LookAtEntityGoal, swim::SwimGoal, wander_around::WanderAroundGoal,
+    ageable::AgeableData,
+    ai::goal::swim::SwimGoal,
+    mob::{Mob, MobEntity, spawn::SpawnGroupData},
+    passive::abstract_horse::{
+        AbstractHorse, AbstractHorseData, register_horse_goals,
     },
-    mob::{Mob, MobEntity, equipment::equip_on_target},
-    passive::abstract_horse::{AbstractHorse, AbstractHorseData},
     passive::animal::Animal,
     player::Player,
 };
+use crate::world::World;
+
+const ZOMBIE_HORSE_JUMP_STEP: f64 = 0.066_666_666_666_666_67;
 
 pub struct ZombieHorseEntity {
     pub mob_entity: MobEntity,
@@ -34,32 +37,77 @@ impl ZombieHorseEntity {
             horse_data: AbstractHorseData::default(),
         };
         let mob_arc = Arc::new(horse);
-        let mob_weak: Weak<dyn Mob> = {
-            let mob_arc: Arc<dyn Mob> = mob_arc.clone();
-            Arc::downgrade(&mob_arc)
-        };
-
-        {
-            let goal_selector = &mob_arc.mob_entity.goals_selector;
-
-            goal_selector.add_goal(0, Box::new(SwimGoal::default()));
-            goal_selector.add_goal(1, EscapeDangerGoal::new(1.2));
-            goal_selector.add_goal(6, Box::new(WanderAroundGoal::new(0.7)));
-            goal_selector.add_goal(
-                7,
-                LookAtEntityGoal::with_default(mob_weak, &EntityType::PLAYER, 6.0),
-            );
-            goal_selector.add_goal(8, Box::new(RandomLookAroundGoal::default()));
-        };
+        let mob: Arc<dyn Mob> = mob_arc.clone();
+        register_horse_goals(&mob);
+        let goals = &mob_arc.mob_entity.goals_selector;
+        goals.add_goal(0, Box::new(SwimGoal::default()));
 
         mob_arc
     }
 }
 
-crate::impl_abstract_horse!(ZombieHorseEntity);
+fn generate_zombie_horse_jump_strength(mut probability: impl FnMut() -> f64) -> f64 {
+    0.5 + probability() * ZOMBIE_HORSE_JUMP_STEP
+        + probability() * ZOMBIE_HORSE_JUMP_STEP
+        + probability() * ZOMBIE_HORSE_JUMP_STEP
+}
+
+fn generate_zombie_horse_speed(mut probability: impl FnMut() -> f64) -> f64 {
+    (9.0 + probability() + probability() + probability()) / f64::from(42.16f32)
+}
+
+crate::impl_abstract_horse!(
+    ZombieHorseEntity,
+    {
+        fn is_mob_controlled(&self) -> bool {
+            self.mob_entity
+                .first_passenger()
+                .is_some_and(|passenger| passenger.get_mob().is_some())
+        }
+
+        fn finalize_horse_spawn(
+            &self,
+            _world: &Arc<World>,
+            group_data: Option<SpawnGroupData>,
+        ) -> Option<SpawnGroupData> {
+            self.randomize_attributes();
+            self.finalize_spawn_super(group_data)
+        }
+
+        fn randomize_attributes(&self) {
+            let mut rng = self.get_random();
+            let living = &self.mob_entity.living_entity;
+            living.set_attribute_base(
+                &Attributes::GENERIC_JUMP_STRENGTH,
+                generate_zombie_horse_jump_strength(|| rng.random()),
+            );
+            living.set_attribute_base(
+                &Attributes::GENERIC_MOVEMENT_SPEED,
+                generate_zombie_horse_speed(|| rng.random()),
+            );
+        }
+
+        fn get_angry_sound(&self) -> Option<Sound> {
+            Some(Sound::EntityHorseAngry)
+        }
+
+        fn get_eating_sound(&self) -> Option<Sound> {
+            Some(Sound::EntityHorseEat)
+        }
+    },
+    {
+        fn can_age_up(&self) -> bool {
+            false
+        }
+    }
+);
 
 impl Animal for ZombieHorseEntity {
     fn is_food(&self, _item_stack: &ItemStack) -> bool {
+        false
+    }
+
+    fn can_mate(&self, _partner: &dyn EntityBase) -> bool {
         false
     }
 }
@@ -69,6 +117,26 @@ impl Mob for ZombieHorseEntity {
 
     fn sun_protection_slot(&self) -> EquipmentSlot {
         EquipmentSlot::BODY
+    }
+
+    fn can_be_leashed(&self) -> bool {
+        self.is_tamed() || !self.is_mob_controlled()
+    }
+
+    fn remove_when_far_away(&self, _distance_sq: f64) -> bool {
+        true
+    }
+
+    fn mob_interact_with_hand(
+        &self,
+        _player: &Arc<Player>,
+        _item_stack: &mut ItemStack,
+        _hand: pumpkin_util::Hand,
+    ) -> Option<bool> {
+        self.mob_entity
+            .persistence_required
+            .store(true, Ordering::Relaxed);
+        None
     }
 
     fn mob_write_nbt(&self, nbt: &mut NbtCompound) {
@@ -84,32 +152,12 @@ impl Mob for ZombieHorseEntity {
     }
 
     fn mob_interact(&self, player: &Arc<Player>, item_stack: &mut ItemStack) -> bool {
-        // Vanilla `ZombieHorse.mobInteract`: an untamed one gets mad instead of taking the item.
-        if !self.is_tamed()
-            && !self.get_entity().has_passengers()
-            && !item_stack.is_empty()
-            && !self.is_food(item_stack)
-        {
-            let pitch = self.mob_entity.living_entity.get_pitch();
-            self.play_entity_sound(Sound::EntityHorseAngry, 0.8, pitch);
-            return true;
+        if let Some(result) = self.handle_important_interactions(player, item_stack) {
+            return result;
         }
-
-        if equip_on_target(self, player, item_stack) {
-            return true;
+        if let Some(result) = self.interact_with_held_item(player, item_stack, false) {
+            return result;
         }
-
-        if !self.is_baby() {
-            let world = player.world();
-            let ent = &self.mob_entity.living_entity.entity;
-            if let Some(vehicle) = world.get_entity_by_id(ent.entity_id)
-                && let Some(passenger) = world.get_player_by_id(player.entity_id())
-            {
-                ent.add_passenger(vehicle, passenger as Arc<dyn EntityBase>);
-                return true;
-            }
-        }
-
-        self.animal_interact(player, item_stack, Sound::EntityZombieHorseAmbient)
+        self.horse_mob_interact(player, item_stack, Sound::EntityZombieHorseAmbient)
     }
 }
