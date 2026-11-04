@@ -39,7 +39,6 @@ pub mod random_sequences;
 pub mod stopwatches;
 pub mod sublevel;
 pub mod time;
-pub mod villager_poi;
 
 use crate::block::{GetEntityCollisionShapeArgs, RandomTickArgs};
 use crate::world::chunker::is_within_chebyshev_distance;
@@ -286,8 +285,6 @@ pub struct World {
     /// Persisted vanilla POI storage for portal and villager lookups.
     pub portal_poi: std::sync::Mutex<portal::PortalPoiStorage>,
     poi_chunk_receiver: std::sync::Mutex<Receiver<(ChunkPos, Weak<ChunkData>)>>,
-    /// Villager job sites and their current owners.
-    pub villager_poi: std::sync::Mutex<villager_poi::VillagerPoiStorage>,
     /// Active raids in this world.
     pub raids: std::sync::Mutex<raid::Raids>,
     /// Native sub-levels: rigid bodies carrying blocks and entities.
@@ -475,7 +472,6 @@ impl World {
             unsent_block_changes: std::sync::Mutex::new(HashMap::new()),
             portal_poi: std::sync::Mutex::new(portal_poi),
             poi_chunk_receiver: std::sync::Mutex::new(poi_chunk_receiver),
-            villager_poi: std::sync::Mutex::new(villager_poi::VillagerPoiStorage::default()),
             raids: std::sync::Mutex::new(raid::Raids::default()),
             sublevels: std::sync::Mutex::new(sublevel::SubLevelManager::with_air(sublevel_air)),
             ropes: std::sync::Mutex::new(sublevel::rope::RopeManager::default()),
@@ -5862,11 +5858,6 @@ impl World {
                     neighbour_update_flags,
                 );
             }
-
-            self.villager_poi
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .update_block(*position, new_block);
 
             self.update_poi(position, replaced_block_state_id, block_state_id);
         }

@@ -4,7 +4,9 @@ use crate::{
     server::Server,
     world::World,
 };
+use pumpkin_data::data_component_impl::FireworksImpl;
 use pumpkin_data::entity::EntityStatus;
+use pumpkin_data::item_stack::ItemStack;
 use pumpkin_protocol::bedrock::server::actor_event::ActorEventID;
 use pumpkin_util::{
     math::vector3::Vector3,
@@ -22,7 +24,16 @@ pub struct FireworkRocketEntity {
 
 impl FireworkRocketEntity {
     pub fn new(entity: Entity) -> Self {
+        Self::new_with_stack(entity, ItemStack::new(1, &pumpkin_data::item::Item::FIREWORK_ROCKET))
+    }
+
+    pub fn new_with_stack(entity: Entity, stack: ItemStack) -> Self {
         let mut random = RandomGenerator::Xoroshiro(Xoroshiro::from_seed(get_seed()));
+        let flight = stack
+            .get_data_component::<FireworksImpl>()
+            .map_or(1, |fw| fw.flight_duration.max(0) as u32);
+        let life_time =
+            10 * (flight + 1) + random.next_bounded_i32(6) as u32 + random.next_bounded_i32(7) as u32;
 
         entity.set_velocity(Vector3::new(
             random.next_triangular(0.0, 0.002_297),
@@ -38,8 +49,7 @@ impl FireworkRocketEntity {
                 gravity: GRAVITY,
             },
             life: 0.into(),
-            life_time: (10 + random.next_bounded_i32(6) as u32 + random.next_bounded_i32(7) as u32)
-                .into(),
+            life_time: life_time.into(),
         }
     }
 
