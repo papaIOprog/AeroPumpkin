@@ -5,6 +5,7 @@ use std::sync::Arc;
 use pumpkin_data::attributes::Attributes;
 use pumpkin_data::effect::StatusEffect;
 use crate::entity::passive::horse::HorseVariant;
+use crate::entity::passive::rabbit::RabbitVariant;
 use rand::RngExt;
 
 use crate::entity::EntityBase;
@@ -43,6 +44,10 @@ pub enum SpawnGroupData {
     Fox {
         variant: FoxVariant,
         size: u32,
+    },
+    Rabbit {
+        variant: RabbitVariant,
+        group_size: u32,
     },
 }
 

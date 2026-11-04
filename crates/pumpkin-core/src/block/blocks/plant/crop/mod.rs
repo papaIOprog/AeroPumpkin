@@ -15,6 +15,7 @@ use crate::{block::blocks::plant::PlantBlockBase, world::World};
 type CropProperties = WheatLikeProperties;
 type FarmlandProperties = FarmlandLikeProperties;
 
+pub const MAX_AGE: u8 = 7;
 pub mod beetroot;
 pub mod carrot;
 pub mod gourds;
@@ -36,7 +37,7 @@ trait CropBlockBase: PlantBlockBase {
     }
 
     fn max_age(&self) -> i32 {
-        7
+        i32::from(MAX_AGE)
     }
 
     fn get_age(&self, state: BlockStateId, _block: &Block) -> i32 {
