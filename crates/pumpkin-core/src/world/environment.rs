@@ -190,19 +190,37 @@ impl<'a> EnvironmentAttributes<'a> {
     /// Evaluates the current villager `Activity` from the villager schedule timeline.
     #[must_use]
     pub fn get_dimension_value_activity(&self, baby: bool) -> Activity {
-        if baby {
-            sample_activity_track(
-                VillagerScheduleTimeline::BABY_VILLAGER_ACTIVITY_KEYFRAMES,
-                VillagerScheduleTimeline::PERIOD_TICKS,
-                self.world.get_time_of_day(),
-            )
+        // Vanilla 1.21.1 `Schedule.VILLAGER_DEFAULT` and `Schedule.VILLAGER_BABY`.
+        const DEFAULT_KEYFRAMES: &[pumpkin_data::environment_attribute::ActivityKeyframe] = &[
+            pumpkin_data::environment_attribute::ActivityKeyframe::new(10, Activity::Idle),
+            pumpkin_data::environment_attribute::ActivityKeyframe::new(2000, Activity::Work),
+            pumpkin_data::environment_attribute::ActivityKeyframe::new(9000, Activity::Meet),
+            pumpkin_data::environment_attribute::ActivityKeyframe::new(11000, Activity::Idle),
+            pumpkin_data::environment_attribute::ActivityKeyframe::new(12000, Activity::Rest),
+        ];
+        const BABY_KEYFRAMES: &[pumpkin_data::environment_attribute::ActivityKeyframe] = &[
+            pumpkin_data::environment_attribute::ActivityKeyframe::new(10, Activity::Idle),
+            pumpkin_data::environment_attribute::ActivityKeyframe::new(3000, Activity::Play),
+            pumpkin_data::environment_attribute::ActivityKeyframe::new(6000, Activity::Idle),
+            pumpkin_data::environment_attribute::ActivityKeyframe::new(10000, Activity::Play),
+            pumpkin_data::environment_attribute::ActivityKeyframe::new(12000, Activity::Rest),
+        ];
+        let keyframes = if baby {
+            if VillagerScheduleTimeline::BABY_VILLAGER_ACTIVITY_KEYFRAMES.is_empty() {
+                BABY_KEYFRAMES
+            } else {
+                VillagerScheduleTimeline::BABY_VILLAGER_ACTIVITY_KEYFRAMES
+            }
+        } else if VillagerScheduleTimeline::VILLAGER_ACTIVITY_KEYFRAMES.is_empty() {
+            DEFAULT_KEYFRAMES
         } else {
-            sample_activity_track(
-                VillagerScheduleTimeline::VILLAGER_ACTIVITY_KEYFRAMES,
-                VillagerScheduleTimeline::PERIOD_TICKS,
-                self.world.get_time_of_day(),
-            )
-        }
+            VillagerScheduleTimeline::VILLAGER_ACTIVITY_KEYFRAMES
+        };
+        sample_activity_track(
+            keyframes,
+            VillagerScheduleTimeline::PERIOD_TICKS,
+            self.world.get_time_of_day(),
+        )
     }
 
     /// Evaluates a boolean environment attribute at a position.
