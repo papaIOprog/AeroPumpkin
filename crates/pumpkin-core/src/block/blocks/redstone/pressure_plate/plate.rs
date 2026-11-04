@@ -82,14 +82,19 @@ impl PressurePlate for PressurePlateBlock {
         if props.powered { 15 } else { 0 }
     }
 
-    fn calculate_redstone_output(&self, world: &World, _block: &Block, pos: &BlockPos) -> u8 {
+    fn calculate_redstone_output(&self, world: &World, block: &Block, pos: &BlockPos) -> u8 {
         let aabb = detection_box_at(pos);
-        if !world.get_entities_at_box(&aabb).is_empty()
-            || !world.get_players_at_box(&aabb).is_empty()
-        {
-            return 15;
-        }
-        0
+        let require_living = block == &Block::STONE_PRESSURE_PLATE
+            || block == &Block::POLISHED_BLACKSTONE_PRESSURE_PLATE;
+        let has_entity = world.get_entities_at_box(&aabb).iter().any(|e| {
+            !e.is_spectator()
+                && !e.is_ignoring_block_triggers()
+                && (!require_living || e.get_living_entity().is_some())
+        }) || world
+            .get_players_at_box(&aabb)
+            .iter()
+            .any(|p| !p.is_spectator());
+        if has_entity { 15 } else { 0 }
     }
 
     fn set_redstone_output(&self, block: &Block, state: &BlockState, output: u8) -> BlockStateId {
