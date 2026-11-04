@@ -859,24 +859,6 @@ impl VillagerEntity {
             .villager_data
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-
-        // try_lock keeps this safe against a player mid-click, which holds
-        // the screen handler while calling into the villager.
-        if let Ok(mut screen) = player
-            .current_screen_handler
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone()
-            .try_lock()
-        {
-            if screen.sync_id() != sync_id {
-                return;
-            }
-            if let Some(handler) = screen.as_any_mut().downcast_mut::<MerchantScreenHandler>() {
-                handler.offers.clone_from(&offers);
-                handler.update_result_slot();
-            }
-        }
         self.send_trade_offers(&player, sync_id, &offers, villager_data);
     }
 
