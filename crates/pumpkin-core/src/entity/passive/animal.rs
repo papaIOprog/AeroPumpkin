@@ -162,3 +162,10 @@ pub const fn get_wool_item_for_color(color: u8) -> &'static pumpkin_data::item::
         _ => &pumpkin_data::item::Item::BLACK_WOOL,
     }
 }
+
+/// Vanilla `Animal.getBaseExperienceReward`: `1 + random.nextInt(3)`.
+#[must_use]
+pub fn experience_reward<M: Mob + ?Sized>(mob: &M) -> u32 {
+    use rand::RngExt;
+    1 + mob.get_random().random_range(0..3)
+}

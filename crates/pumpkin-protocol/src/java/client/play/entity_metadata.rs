@@ -359,6 +359,16 @@ impl MetadataSerializer for String {
     }
 }
 
+impl MetadataSerializer for pumpkin_nbt::compound::NbtCompound {
+    fn write_metadata(
+        &self,
+        writer: &mut impl std::io::Write,
+        version: &JavaMinecraftVersion,
+    ) -> Result<(), WritingError> {
+        writer.write_compound_nbt_with_version(Some(self), version)
+    }
+}
+
 impl MetadataSerializer for pumpkin_util::text::TextComponent {
     fn write_metadata(
         &self,

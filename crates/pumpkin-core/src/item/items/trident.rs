@@ -100,6 +100,7 @@ impl ItemBehaviour for TridentItem {
                 ));
             }
 
+            player.release_shoulders();
             player.damage_held_item(1);
             player.living_entity.clear_active_hand();
             return;
