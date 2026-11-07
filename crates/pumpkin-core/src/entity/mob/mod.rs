@@ -1479,6 +1479,12 @@ pub trait Mob: EntityBase + Send + Sync {
         true
     }
 
+    fn calculate_fall_damage(&self, fall_distance: f32, damage_modifier: f32) -> i32 {
+        self.get_mob_entity()
+            .living_entity
+            .base_fall_damage(fall_distance, damage_modifier)
+    }
+
     fn ignores_block_triggers(&self) -> bool {
         false
     }
