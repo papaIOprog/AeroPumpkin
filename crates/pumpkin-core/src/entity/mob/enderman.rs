@@ -14,7 +14,7 @@ use pumpkin_data::{
     damage::DamageType,
     data_component_impl::EquipmentSlot,
     enchantment_provider::EnchantmentProvider,
-    entity::{EntityStatus, EntityType},
+    entity::EntityType,
     game_event::GameEvent,
     item::Item,
     sound::{Sound, SoundCategory},
@@ -24,7 +24,7 @@ use pumpkin_data::{
 };
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_protocol::codec::var_int::VarInt;
-use pumpkin_util::math::{boundingbox::BoundingBox, position::BlockPos, vector3::Vector3};
+use pumpkin_util::math::{position::BlockPos, vector3::Vector3};
 use pumpkin_world::block::BlockStateCodec;
 use rand::RngExt;
 
@@ -193,68 +193,15 @@ impl EndermanEntity {
         let origin_block_pos = entity.block_pos.load();
         let world = entity.world.load();
 
-        let (x, z) = world
-            .worldborder
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clamp_to_bound(x, z);
-        let block_x = x.floor() as i32;
-        let block_z = z.floor() as i32;
-        let min_y = world.dimension.min_y;
-        let mut block_y = y.floor() as i32;
-        let column_pos = BlockPos::new(
-            block_x,
-            block_y.clamp(min_y, min_y + world.dimension.height - 1),
-            block_z,
-        );
-        if !world.is_loaded(&column_pos) {
+        if !self.mob_entity.living_entity.random_teleport(
+            self,
+            Vector3::new(x, y, z),
+            true,
+            |_| false,
+        ) {
             return false;
         }
-
-        // Walks down to the first block an entity can stand on, keeping the fractional Y.
-        let mut target_y = y;
-        let ground_pos = loop {
-            if block_y <= min_y {
-                return false;
-            }
-            block_y -= 1;
-            let pos = BlockPos::new(block_x, block_y, block_z);
-            if world.get_block_state(&pos).is_solid() {
-                break pos;
-            }
-            target_y -= 1.0;
-        };
-
-        let bb = BoundingBox::new_from_pos(x, target_y, z, &entity.entity_dimension.load());
-        if !world.is_space_empty(bb) || world.contains_any_liquid(bb) {
-            return false;
-        }
-        if world
-            .get_fluid(&ground_pos)
-            .has_tag(&tag::Fluid::MINECRAFT_WATER)
-        {
-            return false;
-        }
-
-        let new_pos = Vector3::new(x, target_y, z);
-
-        if let Some(server) = world.server.upgrade() {
-            let mut event =
-                crate::plugin::api::events::entity::entity_teleport::EntityTeleportEvent::new(
-                    entity.entity_id,
-                    origin,
-                    new_pos,
-                );
-            server.plugin_manager.fire_blocking(&server, &mut event);
-            if event.cancelled {
-                return false;
-            }
-        }
-
-        entity.teleport(new_pos, None, None, &world);
-        world.send_entity_status(entity, EntityStatus::Teleport, None);
-        self.mob_entity.steered().navigator().stop();
-
+        let new_pos = entity.pos.load();
         self.play_teleport_effects(&world, origin, origin_block_pos, new_pos);
         true
     }
@@ -585,6 +532,15 @@ impl Mob for EndermanEntity {
         &self.mob_entity
     }
 
+    fn can_randomly_teleport_to(&self, x: f64, y: f64, z: f64) -> bool {
+        let below = BlockPos::floored(x, y, z).down();
+        !self
+            .get_entity()
+            .world
+            .load()
+            .get_fluid(&below)
+            .has_tag(&tag::Fluid::MINECRAFT_WATER)
+    }
     fn apply_mob_target(&self, target: Option<Arc<dyn EntityBase>>) {
         self.set_target(target);
     }

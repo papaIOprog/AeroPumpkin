@@ -1,8 +1,9 @@
 use pumpkin_data::dimension::BedRule;
 use pumpkin_data::environment_attribute::{
-    Activity, DayTimeline, EarlyGameTimeline, EnvironmentAttribute, MoonPhase, MoonTimeline,
-    VillagerScheduleTimeline, sample_activity_track, sample_bool_track, sample_float_track,
-    sample_moon_phase_track, sample_step_float_track, sample_unbounded_bool_track,
+    Activity, DayTimeline, EarlyGameTimeline, EnvironmentAttribute, FloatKeyframe, MoonPhase,
+    MoonTimeline, VillagerScheduleTimeline, sample_activity_track, sample_bool_track,
+    sample_float_track, sample_moon_phase_track, sample_step_float_track,
+    sample_unbounded_bool_track,
 };
 use pumpkin_util::math::{lerp, position::BlockPos};
 
@@ -56,6 +57,21 @@ impl<'a> EnvironmentAttributes<'a> {
                     sample_step_float_track(
                         MoonTimeline::SURFACE_SLIME_SPAWN_CHANCE_KEYFRAMES,
                         MoonTimeline::PERIOD_TICKS,
+                        self.world.get_time_of_day(),
+                    )
+                } else {
+                    0.0
+                }
+            }
+            EnvironmentAttribute::GameplayCatWakingUpGiftChance => {
+                if self.world.dimension.has_skylight && !self.world.dimension.has_fixed_time {
+                    const CAT_GIFT_KEYFRAMES: &[FloatKeyframe] = &[
+                        FloatKeyframe::new(362, 0.0),
+                        FloatKeyframe::new(23667, 0.7),
+                    ];
+                    sample_step_float_track(
+                        CAT_GIFT_KEYFRAMES,
+                        DayTimeline::PERIOD_TICKS,
                         self.world.get_time_of_day(),
                     )
                 } else {
