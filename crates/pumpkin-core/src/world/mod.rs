@@ -4111,7 +4111,7 @@ impl World {
             return;
         };
         for recipient in self.players.load().iter() {
-            if tracked.seen_by.contains(&recipient.gameprofile.id)
+            if tracked.is_seen_by(&recipient.gameprofile.id)
                 && let ClientPlatform::Bedrock(client) = recipient.client.as_ref()
             {
                 client.send_packet(&remove).await;
@@ -4618,6 +4618,10 @@ impl World {
     pub fn get_all_at_box(&self, aabb: &BoundingBox) -> Vec<Arc<dyn EntityBase>> {
         let entities_guard = self.entities.load();
         let players_guard = self.players.load();
+        let min_chunk_x = get_section_cord(aabb.min.x.floor() as i32) - 1;
+        let max_chunk_x = get_section_cord(aabb.max.x.floor() as i32) + 1;
+        let min_chunk_z = get_section_cord(aabb.min.z.floor() as i32) - 1;
+        let max_chunk_z = get_section_cord(aabb.max.z.floor() as i32) + 1;
 
         entities_guard
             .iter()
@@ -4625,6 +4629,15 @@ impl World {
             .chain(
                 players_guard
                     .iter()
+                    .filter(move |player| {
+                        let entity = player.get_entity();
+                        let chunk_pos = entity.chunk_pos.load();
+                        chunk_pos.x >= min_chunk_x
+                            && chunk_pos.x <= max_chunk_x
+                            && chunk_pos.y >= min_chunk_z
+                            && chunk_pos.y <= max_chunk_z
+                            && entity.bounding_box.load().intersects(aabb)
+                    })
                     .map(|p| p.clone() as Arc<dyn EntityBase>),
             )
             .filter(|entity| entity.get_entity().bounding_box.load().intersects(aabb))
@@ -4644,9 +4657,22 @@ impl World {
     // Gets all Player entities at a Box
     pub fn get_players_at_box(&self, aabb: &BoundingBox) -> Vec<Arc<Player>> {
         let players_guard = self.players.load();
+        let min_chunk_x = get_section_cord(aabb.min.x.floor() as i32) - 1;
+        let max_chunk_x = get_section_cord(aabb.max.x.floor() as i32) + 1;
+        let min_chunk_z = get_section_cord(aabb.min.z.floor() as i32) - 1;
+        let max_chunk_z = get_section_cord(aabb.max.z.floor() as i32) + 1;
+
         players_guard
             .iter()
-            .filter(|player| player.get_entity().bounding_box.load().intersects(aabb))
+            .filter(move |player| {
+                let entity = player.get_entity();
+                let chunk_pos = entity.chunk_pos.load();
+                chunk_pos.x >= min_chunk_x
+                    && chunk_pos.x <= max_chunk_x
+                    && chunk_pos.y >= min_chunk_z
+                    && chunk_pos.y <= max_chunk_z
+                    && entity.bounding_box.load().intersects(aabb)
+            })
             .cloned()
             .collect()
     }

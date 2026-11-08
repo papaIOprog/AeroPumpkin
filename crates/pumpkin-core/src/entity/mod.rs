@@ -2754,7 +2754,7 @@ impl Entity {
                 return;
             }
             for player in players.iter() {
-                if (tracked.seen_by.contains(&player.gameprofile.id)
+                if (tracked.is_seen_by(&player.gameprofile.id)
                     || player.entity_id() == self.entity_id)
                     && let ClientPlatform::Bedrock(client) = player.client.as_ref()
                 {
@@ -2803,7 +2803,7 @@ impl Entity {
 
         if let Some(tracked) = world.entity_tracker.get_tracked_entity(self.entity_id) {
             for player in players {
-                if (tracked.seen_by.contains(&player.gameprofile.id)
+                if (tracked.is_seen_by(&player.gameprofile.id)
                     || player.entity_id() == self.entity_id)
                     && let ClientPlatform::Java(_) = player.client.as_ref()
                 {
@@ -2883,7 +2883,7 @@ impl Entity {
             && world
                 .entity_tracker
                 .get_tracked_entity(self.entity_id)
-                .is_some_and(|tracked| tracked.seen_by.is_empty())
+                .is_some_and(|tracked| !tracked.has_viewers())
         {
             self.synched_data.clear_dirty();
             return;
