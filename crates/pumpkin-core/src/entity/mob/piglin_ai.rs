@@ -250,10 +250,7 @@ impl PiglinAi {
 
         let is_attack_target = piglin
             .mob_entity
-            .target
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .as_ref()
+            .get_target()
             .is_some_and(|current| current.get_entity().entity_id == target_entity.entity_id);
         let modifier = if is_attack_target {
             1.0

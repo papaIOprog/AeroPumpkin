@@ -54,14 +54,7 @@ fn travel(mob: &dyn Mob, caller: &dyn EntityBase) -> bool {
 /// Vanilla `Drowned.okTarget`: in daylight a drowned only cares about what is in the
 /// water with it.
 fn ok_target(mob: &dyn Mob) -> bool {
-    let target = mob
-        .get_mob_entity()
-        .target
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .clone();
-
-    let Some(target) = target else {
+    let Some(target) = mob.get_mob_entity().get_target() else {
         return false;
     };
 
@@ -403,10 +396,7 @@ impl Mob for DrownedEntity {
         }
 
         self.get_mob_entity()
-            .target
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .as_ref()
+            .get_target()
             .is_some_and(|target| target.get_entity().touching_water.load(Ordering::Relaxed))
     }
 

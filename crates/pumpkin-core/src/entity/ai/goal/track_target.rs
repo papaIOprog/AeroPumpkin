@@ -5,7 +5,7 @@ use crate::entity::ai::target_predicate::TargetPredicate;
 use crate::entity::mob::Mob;
 use pumpkin_data::attributes::Attributes;
 use rand::RngExt;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 const UNSET: i32 = 0;
 const CAN_TRACK: i32 = 1;
@@ -20,7 +20,7 @@ pub struct TrackTargetGoal {
     time_without_visibility: i32,
     pub max_time_without_visibility: i32,
     /// Fallback target, used while the mob's own target is cleared.
-    target_mob: Option<Arc<dyn EntityBase>>,
+    target_mob: Option<Weak<dyn EntityBase>>,
 }
 
 #[expect(dead_code)]
@@ -49,8 +49,8 @@ impl TrackTargetGoal {
     }
 
     /// Set by goals that already know their target.
-    pub fn set_target_mob(&mut self, target: Option<Arc<dyn EntityBase>>) {
-        self.target_mob = target;
+    pub fn set_target_mob(&mut self, target: Option<&Arc<dyn EntityBase>>) {
+        self.target_mob = target.map(Arc::downgrade);
     }
 
     fn can_navigate_to_entity(&mut self, mob: &dyn Mob) -> bool {
@@ -119,7 +119,10 @@ impl TrackTargetGoal {
 impl Goal for TrackTargetGoal {
     fn should_continue(&mut self, mob: &dyn Mob) -> bool {
         let mob_entity = mob.get_mob_entity();
-        let Some(target_base) = mob_entity.get_target().or_else(|| self.target_mob.clone()) else {
+        let Some(target_base) = mob_entity
+            .get_target()
+            .or_else(|| self.target_mob.as_ref().and_then(Weak::upgrade))
+        else {
             return false;
         };
 

@@ -1,5 +1,5 @@
-use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
+use std::sync::{Arc, Weak};
 
 use super::{Controls, Goal};
 use crate::entity::EntityBase;
@@ -18,7 +18,7 @@ pub type MobFilter = fn(&dyn Mob) -> bool;
 
 pub struct RevengeGoal {
     track_target_goal: TrackTargetGoal,
-    target: Option<Arc<dyn EntityBase>>,
+    target: Option<Weak<dyn EntityBase>>,
     last_attacked_time: i32,
     target_predicate: TargetPredicate,
     ignore_damage_from: Option<EntityTypeFilter>,
@@ -173,7 +173,7 @@ impl Goal for RevengeGoal {
             return false;
         }
 
-        self.target = Some(attacker);
+        self.target = Some(Arc::downgrade(&attacker));
         true
     }
 
@@ -183,16 +183,17 @@ impl Goal for RevengeGoal {
     }
 
     fn start(&mut self, mob: &dyn Mob) {
-        mob.set_mob_target(self.target.clone());
+        let target = self.target.as_ref().and_then(Weak::upgrade);
+        mob.set_mob_target(target.clone());
 
         let mob_entity = mob.get_mob_entity();
-        self.track_target_goal.set_target_mob(self.target.clone());
+        self.track_target_goal.set_target_mob(target.as_ref());
         self.last_attacked_time = mob_entity.living_entity.last_attacked_time.load(Relaxed);
         self.track_target_goal.max_time_without_visibility = 300;
 
         let alarm = self.alarm_when.is_some_and(|filter| filter(mob));
         if (self.alert_others || alarm)
-            && let Some(attacker) = self.target.clone()
+            && let Some(attacker) = target
         {
             self.alert_others(mob, &attacker);
         }

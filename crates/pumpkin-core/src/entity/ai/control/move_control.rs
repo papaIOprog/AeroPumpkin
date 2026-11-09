@@ -179,10 +179,7 @@ impl MoveControl {
         // A mob whose path ran out still swims at what it is chasing.
         waypoint.or_else(|| {
             mob_entity
-                .target
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .as_ref()
+                .get_target()
                 .map(|target| target.get_entity().pos.load())
         })
     }

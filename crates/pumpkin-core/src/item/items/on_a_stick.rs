@@ -23,7 +23,7 @@ impl ItemBehaviour for CarrotOnAStickItem {
             .vehicle
             .try_lock()
             .ok()
-            .and_then(|guard| guard.clone());
+            .and_then(|guard| guard.as_ref().and_then(std::sync::Weak::upgrade));
         if let Some(vehicle) = vehicle_opt
             && vehicle.get_entity().entity_type.id == EntityType::PIG.id
             && let Some(steerable) = vehicle.get_item_steerable()
@@ -57,7 +57,7 @@ impl ItemBehaviour for WarpedFungusOnAStickItem {
             .vehicle
             .try_lock()
             .ok()
-            .and_then(|guard| guard.clone());
+            .and_then(|guard| guard.as_ref().and_then(std::sync::Weak::upgrade));
         if let Some(vehicle) = vehicle_opt
             && vehicle.get_entity().entity_type.id == EntityType::STRIDER.id
             && let Some(steerable) = vehicle.get_item_steerable()

@@ -9,12 +9,8 @@ impl JavaClient {
         let entity = player.get_entity();
         let last_pos = entity.pos.load();
         let pos = Vector3::new(packet.x, packet.y, packet.z);
-        let vehicle = entity
-            .vehicle
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        if let Some(vehicle) = vehicle {
+        let vehicle = entity.get_vehicle();
+        if let Some(vehicle) = &vehicle {
             // Contraptions are moved by the server/controller, never by a seated passenger.
             if vehicle
                 .cast_any()

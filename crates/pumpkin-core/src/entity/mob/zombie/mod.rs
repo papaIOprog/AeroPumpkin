@@ -484,13 +484,7 @@ impl ZombieEntityBase {
         {
             return;
         }
-        let Some(target) = self
-            .mob_entity
-            .target
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone()
-        else {
+        let Some(target) = self.mob_entity.get_target() else {
             return;
         };
 

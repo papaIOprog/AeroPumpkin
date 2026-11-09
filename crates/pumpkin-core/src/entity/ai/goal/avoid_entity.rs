@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use super::{Controls, Goal};
 use crate::entity::ai::util::default_random_pos;
@@ -17,7 +17,7 @@ pub struct AvoidEntityGoal {
     flee_distance: f64,
     slow_speed: f64,
     fast_speed: f64,
-    target: Option<Arc<dyn EntityBase>>,
+    target: Option<Weak<dyn EntityBase>>,
     flee_pos: Option<Vector3<f64>>,
 }
 
@@ -80,7 +80,7 @@ impl Goal for AvoidEntityGoal {
             return false;
         }
 
-        self.target = Some(target);
+        self.target = Some(Arc::downgrade(&target));
         self.flee_pos = Some(flee_pos);
         true
     }
@@ -102,7 +102,7 @@ impl Goal for AvoidEntityGoal {
     }
 
     fn tick(&mut self, mob: &dyn Mob) {
-        if let Some(target) = &self.target {
+        if let Some(target) = self.target.as_ref().and_then(Weak::upgrade) {
             let mob_pos = mob.get_mob_entity().living_entity.entity.pos.load();
             let threat_pos = target.get_entity().pos.load();
             let dist_sq = mob_pos.squared_distance_to_vec(&threat_pos);

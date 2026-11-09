@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use uuid::Uuid;
 
@@ -12,7 +12,7 @@ use super::{Controls, Goal};
 
 pub struct BreedGoal {
     speed: f64,
-    mate: Option<Arc<dyn EntityBase>>,
+    mate: Option<Weak<dyn EntityBase>>,
     timer: i32,
 }
 
@@ -118,12 +118,12 @@ impl Goal for BreedGoal {
             return false;
         }
 
-        self.mate = Self::find_mate(mob);
+        self.mate = Self::find_mate(mob).as_ref().map(Arc::downgrade);
         self.mate.is_some()
     }
 
     fn should_continue(&mut self, _mob: &dyn Mob) -> bool {
-        let Some(mate) = &self.mate else {
+        let Some(mate) = self.mate.as_ref().and_then(Weak::upgrade) else {
             return false;
         };
 
@@ -150,7 +150,7 @@ impl Goal for BreedGoal {
     }
 
     fn tick(&mut self, mob: &dyn Mob) {
-        let Some(mate) = &self.mate else {
+        let Some(mate) = self.mate.as_ref().and_then(Weak::upgrade) else {
             return;
         };
 
@@ -162,7 +162,7 @@ impl Goal for BreedGoal {
                 .look_control
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            look_control.look_at_entity(mob, mate);
+            look_control.look_at_entity(mob, &mate);
         };
 
         let my_pos = mob.get_entity().pos.load();

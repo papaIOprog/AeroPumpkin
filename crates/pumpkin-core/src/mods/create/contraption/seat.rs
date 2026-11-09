@@ -251,12 +251,7 @@ pub(super) fn leashed(world: &Arc<World>, player: &Arc<Player>) -> Option<Arc<dy
         .load()
         .iter()
         .find(|entity| {
-            let holder = entity
-                .get_entity()
-                .leashed_to
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            holder.as_ref().is_some_and(|holder| {
+            entity.get_entity().get_leash_holder().is_some_and(|holder| {
                 holder.get_entity().entity_id == player.entity_id()
                     && can_be_picked_up(entity.as_ref())
                     && player_box.intersects(&entity.get_entity().bounding_box.load())

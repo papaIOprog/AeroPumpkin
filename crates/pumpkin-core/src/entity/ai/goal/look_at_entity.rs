@@ -10,7 +10,7 @@ use std::sync::{Arc, Weak};
 
 pub struct LookAtEntityGoal {
     goal_control: Controls,
-    target: Option<Arc<dyn EntityBase>>,
+    target: Option<Weak<dyn EntityBase>>,
     range: f32,
     look_time: i32,
     chance: f32,
@@ -105,14 +105,16 @@ impl Goal for LookAtEntityGoal {
                 Some(&[self.target_type]),
                 |entity| predicate.test(&world, Some(mob), entity.as_ref()),
             )
-        };
+        }
+        .as_ref()
+        .map(Arc::downgrade);
 
         self.target.is_some()
     }
 
     fn should_continue(&mut self, mob: &dyn Mob) -> bool {
         let mob_entity = mob.get_mob_entity();
-        if let Some(target) = &self.target {
+        if let Some(target) = self.target.as_ref().and_then(Weak::upgrade) {
             if !target.get_entity().is_alive() {
                 return false;
             }
@@ -136,7 +138,7 @@ impl Goal for LookAtEntityGoal {
 
     fn tick(&mut self, mob: &dyn Mob) {
         let mob_entity = mob.get_mob_entity();
-        if let Some(target) = &self.target
+        if let Some(target) = self.target.as_ref().and_then(Weak::upgrade)
             && target.get_entity().is_alive()
         {
             let target_entity = target.get_entity();

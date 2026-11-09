@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use super::{Controls, Goal, to_goal_ticks};
 use crate::entity::EntityBase;
@@ -19,7 +19,7 @@ pub struct TemptGoal {
     tempt_items: &'static [&'static Item],
     can_scare: bool,
     stop_distance: f64,
-    target_player: Option<Arc<Player>>,
+    target_player: Option<Weak<Player>>,
     watched_pos: Vector3<f64>,
     watched_yaw: f32,
     watched_pitch: f32,
@@ -98,13 +98,13 @@ impl Goal for TemptGoal {
             self.cooldown -= 1;
             return false;
         }
-        self.target_player = self.find_tempting_player(mob);
+        self.target_player = self.find_tempting_player(mob).as_ref().map(Arc::downgrade);
         self.target_player.is_some()
     }
 
     fn should_continue(&mut self, mob: &dyn Mob) -> bool {
         if self.can_scare {
-            let Some(player) = self.target_player.clone() else {
+            let Some(player) = self.target_player.as_ref().and_then(Weak::upgrade) else {
                 return false;
             };
             let entity = player.get_entity();
@@ -132,14 +132,14 @@ impl Goal for TemptGoal {
     }
 
     fn start(&mut self, _mob: &dyn Mob) {
-        if let Some(player) = self.target_player.clone() {
+        if let Some(player) = self.target_player.as_ref().and_then(Weak::upgrade) {
             self.watch(&player);
         }
         self.running = true;
     }
 
     fn tick(&mut self, mob: &dyn Mob) {
-        let Some(player) = &self.target_player else {
+        let Some(player) = self.target_player.as_ref().and_then(Weak::upgrade) else {
             return;
         };
         let mob_entity = mob.get_mob_entity();

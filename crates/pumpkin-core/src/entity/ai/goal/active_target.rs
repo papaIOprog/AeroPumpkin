@@ -12,7 +12,7 @@ use crate::world::World;
 use pumpkin_data::attributes::Attributes;
 use pumpkin_data::entity::EntityType;
 use rand::RngExt;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use uuid::Uuid;
 
 const DEFAULT_RECIPROCAL_CHANCE: i32 = 10;
@@ -69,7 +69,7 @@ impl TargetCondition {
 
 pub struct ActiveTargetGoal {
     track_target_goal: TrackTargetGoal,
-    target: Option<Arc<dyn EntityBase>>,
+    target: Option<Weak<dyn EntityBase>>,
     reciprocal_chance: i32,
     target_type: Option<&'static EntityType>,
     target_predicate: TargetPredicate,
@@ -175,8 +175,8 @@ impl ActiveTargetGoal {
         })
     }
 
-    pub fn set_target(&mut self, target: Option<Arc<dyn EntityBase>>) {
-        self.target = target;
+    pub fn set_target(&mut self, target: Option<&Arc<dyn EntityBase>>) {
+        self.target = target.map(Arc::downgrade);
     }
 
     fn find_closest_target(&mut self, mob: &dyn Mob) {
@@ -233,7 +233,7 @@ impl ActiveTargetGoal {
             )
         };
 
-        self.target = found;
+        self.target = found.as_ref().map(Arc::downgrade);
     }
 }
 
@@ -264,11 +264,12 @@ impl Goal for ActiveTargetGoal {
     }
 
     fn start(&mut self, mob: &dyn Mob) {
-        mob.set_mob_target(self.target.clone());
+        mob.set_mob_target(self.target.as_ref().and_then(Weak::upgrade));
         self.track_target_goal.start(mob);
     }
 
     fn stop(&mut self, mob: &dyn Mob) {
+        self.target = None;
         self.track_target_goal.stop(mob);
     }
 

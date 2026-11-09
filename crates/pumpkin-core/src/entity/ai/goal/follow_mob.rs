@@ -2,11 +2,11 @@ use super::{Controls, Goal, to_goal_ticks};
 use crate::entity::EntityBase;
 use crate::entity::ai::pathfinder::NavigatorGoal;
 use crate::entity::mob::Mob;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 pub struct FollowMobGoal {
     goal_control: Controls,
-    following_mob: Option<Arc<dyn EntityBase>>,
+    following_mob: Option<Weak<dyn EntityBase>>,
     speed_modifier: f64,
     time_to_recalc_path: i32,
     stop_distance_sq: f64,
@@ -44,7 +44,7 @@ impl Goal for FollowMobGoal {
                 continue;
             }
             if candidate.get_living_entity().is_some() {
-                self.following_mob = Some(candidate.clone());
+                self.following_mob = Some(Arc::downgrade(candidate));
                 return true;
             }
         }
@@ -53,7 +53,7 @@ impl Goal for FollowMobGoal {
     }
 
     fn should_continue(&mut self, mob: &dyn Mob) -> bool {
-        let Some(following) = &self.following_mob else {
+        let Some(following) = self.following_mob.as_ref().and_then(Weak::upgrade) else {
             return false;
         };
 
@@ -85,7 +85,7 @@ impl Goal for FollowMobGoal {
     }
 
     fn tick(&mut self, mob: &dyn Mob) {
-        let Some(following) = &self.following_mob else {
+        let Some(following) = self.following_mob.as_ref().and_then(Weak::upgrade) else {
             return;
         };
 
@@ -97,7 +97,7 @@ impl Goal for FollowMobGoal {
             .look_control
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .look_at_entity(mob, following);
+            .look_at_entity(mob, &following);
 
         self.time_to_recalc_path -= 1;
         if self.time_to_recalc_path <= 0 {

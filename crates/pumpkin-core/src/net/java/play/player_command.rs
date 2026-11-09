@@ -47,13 +47,7 @@ impl JavaClient {
             // Vanilla: the client sends this when the inventory key is pressed
             // while riding a mob with its own inventory screen.
             Action::OpenVehicleInventory => {
-                let vehicle = player
-                    .get_entity()
-                    .vehicle
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .clone();
-                if let Some(vehicle) = vehicle
+                if let Some(vehicle) = player.get_entity().get_vehicle()
                     && let Some(mob) = vehicle.get_mob()
                 {
                     mob.open_custom_inventory_screen(player);
