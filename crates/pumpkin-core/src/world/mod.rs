@@ -39,6 +39,7 @@ pub mod random_sequences;
 pub mod stopwatches;
 pub mod sublevel;
 pub mod time;
+pub mod village_siege;
 
 use crate::block::{GetEntityCollisionShapeArgs, RandomTickArgs};
 use crate::world::chunker::is_within_chebyshev_distance;
@@ -286,6 +287,7 @@ pub struct World {
     /// Persisted vanilla POI storage for portal and villager lookups.
     pub portal_poi: std::sync::Mutex<portal::PortalPoiStorage>,
     poi_chunk_receiver: std::sync::Mutex<Receiver<(ChunkPos, Weak<ChunkData>)>>,
+    pub village_siege: village_siege::VillageSiege,
     /// Active raids in this world.
     pub raids: std::sync::Mutex<raid::Raids>,
     /// Native sub-levels: rigid bodies carrying blocks and entities.
@@ -473,6 +475,7 @@ impl World {
             unsent_block_changes: std::sync::Mutex::new(HashMap::new()),
             portal_poi: std::sync::Mutex::new(portal_poi),
             poi_chunk_receiver: std::sync::Mutex::new(poi_chunk_receiver),
+            village_siege: village_siege::VillageSiege::default(),
             raids: std::sync::Mutex::new(raid::Raids::default()),
             sublevels: std::sync::Mutex::new(sublevel::SubLevelManager::with_air(sublevel_air)),
             ropes: std::sync::Mutex::new(sublevel::rope::RopeManager::default()),
@@ -1441,6 +1444,61 @@ impl World {
         for player in self.players.load().iter() {
             player.spawn_particle(position, offset, max_speed, particle_count, particle);
         }
+    }
+
+    /// Spawns `minecraft:block` particles textured like the given block state.
+    pub fn spawn_block_particle(
+        &self,
+        position: Vector3<f64>,
+        offset: Vector3<f32>,
+        max_speed: f32,
+        particle_count: i32,
+        state_id: u16,
+    ) {
+        let mut data = Vec::new();
+        if VarInt(i32::from(state_id)).encode(&mut data).is_err() {
+            return;
+        }
+        let packet = CParticle::new(
+            false,
+            false,
+            position,
+            offset,
+            max_speed,
+            particle_count,
+            (pumpkin_data::particle::Particle::Block.to_id() as i32).into(),
+            &data,
+        );
+        self.broadcast_packet_all(&packet);
+    }
+
+    /// Spawns `minecraft:item` particles textured like `stack`.
+    pub fn spawn_item_particle(
+        &self,
+        position: Vector3<f64>,
+        offset: Vector3<f32>,
+        max_speed: f32,
+        particle_count: i32,
+        stack: &ItemStack,
+    ) {
+        let mut data = Vec::new();
+        if ItemStackSerializer::from(stack.clone())
+            .write_with_version(&mut data, &pumpkin_data::packet::CURRENT_MC_VERSION)
+            .is_err()
+        {
+            return;
+        }
+        let packet = CParticle::new(
+            false,
+            false,
+            position,
+            offset,
+            max_speed,
+            particle_count,
+            (pumpkin_data::particle::Particle::Item.to_id() as i32).into(),
+            &data,
+        );
+        self.broadcast_packet_all(&packet);
     }
 
     pub fn play_sound(&self, sound: Sound, category: SoundCategory, position: &Vector3<f64>) {
@@ -2426,6 +2484,10 @@ impl World {
             });
         }
 
+        if spawn_mobs && self.dimension == Dimension::OVERWORLD {
+            self.village_siege.tick(self, spawn_enemies);
+        }
+
         // Batch these cheap lookups and atomic increments to avoid waking Rayon
         // workers for tiny tasks every tick, while retaining parallelism for large sets.
         let loaded_chunks = self.level.loaded_chunks.clone();
@@ -2761,6 +2823,58 @@ impl World {
             }
         }
         true
+    }
+
+    /// No other entity that blocks building overlaps `entity`, ignoring its own vehicle group.
+    pub fn is_unobstructed(&self, entity: &Entity) -> bool {
+        let bounds = entity.bounding_box.load();
+        let root_vehicle = entity.root_vehicle_id();
+        let unobstructed = |other: &dyn EntityBase| {
+            let other = other.get_entity();
+            !other.is_alive() || !other.blocks_building || other.root_vehicle_id() == root_vehicle
+        };
+        self.get_entities_at_box(&bounds)
+            .iter()
+            .all(|other| unobstructed(other.as_ref()))
+            && self
+                .get_players_at_box(&bounds)
+                .iter()
+                .all(|player| player.is_spectator() || unobstructed(player.as_ref()))
+    }
+
+    /// A living, non-spectator player is within `range` of `pos`; a negative range matches any.
+    pub fn has_nearby_alive_player(&self, pos: Vector3<f64>, range: f64) -> bool {
+        self.players.load().iter().any(|player| {
+            !player.is_spectator()
+                && player.get_entity().is_alive()
+                && (range < 0.0
+                    || player.get_entity().pos.load().squared_distance_to_vec(&pos) < range * range)
+        })
+    }
+
+    pub fn no_collision(&self, source: &dyn EntityBase, bounding_box: BoundingBox) -> bool {
+        self.is_space_empty_for(bounding_box, source)
+            && self.no_entity_collision(source, bounding_box)
+    }
+
+    pub fn no_entity_collision(&self, source: &dyn EntityBase, bounding_box: BoundingBox) -> bool {
+        let average_size = ((bounding_box.max.x - bounding_box.min.x)
+            + (bounding_box.max.y - bounding_box.min.y)
+            + (bounding_box.max.z - bounding_box.min.z))
+            / 3.0;
+        if average_size < 1.0E-7 {
+            return true;
+        }
+        let source_id = source.get_entity().entity_id;
+        let source_root = source.get_entity().root_vehicle_id();
+        self.get_entities_at_box(&bounding_box)
+            .iter()
+            .all(|other| {
+                let e = other.get_entity();
+                e.entity_id == source_id
+                    || e.root_vehicle_id() == source_root
+                    || !e.blocks_building
+            })
     }
 
     /// The collision boxes `block`'s behaviour gives `entity` in `state` at
@@ -5352,8 +5466,11 @@ impl World {
                 .get_mob()
                 .map(|vehicle| vehicle.get_mob_entity().take_pending_riders())
                 .unwrap_or_default();
-            own_vehicle.init_data_tracker();
-            self.add_entity_silent(own_vehicle.clone());
+            // A jockey can mount a mob that is already in the world.
+            if self.get_entity_by_id(own_vehicle.get_entity().entity_id).is_none() {
+                own_vehicle.init_data_tracker();
+                self.add_entity_silent(own_vehicle.clone());
+            }
             own_vehicle
                 .get_entity()
                 .add_passenger(own_vehicle.clone(), vehicle.clone());

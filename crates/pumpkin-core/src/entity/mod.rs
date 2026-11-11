@@ -3535,7 +3535,8 @@ impl Entity {
     pub fn has_line_of_sight(&self, other: &Self) -> bool {
         let from = self.get_eye_pos();
         let to = other.get_eye_pos();
-        if from.squared_distance_to_vec(&to) > 128.0 * 128.0 {
+        let distance_sq = from.squared_distance_to_vec(&to);
+        if distance_sq.is_nan() || distance_sq > 128.0 * 128.0 {
             return false;
         }
         self.world

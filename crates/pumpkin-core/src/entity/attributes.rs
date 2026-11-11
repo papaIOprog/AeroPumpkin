@@ -89,6 +89,10 @@ impl AttributeInstance {
         self.mark_dirty();
     }
 
+    pub fn add_or_replace_permanent_modifier(&mut self, modifier: Modifier) {
+        self.add_or_replace_modifier(modifier);
+    }
+
     pub fn remove_modifier(&mut self, id: &str) {
         if let Some(pos) = self.modifiers.iter().position(|m| m.id == id) {
             self.modifiers.swap_remove(pos);

@@ -183,4 +183,45 @@ impl VillagerData {
     pub fn profession_enum(&self) -> VillagerProfession {
         VillagerProfession::from_i32(self.profession.0).unwrap_or(VillagerProfession::None)
     }
+
+    #[must_use]
+    pub fn read_nbt(nbt: &pumpkin_nbt::compound::NbtCompound, fallback: Self) -> Self {
+        let r#type = nbt
+            .get_int("Type")
+            .map(VarInt)
+            .or_else(|| {
+                nbt.get_string("type")
+                    .and_then(VillagerType::from_name)
+                    .map(|t| VarInt(t as i32))
+            })
+            .unwrap_or(fallback.r#type);
+        let profession = nbt
+            .get_int("Profession")
+            .map(VarInt)
+            .or_else(|| {
+                nbt.get_string("profession")
+                    .and_then(VillagerProfession::from_name)
+                    .map(|p| VarInt(p as i32))
+            })
+            .unwrap_or(fallback.profession);
+        let level = nbt
+            .get_int("Level")
+            .or_else(|| nbt.get_int("level"))
+            .map(VarInt)
+            .unwrap_or(fallback.level);
+        Self {
+            r#type,
+            profession,
+            level,
+        }
+    }
+
+    #[must_use]
+    pub fn write_nbt(&self) -> pumpkin_nbt::compound::NbtCompound {
+        let mut nbt = pumpkin_nbt::compound::NbtCompound::new();
+        nbt.put_int("Type", self.r#type.0);
+        nbt.put_int("Profession", self.profession.0);
+        nbt.put_int("Level", self.level.0);
+        nbt
+    }
 }

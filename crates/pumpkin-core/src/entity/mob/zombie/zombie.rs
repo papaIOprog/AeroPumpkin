@@ -1,8 +1,12 @@
-use crate::entity::Entity;
+use crate::entity::mob::Mob;
 use crate::entity::mob::equipment::RegionalDifficulty;
+use crate::entity::mob::spawn::SpawnGroupData;
 use crate::entity::mob::zombie::ZombieEntityBase;
-use crate::entity::mob::{Mob, MobEntity};
+use crate::entity::{Entity, EntityBase};
 use crate::world::World;
+use pumpkin_data::entity::EntityType;
+use pumpkin_data::item_stack::ItemStack;
+use pumpkin_data::world::WorldEvent;
 use pumpkin_nbt::compound::NbtCompound;
 use std::sync::Arc;
 
@@ -16,31 +20,30 @@ impl ZombieEntity {
         let zombie = Self { entity };
         Arc::new(zombie)
     }
-
-    #[must_use]
-    pub fn with_can_break_doors(entity: Entity, can_break_doors: bool) -> Arc<Self> {
-        let entity = ZombieEntityBase::with_can_break_doors(entity, can_break_doors);
-        let zombie = Self { entity };
-        Arc::new(zombie)
-    }
 }
 
 impl Mob for ZombieEntity {
-    fn get_mob_entity(&self) -> &MobEntity {
-        &self.entity.mob_entity
-    }
+    crate::zombie_mob_hooks!(entity);
 
-    fn spawn_as_baby(&self) -> bool {
-        self.entity.spawn_as_baby()
+    fn wants_to_pick_up(&self, stack: &ItemStack) -> bool {
+        super::wants_to_pick_up(self, stack)
     }
 
     fn finalize_spawn(
         &self,
         world: &Arc<World>,
-        group_data: Option<crate::entity::mob::spawn::SpawnGroupData>,
-    ) -> Option<crate::entity::mob::spawn::SpawnGroupData> {
-        self.entity.finalize_zombie_spawn(world, true);
-        group_data
+        group_data: Option<SpawnGroupData>,
+    ) -> Option<SpawnGroupData> {
+        self.entity.finalize_zombie_spawn(self, world, group_data)
+    }
+
+    fn do_hurt_target(&self, target: &dyn EntityBase) -> bool {
+        self.entity.do_hurt_target(self, target)
+    }
+
+    fn post_tick(&self) {
+        self.entity
+            .tick_drowning(self, &EntityType::DROWNED, WorldEvent::SoundZombieToDrowned);
     }
 
     fn populate_default_equipment_slots(
@@ -52,34 +55,23 @@ impl Mob for ZombieEntity {
             .populate_default_equipment_slots(world, difficulty);
     }
 
-    fn populate_default_equipment_enchantments(&self, difficulty: &RegionalDifficulty) {
-        self.entity
-            .populate_default_equipment_enchantments(difficulty);
-    }
-
     fn mob_write_nbt(&self, nbt: &mut NbtCompound) {
-        self.entity.mob_write_nbt(nbt);
+        self.entity.write_nbt(nbt);
     }
 
     fn mob_read_nbt(&self, nbt: &NbtCompound) {
-        self.entity.mob_read_nbt(nbt);
+        self.entity.read_nbt(self, nbt);
     }
-
-    crate::delegate_zombie_hooks!(true);
 }
 
 impl ZombieEntity {
     #[must_use]
     pub fn can_break_doors(&self) -> bool {
-        self.entity
-            .can_break_doors
-            .load(std::sync::atomic::Ordering::Relaxed)
+        self.entity.can_break_doors()
     }
 
     pub fn set_can_break_doors(&self, can_break: bool) {
-        self.entity
-            .can_break_doors
-            .store(can_break, std::sync::atomic::Ordering::Relaxed);
+        self.entity.set_can_break_doors(can_break, self);
     }
 
     #[must_use]

@@ -735,12 +735,17 @@ impl MobEntity {
         *t = target.as_ref().map(Arc::downgrade);
     }
 
+    /// The target, checked again on every read so a player who turns creative is dropped.
     pub fn get_target(&self) -> Option<Arc<dyn EntityBase>> {
-        self.target
+        let target = self
+            .target
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .as_ref()
-            .and_then(Weak::upgrade)
+            .and_then(Weak::upgrade)?;
+        (EntityPredicate::ExceptCreativeOrSpectator.test(target.get_entity())
+            && self.living_entity.can_attack(target.as_ref()))
+        .then_some(target)
     }
 
     fn set_mob_flag(&self, flag: u8, value: bool) {
@@ -1611,13 +1616,6 @@ pub trait Mob: EntityBase + Send + Sync {
 
     fn on_attack(&self, _target: &dyn EntityBase) {}
 
-    /// Vanilla `Mob.killedEntity`: called on the killer when it deals a fatal
-    /// hit. Returning `true` means the death was fully handled (a conversion)
-    /// and the usual death effects are skipped.
-    fn killed_entity(&self, _world: &Arc<World>, _target: &Arc<dyn EntityBase>) -> bool {
-        false
-    }
-
     /// Vanilla `LivingEntity.doHurtTarget` follow-ups: called after a melee
     /// hit connected (zombies setting their victim alight).
     fn after_melee_hit(&self, _target: &dyn EntityBase) {}
@@ -1778,13 +1776,38 @@ pub trait Mob: EntityBase + Send + Sync {
         None
     }
 
+    fn as_zombie(&self) -> Option<&zombie::ZombieEntityBase> {
+        None
+    }
+
+    fn on_offspring_spawned_from_egg(&self, _spawner: &Player, _offspring: &dyn Mob) {}
+
+    /// Runs after this mob was positioned on its vehicle.
+    fn mob_ride_tick(&self) {}
+
+    /// How much faster a spear rider charges on this mount.
+    fn charge_speed_modifier(&self) -> f32 {
+        1.0
+    }
+
+    /// Whether this monster keeps `player` from sleeping nearby.
+    fn is_preventing_player_rest(&self, _player: &dyn EntityBase) -> bool {
+        true
+    }
+
+    /// Called on the entity credited with a kill; `false` skips the victim's death loot.
+    fn killed_entity(&self, _killed: &dyn EntityBase) -> bool {
+        true
+    }
+
     /// Must return `Some(self)` for every `NeutralMob` implementor. Not compiler-enforced.
     fn as_neutral(&self) -> Option<&dyn neutral::NeutralMob> {
         None
     }
 
-    fn as_zombie(&self) -> Option<&crate::entity::mob::zombie::ZombieEntityBase> {
-        None
+    /// Whether this mob is allowed to pick up and hold `stack`.
+    fn can_hold_item(&self, _stack: &ItemStack) -> bool {
+        true
     }
 
     /// How this mob treats players by default. Derived, no per-mob data.
