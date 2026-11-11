@@ -1178,6 +1178,48 @@ impl MobEntity {
     }
 }
 
+
+/// Vanilla LivingEntity.dropFromGiftLootTable: rolls the table at the mob and hands each
+/// stack a plugin did not cancel to drop. Returns whether anything was dropped.
+pub(crate) fn drop_from_gift_loot_table(
+    mob: &dyn Mob,
+    key: &str,
+    mut drop: impl FnMut(ItemStack),
+) -> bool {
+    let entity = mob.get_entity();
+    let world = entity.world.load_full();
+    let Some(table) = world.get_loot_table(key) else {
+        return false;
+    };
+    let params = crate::world::loot::LootContextParameters {
+        position: Some(entity.pos.load()),
+        this_entity: Some(entity.entity_type),
+        ..Default::default()
+    };
+    let drops =
+        crate::world::loot::generate_loot_from_handle(&table, mob.get_random().random(), &params);
+    let mut dropped = false;
+    for stack in drops {
+        let mut drop_event =
+            crate::plugin::api::events::entity::entity_drop_item::EntityDropItemEvent::new(
+                entity.entity_id,
+                format!("minecraft:{}", stack.item.registry_key),
+                stack.item_count,
+            );
+        if let Some(server) = world.server.upgrade() {
+            server
+                .plugin_manager
+                .fire_blocking(&server, &mut drop_event);
+        }
+        if drop_event.cancelled {
+            continue;
+        }
+        drop(stack);
+        dropped = true;
+    }
+    dropped
+}
+
 pub trait Mob: EntityBase + Send + Sync {
     fn is_sensitive_to_water(&self) -> bool {
         false
@@ -1752,6 +1794,15 @@ pub trait Mob: EntityBase + Send + Sync {
         &self,
     ) -> Option<&dyn crate::entity::passive::abstract_horse::AbstractHorse> {
         None
+    }
+
+    /// Vanilla `PathNavigation.isStableDestination`, for navigations a mob customizes.
+    fn is_stable_destination(&self, world: &World, pos: &BlockPos) -> bool {
+        self.get_mob_entity()
+            .navigator
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_stable_destination(world, pos)
     }
 
     /// How much this mob likes standing on `pos`, used to rank stroll candidates.

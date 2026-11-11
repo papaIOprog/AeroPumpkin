@@ -37,16 +37,14 @@ use crate::entity::{
     },
     ai::pathfinder::NavigatorGoal,
     ai::target_match::TargetMatch,
-    mob::{Mob, MobEntity, spawn::SpawnGroupData},
+    mob::{Mob, MobEntity, drop_from_gift_loot_table, spawn::SpawnGroupData},
     passive::{
         animal::{Animal, get_dye_color_from_item, get_mixed_color},
         tamable::{TamableAnimal, TamableData, is_untamed},
     },
     player::Player,
 };
-use crate::plugin::api::events::entity::entity_drop_item::EntityDropItemEvent;
 use crate::world::World;
-use crate::world::loot::{LootContextParameters, LootTableHandle, generate_loot_from_handle};
 
 const CAT_FLEES: &[Flee] = &[feline::flee_players(4, is_untamed)];
 
@@ -557,6 +555,7 @@ impl Mob for CatEntity {
     }
 }
 
+const CAT_MORNING_GIFT_LOOT_TABLE: &str = "minecraft:gameplay/cat_morning_gift";
 const RELAX_MAX_OWNER_DISTANCE_SQ: f64 = 100.0;
 const RELAX_ON_BED_DISTANCE_SQ: f64 = 2.5;
 const RELAX_SPEED: f64 = 1.1;
@@ -633,38 +632,10 @@ impl CatRelaxOnOwnerGoal {
         cat.mob_entity
             .living_entity
             .random_teleport(cat, target, false, |_| false);
+        drop(rng);
         let cat_pos = entity.block_pos.load();
-        let params = LootContextParameters {
-            this_entity: Some(&EntityType::CAT),
-            position: Some(entity.pos.load()),
-            ..Default::default()
-        };
-        let handle = world
-            .server
-            .upgrade()
-            .and_then(|server| {
-                server
-                    .datapack_manager
-                    .get_loot_table("minecraft:gameplay/cat_morning_gift")
-            })
-            .unwrap_or(LootTableHandle::Static(
-                &pumpkin_data::loot_table::GAMEPLAY_CAT_MORNING_GIFT,
-            ));
         let body_yaw = entity.body_yaw.load().to_radians();
-        for item_stack in generate_loot_from_handle(&handle, rng.random(), &params) {
-            let mut drop_event = EntityDropItemEvent::new(
-                entity.entity_id,
-                format!("minecraft:{}", item_stack.item.registry_key),
-                item_stack.item_count,
-            );
-            if let Some(server) = world.server.upgrade() {
-                server
-                    .plugin_manager
-                    .fire_blocking(&server, &mut drop_event);
-            }
-            if drop_event.cancelled {
-                continue;
-            }
+        drop_from_gift_loot_table(cat, CAT_MORNING_GIFT_LOOT_TABLE, |item_stack| {
             let drop_pos = Vector3::new(
                 f64::from(cat_pos.0.x) - f64::from(body_yaw.sin()),
                 f64::from(cat_pos.0.y),
@@ -675,7 +646,7 @@ impl CatRelaxOnOwnerGoal {
                 item_stack,
             );
             world.spawn_entity(Arc::new(item_entity));
-        }
+        });
     }
 }
 

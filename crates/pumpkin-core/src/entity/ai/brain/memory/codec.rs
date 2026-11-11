@@ -14,11 +14,11 @@ pub struct MemoryCodec {
     pub decode: fn(&NbtTag) -> Option<Box<dyn MemoryValue>>,
 }
 
-fn block_pos_to_tag(pos: BlockPos) -> NbtTag {
+pub(crate) fn block_pos_to_tag(pos: BlockPos) -> NbtTag {
     NbtTag::IntArray(vec![pos.0.x, pos.0.y, pos.0.z])
 }
 
-const fn block_pos_from_tag(tag: &NbtTag) -> Option<BlockPos> {
+pub(crate) const fn block_pos_from_tag(tag: &NbtTag) -> Option<BlockPos> {
     let NbtTag::IntArray(values) = tag else {
         return None;
     };
