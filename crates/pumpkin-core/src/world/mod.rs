@@ -31,6 +31,7 @@ pub mod game_event;
 pub mod generation_cache;
 pub mod loot;
 pub mod map;
+pub mod phantom_spawner;
 pub mod poi_scan;
 pub mod portal;
 pub mod pregen;
@@ -287,6 +288,7 @@ pub struct World {
     /// Persisted vanilla POI storage for portal and villager lookups.
     pub portal_poi: std::sync::Mutex<portal::PortalPoiStorage>,
     poi_chunk_receiver: std::sync::Mutex<Receiver<(ChunkPos, Weak<ChunkData>)>>,
+    pub phantom_spawner: phantom_spawner::PhantomSpawner,
     pub village_siege: village_siege::VillageSiege,
     /// Active raids in this world.
     pub raids: std::sync::Mutex<raid::Raids>,
@@ -475,6 +477,7 @@ impl World {
             unsent_block_changes: std::sync::Mutex::new(HashMap::new()),
             portal_poi: std::sync::Mutex::new(portal_poi),
             poi_chunk_receiver: std::sync::Mutex::new(poi_chunk_receiver),
+            phantom_spawner: phantom_spawner::PhantomSpawner::default(),
             village_siege: village_siege::VillageSiege::default(),
             raids: std::sync::Mutex::new(raid::Raids::default()),
             sublevels: std::sync::Mutex::new(sublevel::SubLevelManager::with_air(sublevel_air)),
@@ -2485,6 +2488,7 @@ impl World {
         }
 
         if spawn_mobs && self.dimension == Dimension::OVERWORLD {
+            self.phantom_spawner.tick(self, spawn_enemies);
             self.village_siege.tick(self, spawn_enemies);
         }
 

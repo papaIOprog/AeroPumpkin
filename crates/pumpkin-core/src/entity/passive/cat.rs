@@ -173,6 +173,10 @@ impl CatEntity {
         entity.set_synced_data(pumpkin_data::tracked_data::cat::HEAD_DOWN, relax);
     }
 
+    pub fn hiss(&self) {
+        self.play_entity_sound(Sound::EntityCatHiss, 1.0, 1.0);
+    }
+
     fn handle_lie_down(&self) {
         if (self.is_lying() || self.is_relax_state_one())
             && self.get_entity().tick_count.load(Ordering::Relaxed) % LIE_DOWN_PURR_INTERVAL == 0
