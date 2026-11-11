@@ -832,7 +832,7 @@ pub struct Entity {
     /// The entity's current pose (e.g., standing, sitting, swimming).
     pub pose: AtomicCell<EntityPose>,
     /// The bounding box of an entity (hitbox)
-    pub bounding_box: AtomicCell<BoundingBox>,
+    pub bounding_box: EntityBoundingBox,
     ///The size (width and height) of the bounding box
     pub entity_dimension: AtomicCell<EntityDimensions>,
     /// Whether this entity is invulnerable to all damage
@@ -908,6 +908,62 @@ pub struct Entity {
     pub custom_data: std::sync::Mutex<NbtCompound>,
 }
 
+/// Entity bounds that keep the world's spatial queries current when written.
+pub struct EntityBoundingBox {
+    value: AtomicCell<BoundingBox>,
+    index: std::sync::RwLock<std::sync::Weak<crate::world::EntityIndex>>,
+    indexed: bool,
+    entity_id: i32,
+}
+
+impl EntityBoundingBox {
+    fn new(world: &World, entity_id: i32, entity_type: &EntityType, bounds: BoundingBox) -> Self {
+        let index = if entity_type == &EntityType::PLAYER {
+            std::sync::Weak::new()
+        } else {
+            Arc::downgrade(&world.entity_index)
+        };
+        Self {
+            value: AtomicCell::new(bounds),
+            index: std::sync::RwLock::new(index),
+            indexed: entity_type != &EntityType::PLAYER,
+            entity_id,
+        }
+    }
+
+    /// Returns the current bounds.
+    #[must_use]
+    pub fn load(&self) -> BoundingBox {
+        self.value.load()
+    }
+
+    /// Publishes bounds and their spatial index membership together.
+    pub fn store(&self, bounds: BoundingBox) {
+        if !self.indexed {
+            self.value.store(bounds);
+            return;
+        }
+        let index = self
+            .index
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(index) = index.upgrade() {
+            index.set_bounds(self.entity_id, &self.value, bounds);
+        } else {
+            self.value.store(bounds);
+        }
+    }
+
+    fn set_index(&self, index: &Arc<crate::world::EntityIndex>) {
+        let mut owner = self
+            .index
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *owner = Arc::downgrade(index);
+        index.set_bounds(self.entity_id, &self.value, self.value.load());
+    }
+}
+
 impl Entity {
     pub fn new(
         world: Arc<World>,
@@ -976,6 +1032,12 @@ impl Entity {
             swimming: AtomicBool::new(false),
             invisible: AtomicBool::new(false),
             glowing: AtomicBool::new(false),
+            bounding_box: EntityBoundingBox::new(
+                &world,
+                entity_id,
+                entity_type,
+                BoundingBox::new_from_pos(position.x, position.y, position.z, &bounding_box_size),
+            ),
             world: ArcSwap::new(world),
             sprinting: AtomicBool::new(false),
             fall_flying: AtomicBool::new(false),
@@ -985,12 +1047,6 @@ impl Entity {
             pitch: AtomicCell::new(0.0),
             velocity: AtomicCell::new(Vector3::new(0.0, 0.0, 0.0)),
             pose: AtomicCell::new(EntityPose::Standing),
-            bounding_box: AtomicCell::new(BoundingBox::new_from_pos(
-                position.x,
-                position.y,
-                position.z,
-                &bounding_box_size,
-            )),
             entity_dimension: AtomicCell::new(bounding_box_size),
             invulnerable: AtomicBool::new(false),
             damage_immunities: std::sync::Mutex::new(Vec::new()),
@@ -1050,6 +1106,9 @@ impl Entity {
         let biome = world.level.get_rough_biome(&block_pos);
         self.current_biome.store(Arc::new(biome));
         self.last_biome_update_pos.store(block_pos);
+        if self.entity_type != &EntityType::PLAYER {
+            self.bounding_box.set_index(&world.entity_index);
+        }
         self.world.store(world);
     }
 

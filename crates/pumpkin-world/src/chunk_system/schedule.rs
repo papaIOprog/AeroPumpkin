@@ -13,6 +13,7 @@ use crate::level::{Level, LoadedChunkChange, SyncChunk};
 use dashmap::DashMap;
 use pumpkin_config::lighting::LightingEngineConfig;
 use pumpkin_util::math::vector2::Vector2;
+use rustc_hash::FxBuildHasher;
 use slotmap::Key;
 use std::cmp::{Ordering, max};
 use std::collections::{BinaryHeap, HashMap};
@@ -55,7 +56,7 @@ pub struct GenerationSchedule {
     last_high_priority: Vec<ChunkPos>,
     send_level: Arc<LevelChannel>,
 
-    public_chunk_map: Arc<DashMap<Vector2<i32>, SyncChunk>>,
+    public_chunk_map: Arc<DashMap<Vector2<i32>, SyncChunk, FxBuildHasher>>,
     /// `Level::chunks_with_scheduled_ticks`: chunks the tick pump drains.
     /// A published chunk that loaded back with saved ticks must join it, or
     /// its scheduled ticks (redstone repeaters, fluids) never fire.

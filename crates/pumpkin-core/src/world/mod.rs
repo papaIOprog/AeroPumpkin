@@ -23,6 +23,8 @@ use tracing::{debug, error, info, trace, warn};
 mod active_chunks;
 pub mod brightness;
 pub mod chunker;
+mod entity_index;
+pub(crate) use entity_index::EntityIndex;
 pub mod explosion;
 pub mod generation_cache;
 pub mod loot;
@@ -255,6 +257,7 @@ pub struct World {
     /// A map of active entities within the world, keyed by their unique UUID.
     /// This does not include players.
     pub entities: ArcSwap<Vec<Arc<dyn EntityBase>>>,
+    pub(crate) entity_index: Arc<EntityIndex>,
     /// The world's scoreboard, used for tracking scores, objectives, and display information.
     pub scoreboard: std::sync::Mutex<Scoreboard>,
     /// The world's worldborder, defining the playable area and controlling its expansion or contraction.
@@ -438,6 +441,7 @@ impl World {
             level_info,
             players: ArcSwap::new(Arc::new(Vec::new())),
             entities: ArcSwap::new(Arc::new(Vec::new())),
+            entity_index: Arc::default(),
             scoreboard: std::sync::Mutex::new(Scoreboard::default()),
             worldborder: std::sync::Mutex::new(Worldborder::new(
                 0.0,
@@ -4616,16 +4620,14 @@ impl World {
 
     // Gets all entities at a Box
     pub fn get_all_at_box(&self, aabb: &BoundingBox) -> Vec<Arc<dyn EntityBase>> {
-        let entities_guard = self.entities.load();
         let players_guard = self.players.load();
         let min_chunk_x = get_section_cord(aabb.min.x.floor() as i32) - 1;
         let max_chunk_x = get_section_cord(aabb.max.x.floor() as i32) + 1;
         let min_chunk_z = get_section_cord(aabb.min.z.floor() as i32) - 1;
         let max_chunk_z = get_section_cord(aabb.max.z.floor() as i32) + 1;
 
-        entities_guard
-            .iter()
-            .map(|e| e.clone() as Arc<dyn EntityBase>)
+        self.entity_index
+            .query(self.entities.load_full(), *aabb)
             .chain(
                 players_guard
                     .iter()
@@ -4640,17 +4642,24 @@ impl World {
                     })
                     .map(|p| p.clone() as Arc<dyn EntityBase>),
             )
-            .filter(|entity| entity.get_entity().bounding_box.load().intersects(aabb))
             .collect()
     }
 
     // Gets all non Player entities at a Box
     pub fn get_entities_at_box(&self, aabb: &BoundingBox) -> Vec<Arc<dyn EntityBase>> {
-        self.entities
-            .load()
-            .iter()
-            .filter(|entity| entity.get_entity().bounding_box.load().intersects(aabb))
-            .cloned()
+        self.entity_index
+            .query(self.entities.load_full(), *aabb)
+            .collect()
+    }
+
+    /// Non-player entities at a box whose type passes `matches`, in list order.
+    pub fn get_entities_of_type_at_box(
+        &self,
+        aabb: &BoundingBox,
+        matches: impl Fn(&'static EntityType) -> bool,
+    ) -> Vec<Arc<dyn EntityBase>> {
+        self.entity_index
+            .query_types(self.entities.load_full(), *aabb, matches)
             .collect()
     }
 
@@ -4710,11 +4719,7 @@ impl World {
     ///
     /// An `Option<Arc<dyn EntityBase>>` containing the player if found, or `None` if not.
     pub fn get_entity_by_uuid(&self, id: uuid::Uuid) -> Option<Arc<dyn EntityBase>> {
-        self.entities
-            .load()
-            .iter()
-            .find(|p| p.get_entity().entity_uuid == id)
-            .cloned()
+        self.entity_index.by_uuid(&self.entities.load_full(), id)
     }
 
     /// Gets a list of players whose location equals the given position in the world.
@@ -4864,9 +4869,30 @@ impl World {
         bounding_box: BoundingBox,
         predicate: impl Fn(&dyn EntityBase) -> bool,
     ) {
-        self.extend_entities_where(list, max_list_capacity, |e| {
-            bounding_box.intersects(&e.get_entity().bounding_box.load()) && predicate(e)
-        });
+        if list.len() >= max_list_capacity {
+            return;
+        }
+        for player in self.players.load().iter() {
+            if bounding_box.intersects(&player.get_entity().bounding_box.load())
+                && predicate(player.as_ref())
+            {
+                list.push(player.clone());
+                if list.len() > max_list_capacity {
+                    return;
+                }
+            }
+        }
+        for entity in self
+            .entity_index
+            .query(self.entities.load_full(), bounding_box)
+        {
+            if predicate(entity.as_ref()) {
+                list.push(entity);
+                if list.len() > max_list_capacity {
+                    return;
+                }
+            }
+        }
     }
 
     /// Adds entities to the provided [`Vec`] that satisfy a particular condition.

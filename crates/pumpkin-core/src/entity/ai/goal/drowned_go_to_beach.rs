@@ -88,7 +88,7 @@ impl Goal for DrownedGoToBeachGoal {
 impl MoveToTargetPos for DrownedGoToBeachGoal {
     /// Vanilla `isValidTarget`: two empty blocks above something a drowned can stand
     /// on, which is what a beach looks like.
-    fn is_target_pos(&self, world: Arc<World>, block_pos: BlockPos) -> bool {
+    fn is_target_pos(&self, world: &World, block_pos: BlockPos) -> bool {
         let above = block_pos.up();
         let above_above = above.up();
 
