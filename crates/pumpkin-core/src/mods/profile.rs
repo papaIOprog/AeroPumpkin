@@ -8,7 +8,7 @@ use pumpkin_data::block_properties::{BLOCK_ENTITY_TYPES, COLLISION_SHAPES, Noteb
 use pumpkin_data::block_state::{
     BURNABLE, CAN_OCCLUDE, DOWN_CENTER_SOLID, DOWN_SIDE_SOLID, EAST_SIDE_SOLID,
     HAS_ANALOG_OUTPUT_SIGNAL, HAS_RANDOM_TICKS, IS_AIR, IS_FULL_CUBE, IS_LIQUID, IS_SOLID,
-    IS_SOLID_BLOCK, IS_SOLID_RENDER, NORTH_SIDE_SOLID, PistonBehavior, REPLACEABLE,
+    IS_SOLID_BLOCK, IS_SOLID_RENDER, IS_WATERLOGGED, NORTH_SIDE_SOLID, PistonBehavior, REPLACEABLE,
     SIDED_TRANSPARENCY, SOUTH_SIDE_SOLID, TOOL_REQUIRED, UP_CENTER_SOLID, UP_SIDE_SOLID,
     WEST_SIDE_SOLID,
 };
@@ -703,6 +703,10 @@ fn state_of(
         (dumped.solid_render, IS_SOLID_RENDER),
         (dumped.can_occlude, CAN_OCCLUDE),
         (dumped.analog, HAS_ANALOG_OUTPUT_SIGNAL),
+        (
+            dumped.props.get("waterlogged").is_some_and(|v| v == "true"),
+            IS_WATERLOGGED,
+        ),
     ] {
         if on {
             flags |= flag;

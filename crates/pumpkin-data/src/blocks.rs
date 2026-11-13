@@ -189,15 +189,7 @@ impl Block {
 
     #[must_use]
     pub fn is_waterlogged(&self, id: BlockStateId) -> bool {
-        if let Some(properties) = self.properties(id) {
-            return properties
-                .to_props()
-                .contains(&crate::Property::Waterlogged(true));
-        }
-        // A mod's block: the dump's `(name, value)` pairs of the state.
-        crate::mods::state_props(id)
-            .iter()
-            .any(|(key, value)| *key == "waterlogged" && *value == "true")
+        id.is_waterlogged()
     }
 
     #[must_use]
