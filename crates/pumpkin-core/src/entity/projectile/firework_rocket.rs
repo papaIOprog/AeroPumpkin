@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 const GRAVITY: f64 = 0.0;
 
 pub struct FireworkRocketEntity {
-    entity: ThrownItemEntity,
+    pub entity: ThrownItemEntity,
     life: AtomicU32,
     life_time: AtomicU32,
 }
@@ -57,6 +57,13 @@ impl FireworkRocketEntity {
         let mut rocket = Self::new_with_stack(entity, stack);
         rocket.entity.owner = ProjectileOwner::new(Some(owner));
         rocket
+    }
+
+    pub fn set_shot_at_angle(&self, shot_at_angle: bool) {
+        self.entity.entity.set_synced_data(
+            pumpkin_data::tracked_data::firework_rocket::SHOT_AT_ANGLE,
+            shot_at_angle,
+        );
     }
 
     pub fn new_shot(entity: Entity, shooter: &Entity) -> Self {

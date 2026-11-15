@@ -43,11 +43,28 @@ impl TridentEntity {
     const DESPAWN_TIME: u32 = 1200;
 
     pub fn new(entity: Entity, owner: Option<&Entity>) -> Self {
+        let pickup = if owner.is_some_and(|o| o.entity_type == &pumpkin_data::entity::EntityType::PLAYER) {
+            ArrowPickup::Allowed
+        } else {
+            ArrowPickup::Disallowed
+        };
+        Self::new_with_item(entity, owner, ItemStack::new(1, &Item::TRIDENT), pickup)
+    }
+
+    pub fn new_with_item(
+        entity: Entity,
+        owner: Option<&Entity>,
+        item_stack: ItemStack,
+        pickup: ArrowPickup,
+    ) -> Self {
+        entity
+            .data
+            .store(owner.map_or(0, |o| o.entity_id), Ordering::Relaxed);
         Self {
             entity,
             owner: ProjectileOwner::new(owner),
-            item_stack: Arc::new(Mutex::new(ItemStack::new(1, &Item::TRIDENT))),
-            pickup: ArrowPickup::Disallowed,
+            item_stack: Arc::new(Mutex::new(item_stack)),
+            pickup,
             in_ground: AtomicBool::new(false),
             in_ground_time: AtomicU32::new(0),
             life: AtomicU32::new(0),
