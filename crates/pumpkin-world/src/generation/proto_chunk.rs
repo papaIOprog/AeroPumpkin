@@ -35,7 +35,7 @@ use super::{
 use crate::biome::BiomeSupplier;
 use crate::chunk::format::LightContainer;
 use crate::chunk::palette::BlockPalette;
-use crate::chunk::{ChunkData, ChunkHeightmapType, ChunkLight};
+use crate::chunk::{ChunkData, ChunkHeightmapType, ChunkHeightmaps, ChunkLight};
 use crate::chunk_system::{StagedChunkEnum, generation_cache::SurfaceBiomeNeighborhood};
 use crate::generation::height_limit::HeightLimitView;
 use crate::generation::noise::aquifer_sampler::{FluidLevel, FluidLevelSamplerImpl};
@@ -300,21 +300,35 @@ impl ProtoChunk {
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
 
+        let height = i32::from(proto_chunk.height());
+        let y_offset = section_data.min_y - i32::from(proto_chunk.bottom_y());
         for (section_idx, block_palette) in block_sections_guard.iter().enumerate() {
             let section_base_y = section_idx as i32 * 16;
 
-            if section_base_y >= proto_chunk.height() as i32 {
+            if section_base_y >= height {
                 continue;
             }
 
-            for x in 0..16 {
-                for y in 0..16 {
-                    for z in 0..16 {
-                        let block_state_id = block_palette.get(x, y, z);
-                        let block_state = BlockState::from_id(block_state_id);
-                        let absolute_y = section_base_y + y as i32 + section_data.min_y;
-
-                        proto_chunk.set_block_state(x as i32, absolute_y, z as i32, block_state);
+            // A new proto chunk is all air, so only other blocks need copying. The heightmaps
+            // are restored below instead of being updated block by block.
+            if !matches!(block_palette, BlockPalette::Homogeneous(id) if *id == BlockStateId::AIR) {
+                for x in 0..16 {
+                    for y in 0..16 {
+                        let local_y = section_base_y + y as i32 + y_offset;
+                        if !(0..height).contains(&local_y) {
+                            continue;
+                        }
+                        for z in 0..16 {
+                            let block_state_id = block_palette.get(x, y, z);
+                            if block_state_id != BlockStateId::AIR {
+                                let index =
+                                    Self::local_pos_to_block_index(x as i32, local_y, z as i32);
+                                if index >= proto_chunk.flat_block_map.len() {
+                                    proto_chunk.reserve_block_section(local_y);
+                                }
+                                proto_chunk.flat_block_map[index] = block_state_id;
+                            }
+                        }
                     }
                 }
             }
@@ -339,30 +353,7 @@ impl ProtoChunk {
         drop(block_sections_guard);
         drop(biome_sections_guard);
 
-        for z in 0..16 {
-            for x in 0..16 {
-                let index = Self::local_position_to_height_map_index(x, z);
-
-                proto_chunk.flat_motion_blocking_height_map[index] = heightmap_data.get(
-                    ChunkHeightmapType::MotionBlocking,
-                    x,
-                    z,
-                    section_data.min_y,
-                ) as i16;
-
-                proto_chunk.flat_motion_blocking_no_leaves_height_map[index] = heightmap_data.get(
-                    ChunkHeightmapType::MotionBlockingNoLeaves,
-                    x,
-                    z,
-                    section_data.min_y,
-                )
-                    as i16;
-
-                proto_chunk.flat_surface_height_map[index] =
-                    heightmap_data.get(ChunkHeightmapType::WorldSurface, x, z, section_data.min_y)
-                        as i16;
-            }
-        }
+        proto_chunk.restore_heightmaps(&heightmap_data, section_data.min_y);
 
         let saved_stage = StagedChunkEnum::from(chunk_data.status);
         // Structure starts and references are transient proto-chunk data, so a chunk
@@ -382,6 +373,41 @@ impl ProtoChunk {
             saved_stage
         };
         proto_chunk
+    }
+
+    /// Restores the heightmaps of a chunk resumed from disk. The saved heightmaps are read
+    /// back; the ocean floor heightmap is not saved, so it is taken from the blocks.
+    fn restore_heightmaps(&mut self, heightmap_data: &ChunkHeightmaps, min_y: i32) {
+        let populated_height = (self.flat_block_map.len() / CHUNK_AREA) as i32;
+        let bottom_y = i32::from(self.bottom_y());
+        for z in 0..16 {
+            for x in 0..16 {
+                let index = Self::local_position_to_height_map_index(x, z);
+
+                self.flat_motion_blocking_height_map[index] =
+                    heightmap_data.get(ChunkHeightmapType::MotionBlocking, x, z, min_y) as i16;
+
+                self.flat_motion_blocking_no_leaves_height_map[index] =
+                    heightmap_data.get(ChunkHeightmapType::MotionBlockingNoLeaves, x, z, min_y)
+                        as i16;
+
+                self.flat_surface_height_map[index] =
+                    heightmap_data.get(ChunkHeightmapType::WorldSurface, x, z, min_y) as i16;
+
+                let ocean_floor = (0..populated_height).rev().find(|&local_y| {
+                    let state_id =
+                        self.flat_block_map[Self::local_pos_to_block_index(x, local_y, z)];
+                    if state_id == BlockStateId::AIR {
+                        return false;
+                    }
+                    let state = state_id.to_state();
+                    !state.is_air() && blocks_movement(state, BlockId::from_state_id(state_id))
+                });
+                if let Some(local_y) = ocean_floor {
+                    self.flat_ocean_floor_height_map[index] = (bottom_y + local_y) as i16;
+                }
+            }
+        }
     }
 
     #[inline]
@@ -547,6 +573,19 @@ impl ProtoChunk {
         self.get_block_state_raw(local_pos.x & 15, local_y, local_pos.z & 15)
     }
 
+    /// Grows `flat_block_map` with air up to the end of the section holding `local_y`. This
+    /// happens once per section, so keep it out of the per-block paths.
+    #[cold]
+    #[inline(never)]
+    fn reserve_block_section(&mut self, local_y: i32) {
+        let section_end = ((local_y as usize >> 4) + 1) * BlockPalette::VOLUME;
+        if section_end > self.flat_block_map.len() {
+            self.flat_block_map
+                .reserve_exact(section_end - self.flat_block_map.len());
+            self.flat_block_map.resize(section_end, BlockStateId::AIR);
+        }
+    }
+
     pub fn set_block_state(&mut self, x: i32, y: i32, z: i32, block_state: &BlockState) {
         let local_x = x & 15;
         let local_y = y - self.bottom_y() as i32;
@@ -581,10 +620,9 @@ impl ProtoChunk {
             if block_state.id == BlockStateId::AIR {
                 return;
             }
-            let section_end = ((local_y as usize >> 4) + 1) * BlockPalette::VOLUME;
-            self.flat_block_map
-                .reserve_exact(section_end - self.flat_block_map.len());
-            self.flat_block_map.resize(section_end, BlockStateId::AIR);
+            self.reserve_block_section(local_y);
+        } else if self.flat_block_map[index] == block_state.id {
+            return;
         }
         self.flat_block_map[index] = block_state.id;
 
