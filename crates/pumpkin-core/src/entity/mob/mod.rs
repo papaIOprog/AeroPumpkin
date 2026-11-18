@@ -1812,6 +1812,10 @@ pub trait Mob: EntityBase + Send + Sync {
         None
     }
 
+    fn as_shearable(&self) -> Option<&dyn crate::entity::shearable::Shearable> {
+        None
+    }
+
     fn as_fish(&self) -> Option<&dyn crate::entity::passive::abstract_fish::AbstractFish> {
         None
     }

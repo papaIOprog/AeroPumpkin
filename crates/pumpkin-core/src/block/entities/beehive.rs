@@ -245,7 +245,7 @@ impl BeehiveBlockEntity {
         for passenger in passengers {
             entity.remove_passenger_sync(passenger.get_entity().entity_id);
         }
-        entity.unleash();
+        entity.drop_leash();
         let mut data = NbtCompound::new();
         bee.write_nbt(&mut data);
         data.child_tags

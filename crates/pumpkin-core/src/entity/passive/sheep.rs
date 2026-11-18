@@ -232,7 +232,24 @@ impl Animal for SheepEntity {
     }
 }
 
+impl crate::entity::shearable::Shearable for SheepEntity {
+    fn shear(&self, sound_category: SoundCategory, tool: &ItemStack) -> bool {
+        if !self.ready_for_shearing() {
+            return false;
+        }
+        Self::shear(self, sound_category, tool);
+        true
+    }
+
+    fn ready_for_shearing(&self) -> bool {
+        Self::ready_for_shearing(self)
+    }
+}
+
 impl Mob for SheepEntity {
+    fn as_shearable(&self) -> Option<&dyn crate::entity::shearable::Shearable> {
+        Some(self)
+    }
     fn has_audited_tick(&self) -> bool {
         true
     }

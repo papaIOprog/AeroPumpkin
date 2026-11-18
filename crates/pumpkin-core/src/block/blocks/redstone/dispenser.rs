@@ -5,7 +5,7 @@ use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 use uuid::Uuid;
 
-use crate::block::blocks::carved_pumpkin::find_golem_pattern;
+use crate::block::blocks::carved_pumpkin::can_spawn_golem;
 use crate::block::blocks::redstone::block_receives_redstone_power;
 use crate::block::blocks::tnt::TNTBlock;
 use crate::block::blocks::wither_skull::find_wither_pattern;
@@ -16,7 +16,7 @@ use crate::block::{
 };
 use crate::entity::decoration::armor_stand::ArmorStandEntity;
 use crate::entity::item::ItemEntity;
-use crate::entity::passive::sheep::SheepEntity;
+use crate::entity::mob::Mob;
 use crate::entity::projectile::ThrownItemEntity;
 use crate::entity::projectile::arrow::{ArrowEntity, ArrowPickup};
 use crate::entity::projectile::egg::EggEntity;
@@ -969,14 +969,26 @@ impl DispenserBlock {
         let target_box = BoundingBox::from_block(&target);
 
         for entity in ctx.world.get_entities_at_box(&target_box) {
-            let Some(sheep) = entity.cast_any().downcast_ref::<SheepEntity>() else {
+            if entity.is_spectator() {
+                continue;
+            }
+            if !entity.get_entity().is_alive()
+                || entity
+                    .get_living_entity()
+                    .is_some_and(|living| living.health.load() <= 0.0)
+            {
+                continue;
+            }
+            let Some(shearable) = entity.get_mob().and_then(Mob::as_shearable) else {
                 continue;
             };
-            if !sheep.ready_for_shearing() || !entity.get_entity().is_alive() {
+            if !shearable.ready_for_shearing() {
                 continue;
             }
 
-            sheep.shear(SoundCategory::Blocks, tool);
+            if !shearable.shear(SoundCategory::Blocks, tool) {
+                continue;
+            }
             ctx.world
                 .emit_game_event(GameEvent::Shear.name(), target.to_centered_f64());
 
@@ -1086,7 +1098,7 @@ impl DispenserBlock {
             && if block == &Block::WITHER_SKELETON_SKULL {
                 find_wither_pattern(ctx.world, &target).is_some()
             } else {
-                find_golem_pattern(ctx.world, &target).is_some()
+                can_spawn_golem(ctx.world, &target)
             };
 
         if summons_mob {

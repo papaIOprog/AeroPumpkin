@@ -83,8 +83,14 @@ pub struct ThrownItemEntity {
 impl ThrownItemEntity {
     pub fn new(entity: Entity, owner: &Entity, gravity: f64) -> Self {
         let mut owner_pos = owner.pos.load();
-        owner_pos.y += owner.get_eye_height() - 0.1;
-        entity.pos.store(owner_pos);
+        owner_pos.y += owner.get_eye_height() - f64::from(0.1f32);
+        entity.set_pos(owner_pos);
+        Self::owned(entity, owner, gravity)
+    }
+
+    /// Keeps the position `entity` already has.
+    #[must_use]
+    pub fn owned(entity: Entity, owner: &Entity, gravity: f64) -> Self {
         Self {
             entity,
             owner: owner::ProjectileOwner::new(Some(owner)),
@@ -145,12 +151,13 @@ impl ThrownItemEntity {
 
         // Apply gravity and inertia
         let mut velocity = entity.velocity.load();
-        velocity.y -= self.get_gravity();
-
+        if !entity.has_no_gravity() {
+            velocity.y -= self.get_gravity();
+        }
         let inertia = if entity.touching_water.load(Ordering::Relaxed) {
-            0.8
+            f64::from(0.8f32)
         } else {
-            0.99
+            f64::from(0.99f32)
         };
         velocity = velocity.multiply(inertia, inertia, inertia);
 

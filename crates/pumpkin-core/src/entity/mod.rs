@@ -94,6 +94,7 @@ pub mod ominous_item_spawner;
 pub mod passive;
 pub mod player;
 pub mod projectile;
+pub mod shearable;
 pub mod projectile_deflection;
 pub mod spawn_util;
 pub mod synched_entity_data;
@@ -135,6 +136,24 @@ pub(crate) const fn lava_push_speed(fast_lava: bool) -> f64 {
 #[must_use]
 pub(crate) const fn max_fluid_push_speed(fast_lava: bool) -> f64 {
     WATER_PUSH_SPEED + lava_push_speed(fast_lava)
+}
+
+/// Maps a player hand to its corresponding equipment slot.
+#[must_use]
+pub const fn hand_equipment_slot(hand: pumpkin_util::Hand) -> EquipmentSlot {
+    match hand {
+        pumpkin_util::Hand::Left => EquipmentSlot::OFF_HAND,
+        pumpkin_util::Hand::Right => EquipmentSlot::MAIN_HAND,
+    }
+}
+
+/// Vanilla 1.21.1 `EntityType.immuneTo` block set.
+#[must_use]
+pub fn is_immune_to_block(entity_type: &EntityType, block: &Block) -> bool {
+    (block.id == Block::WITHER_ROSE.id
+        && (entity_type == &EntityType::WITHER || entity_type == &EntityType::WITHER_SKELETON))
+        || (block.id == Block::SWEET_BERRY_BUSH.id && entity_type == &EntityType::FOX)
+        || (block.id == Block::POWDER_SNOW.id && entity_type == &EntityType::SNOW_GOLEM)
 }
 
 /// Returns the [`EntityStatus`] that should be broadcast when the given
@@ -3660,7 +3679,8 @@ impl Entity {
         );
     }
 
-    pub fn unleash(&self) {
+    /// Removes the leash unless plugins cancel, returning whether this call removed it.
+    pub fn unleash(&self) -> bool {
         let world = self.world.load();
         if let Some(server) = world.server.upgrade() {
             let mut event =
@@ -3670,21 +3690,14 @@ impl Entity {
                 );
             server.plugin_manager.fire_blocking(&server, &mut event);
             if event.cancelled {
-                return;
+                return false;
             }
         }
 
-        let old_holder = self
-            .leashed_to
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .take();
-        if old_holder.is_none() {
-            return;
-        }
-
-        if let Some(holder) = old_holder.as_ref().and_then(Weak::upgrade)
-            && let Some(server) = world.server.upgrade()
+        let Some(holder) = self.get_leash_holder() else {
+            return false;
+        };
+        if let Some(server) = world.server.upgrade()
             && let Some(player) = holder.get_player()
             && let Some(player_arc) = world.get_player_by_uuid(player.gameprofile.id)
         {
@@ -3694,6 +3707,18 @@ impl Entity {
                 cancelled: false,
             };
             server.plugin_manager.fire_blocking(&server, &mut event);
+            if event.cancelled {
+                return false;
+            }
+        }
+
+        let old_holder = self
+            .leashed_to
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        if old_holder.is_none() {
+            return false;
         }
 
         let je_packet =
@@ -3714,6 +3739,15 @@ impl Entity {
             &je_packet,
             &be_packet,
         );
+        true
+    }
+
+    pub fn drop_leash(&self) -> bool {
+        if !self.unleash() {
+            return false;
+        }
+        self.spawn_at_location(ItemStack::new(1, &pumpkin_data::item::Item::LEAD));
+        true
     }
 
     pub fn tick_leash(&self) {
@@ -3740,12 +3774,7 @@ impl Entity {
 
             if distance > Self::LEASH_SNAP_DISTANCE {
                 // Too far: snap/break leash and drop lead item
-                self.unleash();
-                let lead_item =
-                    pumpkin_data::item_stack::ItemStack::new(1, &pumpkin_data::item::Item::LEAD);
-                self.world
-                    .load()
-                    .drop_stack(&self.block_pos.load(), lead_item);
+                self.drop_leash();
             } else if distance > Self::LEASH_ELASTIC_DISTANCE {
                 // Elastic pull force towards leash holder
                 let dir = (holder_pos - self_pos).normalize();
@@ -3758,12 +3787,16 @@ impl Entity {
     }
 
     pub fn spawn_at_location(&self, stack: ItemStack) {
+        self.spawn_at_location_with_offset(stack, Vector3::default());
+    }
+
+    pub fn spawn_at_location_with_offset(&self, stack: ItemStack, offset: Vector3<f64>) {
         if stack.is_empty() {
             return;
         }
         let world = self.world.load();
         let item_entity = ItemEntity::new(
-            Self::new(world.clone(), self.pos.load(), &EntityType::ITEM),
+            Self::new(world.clone(), self.pos.load() + offset, &EntityType::ITEM),
             stack,
         );
         world.spawn_entity(Arc::new(item_entity));
