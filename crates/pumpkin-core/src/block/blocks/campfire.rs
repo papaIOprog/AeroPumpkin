@@ -17,11 +17,47 @@ use crate::{
         OnPlaceArgs, PathComputationType, PlacedArgs, UseWithItemArgs, registry::BlockActionResult,
     },
     entity::EntityBase,
+    world::World,
 };
+use pumpkin_util::math::{boundingbox::BoundingBox, position::BlockPos, vector3::Vector3};
 use std::sync::Arc;
 
 #[pumpkin_block_from_tag("minecraft:campfires")]
 pub struct CampfireBlock;
+
+impl CampfireBlock {
+    const SMOKE_DISTANCE: i32 = 5;
+
+    fn is_lit_campfire(block: &Block, state_id: BlockStateId) -> bool {
+        (block == &Block::CAMPFIRE || block == &Block::SOUL_CAMPFIRE)
+            && CampfireLikeProperties::from_state_id(state_id).lit
+    }
+
+    /// Vanilla `CampfireBlock.isSmokeyPos`.
+    #[must_use]
+    pub fn is_smokey_pos(world: &World, pos: &BlockPos) -> bool {
+        let virtual_post = BoundingBox::new(
+            Vector3::new(0.375, 0.0, 0.375),
+            Vector3::new(0.625, 1.0, 0.625),
+        );
+        for dy in 1..=Self::SMOKE_DISTANCE {
+            let check_pos = BlockPos::new(pos.0.x, pos.0.y - dy, pos.0.z);
+            let (block, state) = world.get_block_and_state(&check_pos);
+            if Self::is_lit_campfire(block, state.id) {
+                return true;
+            }
+            let smoke_blocked = state
+                .get_block_collision_shapes_at(&check_pos)
+                .any(|shape| shape.intersects(&virtual_post));
+            if smoke_blocked {
+                let below_pos = check_pos.down();
+                let (below_block, below_state_id) = world.get_block_and_state_id(&below_pos);
+                return Self::is_lit_campfire(below_block, below_state_id);
+            }
+        }
+        false
+    }
+}
 
 impl BlockBehaviour for CampfireBlock {
     fn placed(&self, args: PlacedArgs<'_>) {

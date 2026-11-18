@@ -272,6 +272,16 @@ impl ItemStack {
             .is_some_and(|e| !e.enchantment.is_empty())
     }
 
+    pub fn has_enchantment_tag(&self, tag: &'static crate::tag::Tag) -> bool {
+        use crate::tag::Taggable;
+        self.get_data_component::<EnchantmentsImpl>()
+            .is_some_and(|e| {
+                e.enchantment
+                    .iter()
+                    .any(|(enchantment, level)| *level > 0 && enchantment.has_tag(tag))
+            })
+    }
+
     pub fn add_enchantment(&mut self, enchantment: &'static Enchantment, level: u16) {
         // Vanilla `ItemStack.enchant`: enchanted books store their
         // enchantments in `stored_enchantments` instead.

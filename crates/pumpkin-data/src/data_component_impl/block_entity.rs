@@ -180,14 +180,26 @@ impl DataComponentImpl for BlockStateImpl {
     default_impl!(BlockState);
 }
 
-#[derive(Clone, Debug, Hash, PartialEq, Eq)]
-pub struct BeesImpl;
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct BeesImpl {
+    pub bees: Vec<NbtTag>,
+}
+#[allow(non_upper_case_globals)]
+pub const BeesImpl: BeesImpl = BeesImpl { bees: Vec::new() };
 impl BeesImpl {
-    pub const fn read_data(_data: &NbtTag) -> Option<Self> {
-        Some(Self)
+    pub fn read_data(data: &NbtTag) -> Option<Self> {
+        let bees = if let NbtTag::List(list) = data {
+            list.clone()
+        } else {
+            Vec::new()
+        };
+        Some(Self { bees })
     }
 }
 impl DataComponentImpl for BeesImpl {
+    fn write_data(&self) -> NbtTag {
+        NbtTag::List(self.bees.clone())
+    }
     default_impl!(Bees);
 }
 

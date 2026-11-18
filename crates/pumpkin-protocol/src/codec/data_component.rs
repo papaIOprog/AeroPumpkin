@@ -2756,18 +2756,44 @@ impl DataComponentCodec<Self> for BlockStateImpl {
 
 impl DataComponentCodec<Self> for BeesImpl {
     fn serialize(&self, seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
-        seq.write_var_int(&VarInt(0))
+        seq.write_var_int(&VarInt::from(self.bees.len() as i32))?;
+        for bee in &self.bees {
+            let comp = bee.extract_compound();
+            let entity_data = comp
+                .and_then(|c| c.get_compound("entity_data"))
+                .cloned()
+                .unwrap_or_default();
+            let ticks = comp.and_then(|c| c.get_int("ticks_in_hive")).unwrap_or(0);
+            let min_ticks = comp
+                .and_then(|c| c.get_int("min_ticks_in_hive"))
+                .unwrap_or(0);
+            let mut bytes = Vec::new();
+            NbtTag::Compound(entity_data)
+                .serialize(&mut NbtWriteHelperJava::new(&mut bytes))
+                .map_err(|e| WritingError::Message(e.to_string()))?;
+            seq.write_slice(&bytes)?;
+            seq.write_var_int(&VarInt(ticks))?;
+            seq.write_var_int(&VarInt(min_ticks))?;
+        }
+        Ok(())
     }
 
     fn deserialize(seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
         let len = seq.get_var_int()?.0 as usize;
+        let mut bees = Vec::with_capacity(len.min(64));
         for _ in 0..len {
-            let _entity_type = seq.get_var_int()?;
-            let _nbt = seq.get_nbt_with_version(&JavaMinecraftVersion::V_1_21)?;
-            let _ticks = seq.get_var_int()?;
-            let _min_ticks = seq.get_var_int()?;
+            let nbt = seq
+                .get_compound_nbt_with_version(&JavaMinecraftVersion::V_1_21)?
+                .unwrap_or_else(pumpkin_nbt::compound::NbtCompound::new);
+            let ticks = seq.get_var_int()?.0;
+            let min_ticks = seq.get_var_int()?.0;
+            let mut bee_comp = pumpkin_nbt::compound::NbtCompound::new();
+            bee_comp.put_compound("entity_data", nbt);
+            bee_comp.put_int("ticks_in_hive", ticks);
+            bee_comp.put_int("min_ticks_in_hive", min_ticks);
+            bees.push(NbtTag::Compound(bee_comp));
         }
-        Ok(Self)
+        Ok(Self { bees })
     }
 }
 
