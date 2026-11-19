@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use pumpkin_data::attributes::Attributes;
 use pumpkin_data::effect::StatusEffect;
+use crate::entity::passive::axolotl::AxolotlVariant;
 use crate::entity::passive::horse::HorseVariant;
 use crate::entity::passive::rabbit::RabbitVariant;
 use rand::RngExt;
@@ -52,6 +53,10 @@ pub enum SpawnGroupData {
     Zombie {
         is_baby: bool,
         can_spawn_jockey: bool,
+    },
+    Axolotl {
+        types: [AxolotlVariant; 2],
+        group_size: u32,
     },
 }
 

@@ -1438,6 +1438,9 @@ pub trait Mob: EntityBase + Send + Sync {
         None
     }
 
+    fn can_use_non_melee_weapon(&self, _stack: &ItemStack) -> bool {
+        false
+    }
     fn is_saddled(&self) -> bool {
         false
     }
@@ -1638,6 +1641,17 @@ pub trait Mob: EntityBase + Send + Sync {
 
     /// Called before damage is applied. Return `false` to cancel the damage entirely.
     /// Used by endermen to dodge projectiles via teleportation.
+    fn mob_hurt_server(
+        &self,
+        _amount: f32,
+        _damage_type: DamageType,
+        _position: Option<Vector3<f64>>,
+        _source: Option<&dyn EntityBase>,
+        _cause: Option<&dyn EntityBase>,
+    ) -> Option<bool> {
+        None
+    }
+
     fn pre_damage(&self, _damage_type: DamageType, _source: Option<&dyn EntityBase>) -> bool {
         true
     }
@@ -1649,6 +1663,10 @@ pub trait Mob: EntityBase + Send + Sync {
         _cause: Option<&dyn EntityBase>,
     ) -> bool {
         self.pre_damage(damage_type, source)
+    }
+
+    fn mob_can_be_seen_as_enemy(&self) -> bool {
+        true
     }
 
     fn on_damage(&self, _damage_type: DamageType, _source: Option<&dyn EntityBase>) {}
@@ -2348,6 +2366,9 @@ impl<T: Mob + Send + 'static> EntityBase for T {
         self.mob_is_pushed_by_fluids()
     }
 
+    fn can_be_seen_as_enemy(&self) -> bool {
+        self.mob_can_be_seen_as_enemy() && self.is_visible_and_vulnerable()
+    }
     fn is_pushable(&self) -> bool {
         self.mob_is_pushable() && self.get_mob_entity().living_entity.is_pushable()
     }
@@ -2469,6 +2490,9 @@ impl<T: Mob + Send + 'static> EntityBase for T {
         source: Option<&dyn EntityBase>,
         cause: Option<&dyn EntityBase>,
     ) -> bool {
+        if let Some(handled) = self.mob_hurt_server(amount, damage_type, position, source, cause) {
+            return handled;
+        }
         // pre_damage hook: allows mobs to dodge/cancel damage (e.g. enderman projectile dodge)
         if !self.pre_damage_with_context(damage_type, source, cause) {
             return false;
