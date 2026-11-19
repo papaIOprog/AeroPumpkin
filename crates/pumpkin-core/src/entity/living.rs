@@ -729,7 +729,7 @@ impl LivingEntity {
         }
     }
 
-    pub(crate) fn on_item_pickup(&self, _item: &crate::entity::item::ItemEntity) {}
+    pub(crate) fn on_item_pickup(&self, _item: &crate::entity::item::ItemEntity, _stack: &ItemStack) {}
 
     /// Picks up an item entity or XP orb.
     pub fn pickup(&self, item: &Entity, stack_amount: u32) -> bool {

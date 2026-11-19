@@ -174,7 +174,7 @@ impl DolphinEntity {
             if stack.is_empty() || !living.pickup(item.get_entity(), u32::from(stack.item_count)) {
                 continue;
             }
-            living.on_item_pickup(item);
+            living.on_item_pickup(item, &stack);
             let taken = std::mem::replace(
                 &mut *item
                     .get_item_stack()

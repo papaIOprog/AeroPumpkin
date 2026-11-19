@@ -1508,6 +1508,7 @@ impl Mob for VillagerEntity {
         if taken == 0 || !living.pickup(item.get_entity(), u32::from(taken)) {
             return;
         }
+        living.on_item_pickup(item, &stack);
         let mut remainder = stack;
         add_to_inventory(
             &mut self
@@ -1516,7 +1517,6 @@ impl Mob for VillagerEntity {
                 .unwrap_or_else(std::sync::PoisonError::into_inner),
             &mut remainder,
         );
-        living.on_item_pickup(item);
         if remainder.is_empty() {
             item.get_entity().remove();
         } else {
