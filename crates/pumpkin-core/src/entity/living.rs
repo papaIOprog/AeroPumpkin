@@ -1715,6 +1715,7 @@ impl LivingEntity {
 
         if let Some(mob) = caller.get_mob() {
             mob.mob_ai_step();
+            crate::entity::mob::pick_up_nearby_items(mob);
             if mob.ticks_body_rotation() {
                 mob.get_mob_entity()
                     .body_rotation_control
@@ -2158,7 +2159,7 @@ impl LivingEntity {
         }
     }
 
-    fn jump_from_ground(&self, multiplier: f32) {
+    pub(crate) fn jump_from_ground(&self, multiplier: f32) {
         let jump = self.get_jump_velocity(f64::from(multiplier));
 
         if jump <= 1.0e-5 {
