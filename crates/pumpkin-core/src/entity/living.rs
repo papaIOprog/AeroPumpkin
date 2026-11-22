@@ -3596,37 +3596,25 @@ impl LivingEntity {
             }
         }
 
-        // Vanilla parity: 1. Armor absorb
-        let damage_after_armor =
-            self.get_damage_after_armor_absorb(amount, &damage_type, cause.or(source));
-
-        let effective_amount = self.get_damage_after_magic_absorb(
-            damage_after_armor,
-            &damage_type,
-            caller,
-            cause.or(source),
-        );
-
         // These damage types bypass the hurt cooldown and death protection
         let bypasses_cooldown_protection =
             damage_type == DamageType::GENERIC_KILL || damage_type == DamageType::OUT_OF_WORLD;
 
-        // Apply hurt cooldown logic
+        // Vanilla `hurtServer` damage cooldown on incoming damage before armor
         let last_damage = self.last_damage_taken.load();
-        let (damage_amount, play_sound) =
+        let (incoming, took_full_damage) =
             if self.hurt_cooldown.load(Relaxed) > 10 && !bypasses_cooldown_protection {
-                if effective_amount <= last_damage {
+                if amount <= last_damage {
                     return false;
                 }
-                (effective_amount - last_damage, false)
+                (amount - last_damage, false)
             } else {
                 self.hurt_cooldown.store(20, Relaxed);
-                (effective_amount, self.health.load() > effective_amount)
+                (amount, true)
             };
 
         // Finalize state
         self.last_damage_taken.store(amount);
-        let damage_amount = damage_amount.max(0.0);
 
         // Record the source once the hit is confirmed.
         *self
@@ -3644,6 +3632,15 @@ impl LivingEntity {
         let Some(server) = world.server.upgrade() else {
             return false;
         };
+
+        // Vanilla `actuallyHurt`: armor, absorption and health come before the hurt animation,
+        // the sound and the knockback.
+        match caller.get_mob() {
+            Some(mob) => mob.actually_hurt(caller, damage_type, source, cause, incoming),
+            None => self.actually_hurt(caller, damage_type, source, cause, incoming),
+        }
+        let play_sound = took_full_damage && self.health.load() > 0.0;
+
         if let Some(attacker) = cause.or(source)
             && attacker.get_living_entity().is_some()
             && !damage_type.has_tag(&tag::DamageType::MINECRAFT_NO_ANGER)
@@ -3705,8 +3702,43 @@ impl LivingEntity {
             }
         }
 
-        // Vanilla parity: actuallyHurt
-        let original_damage = damage_amount;
+        if self.health.load() <= 0.0 {
+            let mut death_event =
+                crate::plugin::api::events::entity::entity_death::EntityDeathEvent::new(
+                    self.entity.entity_id,
+                    0,
+                );
+            if let Some(server) = world.server.upgrade() {
+                server
+                    .plugin_manager
+                    .fire_blocking(&server, &mut death_event);
+            }
+            self.on_death(damage_type, source, cause);
+        }
+
+        true
+    }
+
+    /// Vanilla `LivingEntity.actuallyHurt`: armor, enchantments and effects, then absorption and
+    /// health. A mob that overrides it through `Mob::actually_hurt` calls this first.
+    pub(crate) fn actually_hurt(
+        &self,
+        caller: &dyn EntityBase,
+        damage_type: DamageType,
+        source: Option<&dyn EntityBase>,
+        cause: Option<&dyn EntityBase>,
+        damage: f32,
+    ) {
+        let world = self.entity.world.load();
+        let damage_after_armor =
+            self.get_damage_after_armor_absorb(damage, &damage_type, cause.or(source));
+        let effective_amount = self.get_damage_after_magic_absorb(
+            damage_after_armor,
+            &damage_type,
+            caller,
+            cause.or(source),
+        );
+        let original_damage = effective_amount.max(0.0);
         let current_abs = self.absorption.load();
         let dmg_to_health = (original_damage - current_abs).max(0.0);
         let absorbed_damage = original_damage - dmg_to_health;
@@ -3789,22 +3821,6 @@ impl LivingEntity {
                 );
             }
         }
-
-        if new_health <= 0.0 {
-            let mut death_event =
-                crate::plugin::api::events::entity::entity_death::EntityDeathEvent::new(
-                    self.entity.entity_id,
-                    0,
-                );
-            if let Some(server) = world.server.upgrade() {
-                server
-                    .plugin_manager
-                    .fire_blocking(&server, &mut death_event);
-            }
-            self.on_death(damage_type, source, cause);
-        }
-
-        true
     }
 
     pub fn damage(&self, caller: &dyn EntityBase, amount: f32, damage_type: DamageType) -> bool {

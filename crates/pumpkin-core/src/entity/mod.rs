@@ -2894,6 +2894,16 @@ impl Entity {
     }
 
     #[must_use]
+    pub fn is_in_liquid(&self) -> bool {
+        self.is_in_water() || self.is_in_lava()
+    }
+
+    #[must_use]
+    pub fn is_in_lava(&self) -> bool {
+        self.touching_lava.load(Ordering::Relaxed)
+    }
+
+    #[must_use]
     pub fn is_in_water(&self) -> bool {
         self.touching_water.load(Ordering::Relaxed)
     }
@@ -3746,6 +3756,9 @@ impl Entity {
         );
         true
     }
+
+    /// Vanilla `Entity.resetAngularLeashMomentum` (no-op in 1.21.1).
+    pub(crate) const fn reset_angular_leash_momentum(&self) {}
 
     pub fn drop_leash(&self) -> bool {
         if !self.unleash() {
