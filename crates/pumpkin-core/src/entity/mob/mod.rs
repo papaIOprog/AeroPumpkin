@@ -1441,6 +1441,31 @@ pub trait Mob: EntityBase + Send + Sync {
         first.filter(|passenger| passenger.get_mob().is_some() && passenger.can_control_vehicle())
     }
 
+    fn saddled_controlling_passenger(
+        &self,
+        required_item: Option<&'static pumpkin_data::item::Item>,
+    ) -> Option<Arc<dyn EntityBase>> {
+        if !self.is_saddled() || self.get_mob_entity().is_no_ai() {
+            return None;
+        }
+        let passenger = self
+            .get_entity()
+            .passengers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .first()
+            .cloned()?;
+        if let Some(required) = required_item {
+            let player = passenger.get_player()?;
+            if player.inventory().held_item().item != required
+                && player.inventory().off_hand_item().item != required
+            {
+                return None;
+            }
+        }
+        Some(passenger)
+    }
+
     fn omnidirectional_air_mover(&self) -> bool {
         false
     }

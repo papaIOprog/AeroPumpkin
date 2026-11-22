@@ -1,6 +1,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 
+use pumpkin_data::data_component_impl::EquipmentSlot;
 use pumpkin_data::entity::EntityType;
 use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
@@ -38,7 +39,7 @@ impl StriderEntity {
         let strider = Self {
             mob_entity,
             ageable_data: AgeableData::default(),
-            steering: ItemBasedSteering::default(),
+            steering: ItemBasedSteering::new(pumpkin_data::tracked_data::strider::BOOST_TIME),
             saddled: AtomicBool::new(false),
             suffocating: AtomicBool::new(false),
         };
@@ -97,6 +98,22 @@ impl Animal for StriderEntity {
 }
 
 impl Mob for StriderEntity {
+    fn can_dispenser_equip_into_slot(&self, slot: &EquipmentSlot) -> bool {
+        *slot == EquipmentSlot::SADDLE || self.mob_entity.can_pick_up_loot()
+    }
+
+    fn mob_controlling_passenger(&self) -> Option<Arc<dyn EntityBase>> {
+        self.saddled_controlling_passenger(Some(&Item::WARPED_FUNGUS_ON_A_STICK))
+    }
+
+    fn mob_ai_step(&self) {
+        if self
+            .mob_controlling_passenger()
+            .is_some_and(|rider| rider.get_player().is_some())
+        {
+            self.steering.tick_boost();
+        }
+    }
     fn as_ageable(&self) -> Option<&dyn AgeableMob> {
         Some(self)
     }
@@ -182,7 +199,8 @@ impl Mob for StriderEntity {
 
 impl ItemSteerable for StriderEntity {
     fn boost(&self) -> bool {
-        self.steering.boost()
+        let mut rng = self.get_random();
+        self.steering.boost(self.get_entity(), &mut rng)
     }
 
     fn as_any(&self) -> &dyn std::any::Any {

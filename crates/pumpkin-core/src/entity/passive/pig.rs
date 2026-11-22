@@ -3,14 +3,18 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
+use pumpkin_data::data_component_impl::EquipmentSlot;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::sound::Sound;
+use pumpkin_data::tag;
 use pumpkin_data::{entity::EntityType, item::Item};
 use pumpkin_nbt::compound::NbtCompound;
+use pumpkin_util::Difficulty;
 
 use crate::entity::EntityBase;
 use crate::entity::custom_sound::CustomSound;
 use crate::entity::item_steerable::{ItemBasedSteering, ItemSteerable};
+use crate::entity::lightning::LightningBoltEntity;
 use crate::entity::{
     Entity,
     ageable::AgeableMob,
@@ -19,7 +23,11 @@ use crate::entity::{
         look_around::RandomLookAroundGoal, look_at_entity::LookAtEntityGoal, swim::SwimGoal,
         tempt::TemptGoal, wander_around::WanderAroundGoal,
     },
-    mob::{Mob, MobEntity},
+    mob::{
+        Mob, MobEntity,
+        conversion::{ConversionParams, convert_to},
+        equipment::RegionalDifficulty,
+    },
     passive::animal::Animal,
     player::Player,
 };
@@ -47,7 +55,7 @@ impl PigEntity {
         let pig = Self {
             mob_entity,
             ageable_data: crate::entity::ageable::AgeableData::default(),
-            steering: ItemBasedSteering::default(),
+            steering: ItemBasedSteering::new(pumpkin_data::tracked_data::pig::BOOST_TIME),
             saddled: AtomicBool::new(false),
         };
         let mob_arc = Arc::new(pig);
@@ -61,15 +69,26 @@ impl PigEntity {
 
             goal_selector.add_goal(0, Box::new(SwimGoal::default()));
             goal_selector.add_goal(1, EscapeDangerGoal::new(1.25));
-            goal_selector.add_goal(2, BreedGoal::new(1.0));
-            goal_selector.add_goal(3, Box::new(TemptGoal::new(1.2, PIG_FOOD, false)));
-            goal_selector.add_goal(4, Box::new(FollowParentGoal::new(1.1)));
-            goal_selector.add_goal(5, Box::new(WanderAroundGoal::new(1.0)));
+            goal_selector.add_goal(3, BreedGoal::new(1.0));
             goal_selector.add_goal(
-                6,
+                4,
+                Box::new(TemptGoal::new(1.2, &[&Item::CARROT_ON_A_STICK], false)),
+            );
+            goal_selector.add_goal(
+                4,
+                Box::new(TemptGoal::with_tag(
+                    1.2,
+                    &tag::Item::MINECRAFT_PIG_FOOD,
+                    false,
+                )),
+            );
+            goal_selector.add_goal(5, Box::new(FollowParentGoal::new(1.1)));
+            goal_selector.add_goal(6, Box::new(WanderAroundGoal::water_avoiding(1.0)));
+            goal_selector.add_goal(
+                7,
                 LookAtEntityGoal::with_default(mob_weak, &EntityType::PLAYER, 6.0),
             );
-            goal_selector.add_goal(7, Box::new(RandomLookAroundGoal::default()));
+            goal_selector.add_goal(8, Box::new(RandomLookAroundGoal::default()));
         };
 
         mob_arc
@@ -100,9 +119,39 @@ impl Animal for PigEntity {
             .has_tag(&pumpkin_data::tag::Item::MINECRAFT_PIG_FOOD)
             || PIG_FOOD.iter().any(|i| i.id == item_stack.item.id)
     }
+
+    fn get_breed_offspring(&self, _partner: &dyn EntityBase) -> Arc<dyn EntityBase> {
+        let entity = self.get_entity();
+        Self::new(Entity::new(
+            entity.world.load_full(),
+            entity.pos.load(),
+            &EntityType::PIG,
+        ))
+    }
 }
 
 impl Mob for PigEntity {
+    fn can_dispenser_equip_into_slot(&self, slot: &EquipmentSlot) -> bool {
+        *slot == EquipmentSlot::SADDLE || self.mob_entity.can_pick_up_loot()
+    }
+
+    fn mob_controlling_passenger(&self) -> Option<Arc<dyn EntityBase>> {
+        self.saddled_controlling_passenger(Some(&Item::CARROT_ON_A_STICK))
+    }
+
+    fn get_ambient_sound(&self) -> Option<Sound> {
+        Some(Sound::EntityPigAmbient)
+    }
+
+    fn mob_ai_step(&self) {
+        if self
+            .mob_controlling_passenger()
+            .is_some_and(|rider| rider.get_player().is_some())
+        {
+            self.steering.tick_boost();
+        }
+    }
+
     fn has_audited_tick(&self) -> bool {
         true
     }
@@ -160,6 +209,32 @@ impl Mob for PigEntity {
             .set_synced_data(pumpkin_data::tracked_data::pig::SADDLED, saddled);
     }
 
+    fn mob_on_lightning_strike(&self, caller: &dyn EntityBase, lightning: &LightningBoltEntity) {
+        let world = self.get_entity().world.load_full();
+        let converted = (world.level_info.load().difficulty != Difficulty::Peaceful)
+            .then(|| {
+                convert_to(
+                    self,
+                    &EntityType::ZOMBIFIED_PIGLIN,
+                    ConversionParams::single(false, true),
+                    |zp| {
+                        let difficulty =
+                            RegionalDifficulty::at(&world, self.get_entity().pos.load());
+                        zp.populate_default_equipment_slots(&world, &difficulty);
+                        zp.get_mob_entity()
+                            .persistence_required
+                            .store(true, Ordering::Relaxed);
+                    },
+                )
+            })
+            .flatten();
+        if converted.is_none() {
+            self.mob_entity
+                .living_entity
+                .on_lightning_strike(caller, lightning);
+        }
+    }
+
     fn mob_interact(&self, player: &Arc<Player>, item_stack: &mut ItemStack) -> bool {
         if item_stack.get_item() == &pumpkin_data::item::Item::SADDLE
             && self.can_be_saddled()
@@ -195,7 +270,8 @@ impl Mob for PigEntity {
 
 impl ItemSteerable for PigEntity {
     fn boost(&self) -> bool {
-        self.steering.boost()
+        let mut rng = self.get_random();
+        self.steering.boost(self.get_entity(), &mut rng)
     }
 
     fn as_any(&self) -> &dyn std::any::Any {
