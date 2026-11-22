@@ -13,10 +13,14 @@ use crate::entity::ai::behavior::hunting::{self, Hunt};
 use crate::entity::ai::target_match::TargetMatch;
 use crate::entity::{
     Entity, EntityBase,
-    ai::goal::{
-        active_target::TargetCondition, look_around::RandomLookAroundGoal,
-        look_at_entity::LookAtEntityGoal, revenge::RevengeGoal, spider_attack::SpiderAttackGoal,
-        swim::SwimGoal, wander_around::WanderAroundGoal,
+    ai::{
+        goal::{
+            active_target::TargetCondition, leap_at_target::LeapAtTargetGoal,
+            look_around::RandomLookAroundGoal, look_at_entity::LookAtEntityGoal,
+            revenge::RevengeGoal, spider_attack::SpiderAttackGoal, swim::SwimGoal,
+            wander_around::WanderAroundGoal,
+        },
+        pathfinder::Navigator,
     },
     mob::{
         Mob, MobEntity,
@@ -28,11 +32,10 @@ use crate::entity::{
 };
 use crate::world::World;
 
-pub const SPIDER_FLEES: &[Flee] =
-    &[
-        Flee::new(2, TargetMatch::Type(&EntityType::ARMADILLO), 6.0, 1.0, 1.2)
-            .matching(is_calm_armadillo),
-    ];
+pub const SPIDER_FLEES: &[Flee] = &[
+    Flee::new(2, TargetMatch::Type(&EntityType::ARMADILLO), 6.0, 1.0, 1.2)
+        .matching(is_calm_armadillo),
+];
 
 /// An armadillo out of its shell.
 fn is_calm_armadillo(_mob: &dyn Mob, candidate: &dyn EntityBase) -> bool {
@@ -65,24 +68,7 @@ impl SpiderEntity {
             let mob_arc: Arc<dyn Mob> = mob_arc.clone();
             Arc::downgrade(&mob_arc)
         };
-
-        {
-            let goal_selector = &mob_arc.mob_entity.goals_selector;
-            let target_selector = &mob_arc.mob_entity.target_selector;
-
-            goal_selector.add_goal(1, Box::new(SwimGoal::default()));
-            fleeing::apply(goal_selector, SPIDER_FLEES);
-            goal_selector.add_goal(3, SpiderAttackGoal::new(1.0, false));
-            goal_selector.add_goal(5, Box::new(WanderAroundGoal::new(0.8)));
-            goal_selector.add_goal(
-                6,
-                LookAtEntityGoal::with_default(mob_weak, &EntityType::PLAYER, 8.0),
-            );
-            goal_selector.add_goal(6, Box::new(RandomLookAroundGoal::default()));
-
-            target_selector.add_goal(1, Box::new(RevengeGoal::new(true)));
-            hunting::apply(target_selector, &mob_arc.mob_entity, SPIDER_HUNTS);
-        };
+        init_spider_ai(&mob_arc.mob_entity, mob_weak);
 
         mob_arc
     }
@@ -92,23 +78,80 @@ impl SpiderEntity {
     }
 
     pub fn set_climbing(&self, climbing: bool) {
-        if self.is_climbing.swap(climbing, Ordering::Relaxed) != climbing {
-            let flags = i8::from(climbing);
-            self.mob_entity
-                .living_entity
-                .entity
-                .set_synced_data(pumpkin_data::tracked_data::spider::DATA_FLAGS_ID, flags);
-        }
+        set_wall_climbing(
+            self,
+            &self.is_climbing,
+            pumpkin_data::tracked_data::spider::DATA_FLAGS_ID,
+            climbing,
+        );
     }
 }
 
-/// Vanilla `Spider.finalizeSpawn` (also used by the cave spider): a skeleton jockey,
-/// and on hard difficulty a random effect shared by the whole spawn group.
-pub fn finalize_spider_spawn(
+pub(super) fn init_spider_ai(mob_entity: &MobEntity, mob_weak: Weak<dyn Mob>) {
+    *mob_entity
+        .navigator
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Navigator::wall_climber();
+
+    let goal_selector = &mob_entity.goals_selector;
+    let target_selector = &mob_entity.target_selector;
+
+    goal_selector.add_goal(1, Box::new(SwimGoal::default()));
+    fleeing::apply(goal_selector, SPIDER_FLEES);
+    goal_selector.add_goal(3, Box::new(LeapAtTargetGoal::new(0.4)));
+    goal_selector.add_goal(4, SpiderAttackGoal::new(1.0, true));
+    goal_selector.add_goal(5, Box::new(WanderAroundGoal::water_avoiding(0.8)));
+    goal_selector.add_goal(
+        6,
+        LookAtEntityGoal::with_default(mob_weak, &EntityType::PLAYER, 8.0),
+    );
+    goal_selector.add_goal(6, Box::new(RandomLookAroundGoal::default()));
+
+    target_selector.add_goal(1, Box::new(RevengeGoal::new(true)));
+    hunting::apply(target_selector, mob_entity, SPIDER_HUNTS);
+}
+
+/// Vanilla `Spider.setClimbing`.
+pub fn set_wall_climbing(
+    mob: &dyn Mob,
+    climbing: &AtomicBool,
+    flags: pumpkin_data::tracked_data::TrackedData,
+    next: bool,
+) {
+    mob.get_mob_entity()
+        .living_entity
+        .climbing
+        .store(next, Ordering::Relaxed);
+    if climbing.swap(next, Ordering::Relaxed) != next {
+        let entity = &mob.get_mob_entity().living_entity.entity;
+        entity.set_synced_data(flags, i8::from(next));
+    }
+}
+
+/// Vanilla `Spider.tick`: the climb flag follows `horizontalCollision`.
+pub fn tick_wall_climbing(
+    mob: &dyn Mob,
+    climbing: &AtomicBool,
+    flags: pumpkin_data::tracked_data::TrackedData,
+) {
+    let entity = &mob.get_mob_entity().living_entity.entity;
+    if entity.is_alive() {
+        set_wall_climbing(
+            mob,
+            climbing,
+            flags,
+            entity.horizontal_collision.load(Ordering::Relaxed),
+        );
+    }
+}
+
+/// A skeleton jockey one time in a hundred, and on hard difficulty a random effect shared by
+/// the whole spawn group.
+fn finalize_spider_spawn(
     mob: &MobEntity,
     world: &Arc<World>,
     group_data: Option<SpawnGroupData>,
-) -> Option<SpawnGroupData> {
+) -> SpawnGroupData {
     mob.finalize_spawn_base();
     let mut rng = rand::rng();
     let entity = &mob.living_entity.entity;
@@ -145,7 +188,7 @@ pub fn finalize_spider_spawn(
             blend: false,
         });
     }
-    Some(group_data)
+    group_data
 }
 
 impl Mob for SpiderEntity {
@@ -154,7 +197,7 @@ impl Mob for SpiderEntity {
         world: &Arc<World>,
         group_data: Option<SpawnGroupData>,
     ) -> Option<SpawnGroupData> {
-        finalize_spider_spawn(&self.mob_entity, world, group_data)
+        Some(finalize_spider_spawn(&self.mob_entity, world, group_data))
     }
 
     fn get_mob_entity(&self) -> &MobEntity {
@@ -162,13 +205,10 @@ impl Mob for SpiderEntity {
     }
 
     fn mob_tick(&self, _caller: &dyn EntityBase) {
-        let entity = &self.mob_entity.living_entity.entity;
-        if !entity.is_alive() {
-            return;
-        }
-
-        let vel = entity.velocity.load();
-        let is_colliding_horizontally = vel.x.abs() < 1e-4 && vel.z.abs() < 1e-4;
-        self.set_climbing(is_colliding_horizontally);
+        tick_wall_climbing(
+            self,
+            &self.is_climbing,
+            pumpkin_data::tracked_data::spider::DATA_FLAGS_ID,
+        );
     }
 }
