@@ -1209,6 +1209,10 @@ impl LivingEntity {
     }
 
     #[expect(clippy::too_many_lines)]
+    pub fn add_effect_with_source(&self, effect: Effect, _source: Option<&dyn EntityBase>) {
+        self.add_effect(effect);
+    }
+
     pub fn add_effect(&self, effect: Effect) {
         if !self.can_be_affected(&effect) {
             return;

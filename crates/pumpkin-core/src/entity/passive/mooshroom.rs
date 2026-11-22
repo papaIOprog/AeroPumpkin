@@ -298,6 +298,8 @@ impl MooshroomEntity {
             self.spawn_feeding_particles(Particle::Smoke, 2);
         } else {
             item_stack.decrement_unless_creative(player.gamemode.load(), 1);
+            // In 1.21.1 `Particle::Effect` is a simple particle with no extra payload.
+            self.spawn_feeding_particles(Particle::Effect, 4);
             *self
                 .stew_effects
                 .lock()
