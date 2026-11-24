@@ -1,9 +1,7 @@
 use std::sync::Arc;
 
 use pumpkin_data::block_properties::{
-    CopperBulbLikeProperties, DoubleBlockHalf, MangroveRootsLikeProperties, OakDoorLikeProperties,
-    OakFenceLikeProperties, OakStairsLikeProperties, OakTrapdoorLikeProperties,
-    PrismarineSlabLikeProperties,
+    DoubleBlockHalf, MangroveRootsLikeProperties, OakDoorLikeProperties,
 };
 use pumpkin_data::tag::Taggable;
 use pumpkin_data::{Block, BlockId, BlockState, BlockStateId, Mirror, Rotation};
@@ -271,96 +269,18 @@ pub const fn get_chance_modifier(state: WeatherState) -> f32 {
     }
 }
 
-/// Converts a block state ID of `from_block` to the corresponding state ID of `to_block`, preserving all block properties.
-#[must_use]
-pub fn with_properties_of(
-    from_block: &Block,
-    from_state_id: BlockStateId,
-    to_block: &Block,
-) -> BlockStateId {
-    // 1. Full blocks without properties
-    if from_block == &Block::COPPER_BLOCK
-        || from_block == &Block::EXPOSED_COPPER
-        || from_block == &Block::WEATHERED_COPPER
-        || from_block == &Block::OXIDIZED_COPPER
-        || from_block == &Block::CUT_COPPER
-        || from_block == &Block::EXPOSED_CUT_COPPER
-        || from_block == &Block::WEATHERED_CUT_COPPER
-        || from_block == &Block::OXIDIZED_CUT_COPPER
-        || from_block == &Block::CHISELED_COPPER
-        || from_block == &Block::EXPOSED_CHISELED_COPPER
-        || from_block == &Block::WEATHERED_CHISELED_COPPER
-        || from_block == &Block::OXIDIZED_CHISELED_COPPER
-    {
-        return to_block.default_state.id;
-    }
-
-    // 2. Stairs
-    if from_block.has_tag(&pumpkin_data::tag::Block::MINECRAFT_STAIRS) {
-        let props = OakStairsLikeProperties::from_state_id(from_state_id);
-        return props.to_state_id(to_block);
-    }
-
-    // 3. Slabs
-    if from_block.has_tag(&pumpkin_data::tag::Block::MINECRAFT_SLABS) {
-        let props = PrismarineSlabLikeProperties::from_state_id(from_state_id);
-        return props.to_state_id(to_block);
-    }
-
-    // 4. Doors
-    if from_block.has_tag(&pumpkin_data::tag::Block::MINECRAFT_DOORS) {
-        let props = OakDoorLikeProperties::from_state_id(from_state_id);
-        return props.to_state_id(to_block);
-    }
-
-    // 5. Trapdoors
-    if from_block.has_tag(&pumpkin_data::tag::Block::MINECRAFT_TRAPDOORS) {
-        let props = OakTrapdoorLikeProperties::from_state_id(from_state_id);
-        return props.to_state_id(to_block);
-    }
-
-    // 6. Copper Bulbs
-    if from_block == &Block::COPPER_BULB
-        || from_block == &Block::EXPOSED_COPPER_BULB
-        || from_block == &Block::WEATHERED_COPPER_BULB
-        || from_block == &Block::OXIDIZED_COPPER_BULB
-    {
-        let props = CopperBulbLikeProperties::from_state_id(from_state_id);
-        return props.to_state_id(to_block);
-    }
-
-    // 7. Copper Grates
-    if from_block == &Block::COPPER_GRATE
-        || from_block == &Block::EXPOSED_COPPER_GRATE
-        || from_block == &Block::WEATHERED_COPPER_GRATE
-        || from_block == &Block::OXIDIZED_COPPER_GRATE
-    {
-        let props = MangroveRootsLikeProperties::from_state_id(from_state_id);
-        return props.to_state_id(to_block);
-    }
-
-    // Fallback: use relative state index
-    let offset = from_state_id
-        .as_u16()
-        .saturating_sub(from_block.default_state.id.as_u16()) as usize;
-    to_block
-        .states
-        .get(offset)
-        .map_or(to_block.default_state.id, |s| s.id)
-}
-
 /// Returns the next block state for a weathering copper block, preserving all properties.
 #[must_use]
 pub fn get_next_state(current_block: &Block, state_id: BlockStateId) -> Option<BlockStateId> {
     let next_block = get_next(current_block)?;
-    Some(with_properties_of(current_block, state_id, next_block))
+    Some(next_block.with_properties_of(current_block, state_id))
 }
 
 /// Returns the previous block state for a weathering copper block, preserving all properties.
 #[must_use]
 pub fn get_previous_state(current_block: &Block, state_id: BlockStateId) -> Option<BlockStateId> {
     let prev_block = get_previous(current_block)?;
-    Some(with_properties_of(current_block, state_id, prev_block))
+    Some(prev_block.with_properties_of(current_block, state_id))
 }
 
 /// Returns the first (unaffected) block state in this family, preserving all properties.
@@ -370,7 +290,7 @@ pub fn get_first_state(current_block: &Block, state_id: BlockStateId) -> BlockSt
         if first_block == current_block {
             state_id
         } else {
-            with_properties_of(current_block, state_id, first_block)
+            first_block.with_properties_of(current_block, state_id)
         }
     })
 }
@@ -455,7 +375,7 @@ pub fn change_over_time(world: &Arc<World>, position: &BlockPos, block: &Block) 
 
     // 5. Apply state change
     let current_state_id = world.get_block_state_id(position);
-    let new_state_id = with_properties_of(block, current_state_id, next_block);
+    let new_state_id = next_block.with_properties_of(block, current_state_id);
 
     world.set_block_state(position, new_state_id, BlockFlags::NOTIFY_ALL);
 
@@ -467,7 +387,7 @@ pub fn change_over_time(world: &Arc<World>, position: &BlockPos, block: &Block) 
             let top_pos = position.up();
             let (top_block, top_state_id) = world.get_block_and_state_id(&top_pos);
             if top_block == block {
-                let top_new_state_id = with_properties_of(top_block, top_state_id, next_block);
+                let top_new_state_id = next_block.with_properties_of(top_block, top_state_id);
                 world.set_block_state(&top_pos, top_new_state_id, BlockFlags::NOTIFY_ALL);
             }
         }

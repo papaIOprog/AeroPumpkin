@@ -14,7 +14,7 @@ pub enum BedRuleOption {
 pub struct BedRule {
     pub can_sleep: BedRuleOption,
     pub can_set_spawn: BedRuleOption,
-    pub explodes: bool,
+    pub destroy_on_use: bool,
 }
 impl BedRule {
     #[inline]
@@ -113,7 +113,7 @@ impl Dimension {
         bed_rule: BedRule {
             can_sleep: BedRuleOption::WhenDark,
             can_set_spawn: BedRuleOption::Always,
-            explodes: false,
+            destroy_on_use: false,
         },
         timelines: None,
     };
@@ -157,7 +157,7 @@ impl Dimension {
         bed_rule: BedRule {
             can_sleep: BedRuleOption::WhenDark,
             can_set_spawn: BedRuleOption::Always,
-            explodes: false,
+            destroy_on_use: false,
         },
         timelines: None,
     };
@@ -201,7 +201,7 @@ impl Dimension {
         bed_rule: BedRule {
             can_sleep: BedRuleOption::WhenDark,
             can_set_spawn: BedRuleOption::Always,
-            explodes: false,
+            destroy_on_use: false,
         },
         timelines: None,
     };
@@ -240,7 +240,7 @@ impl Dimension {
         bed_rule: BedRule {
             can_sleep: BedRuleOption::WhenDark,
             can_set_spawn: BedRuleOption::Always,
-            explodes: false,
+            destroy_on_use: false,
         },
         timelines: None,
     };

@@ -2,7 +2,7 @@
 use crate::block_state::PistonBehavior;
 use crate::{
     Block, BlockId, BlockState, BlockStateId,
-    blocks::{Flammable, ShapeOffset, ShapeOffsetType, SpawnFloorPredicate},
+    blocks::{Flammable, PropertySlot, ShapeOffset, ShapeOffsetType, SpawnFloorPredicate},
 };
 #[allow(
     clippy::wildcard_imports,
@@ -418,6 +418,580 @@ mod __random_ticks_bitset {
         ((RANDOM_TICKS_BITSET[index] >> bit) & 1) != 0
     }
 }
+pub const MAX_BLOCK_PROPERTIES: usize = 7usize;
+pub const AGE_15_VALUES: &[Property] = &[
+    Property::Age(0u8),
+    Property::Age(1u8),
+    Property::Age(2u8),
+    Property::Age(3u8),
+    Property::Age(4u8),
+    Property::Age(5u8),
+    Property::Age(6u8),
+    Property::Age(7u8),
+    Property::Age(8u8),
+    Property::Age(9u8),
+    Property::Age(10u8),
+    Property::Age(11u8),
+    Property::Age(12u8),
+    Property::Age(13u8),
+    Property::Age(14u8),
+    Property::Age(15u8),
+];
+pub const AGE_1_VALUES: &[Property] = &[Property::Age(0u8), Property::Age(1u8)];
+pub const AGE_25_VALUES: &[Property] = &[
+    Property::Age(0u8),
+    Property::Age(1u8),
+    Property::Age(2u8),
+    Property::Age(3u8),
+    Property::Age(4u8),
+    Property::Age(5u8),
+    Property::Age(6u8),
+    Property::Age(7u8),
+    Property::Age(8u8),
+    Property::Age(9u8),
+    Property::Age(10u8),
+    Property::Age(11u8),
+    Property::Age(12u8),
+    Property::Age(13u8),
+    Property::Age(14u8),
+    Property::Age(15u8),
+    Property::Age(16u8),
+    Property::Age(17u8),
+    Property::Age(18u8),
+    Property::Age(19u8),
+    Property::Age(20u8),
+    Property::Age(21u8),
+    Property::Age(22u8),
+    Property::Age(23u8),
+    Property::Age(24u8),
+    Property::Age(25u8),
+];
+pub const AGE_2_VALUES: &[Property] = &[Property::Age(0u8), Property::Age(1u8), Property::Age(2u8)];
+pub const AGE_3_VALUES: &[Property] = &[
+    Property::Age(0u8),
+    Property::Age(1u8),
+    Property::Age(2u8),
+    Property::Age(3u8),
+];
+pub const AGE_4_VALUES: &[Property] = &[
+    Property::Age(0u8),
+    Property::Age(1u8),
+    Property::Age(2u8),
+    Property::Age(3u8),
+    Property::Age(4u8),
+];
+pub const AGE_5_VALUES: &[Property] = &[
+    Property::Age(0u8),
+    Property::Age(1u8),
+    Property::Age(2u8),
+    Property::Age(3u8),
+    Property::Age(4u8),
+    Property::Age(5u8),
+];
+pub const AGE_7_VALUES: &[Property] = &[
+    Property::Age(0u8),
+    Property::Age(1u8),
+    Property::Age(2u8),
+    Property::Age(3u8),
+    Property::Age(4u8),
+    Property::Age(5u8),
+    Property::Age(6u8),
+    Property::Age(7u8),
+];
+pub const ATTACHED_VALUES: &[Property] = &[Property::Attached(true), Property::Attached(false)];
+pub const ATTACH_FACE_VALUES: &[Property] = &[
+    Property::Face(AttachFace::Floor),
+    Property::Face(AttachFace::Wall),
+    Property::Face(AttachFace::Ceiling),
+];
+pub const AXIS_VALUES: &[Property] = &[
+    Property::Axis(Axis::X),
+    Property::Axis(Axis::Y),
+    Property::Axis(Axis::Z),
+];
+pub const BAMBOO_LEAVES_VALUES: &[Property] = &[
+    Property::Leaves(BambooLeaves::None),
+    Property::Leaves(BambooLeaves::Small),
+    Property::Leaves(BambooLeaves::Large),
+];
+pub const BED_PART_VALUES: &[Property] =
+    &[Property::Part(BedPart::Head), Property::Part(BedPart::Foot)];
+pub const BELL_ATTACHMENT_VALUES: &[Property] = &[
+    Property::Attachment(BellAttachment::Floor),
+    Property::Attachment(BellAttachment::Ceiling),
+    Property::Attachment(BellAttachment::SingleWall),
+    Property::Attachment(BellAttachment::DoubleWall),
+];
+pub const BERRIES_VALUES: &[Property] = &[Property::Berries(true), Property::Berries(false)];
+pub const BITES_VALUES: &[Property] = &[
+    Property::Bites(0u8),
+    Property::Bites(1u8),
+    Property::Bites(2u8),
+    Property::Bites(3u8),
+    Property::Bites(4u8),
+    Property::Bites(5u8),
+    Property::Bites(6u8),
+];
+pub const BLOOM_VALUES: &[Property] = &[Property::Bloom(true), Property::Bloom(false)];
+pub const BOTTOM_VALUES: &[Property] = &[Property::Bottom(true), Property::Bottom(false)];
+pub const CANDLES_VALUES: &[Property] = &[
+    Property::Candles(1u8),
+    Property::Candles(2u8),
+    Property::Candles(3u8),
+    Property::Candles(4u8),
+];
+pub const CAN_SUMMON_VALUES: &[Property] = &[Property::CanSummon(true), Property::CanSummon(false)];
+pub const CHEST_TYPE_VALUES: &[Property] = &[
+    Property::ChestType(ChestType::Single),
+    Property::ChestType(ChestType::Left),
+    Property::ChestType(ChestType::Right),
+];
+pub const CONDITIONAL_VALUES: &[Property] =
+    &[Property::Conditional(true), Property::Conditional(false)];
+pub const CRACKED_VALUES: &[Property] = &[Property::Cracked(true), Property::Cracked(false)];
+pub const CRAFTING_VALUES: &[Property] = &[Property::Crafting(true), Property::Crafting(false)];
+pub const DELAY_VALUES: &[Property] = &[
+    Property::Delay(1u8),
+    Property::Delay(2u8),
+    Property::Delay(3u8),
+    Property::Delay(4u8),
+];
+pub const DISARMED_VALUES: &[Property] = &[Property::Disarmed(true), Property::Disarmed(false)];
+pub const DISTANCE_VALUES: &[Property] = &[
+    Property::Distance(1u8),
+    Property::Distance(2u8),
+    Property::Distance(3u8),
+    Property::Distance(4u8),
+    Property::Distance(5u8),
+    Property::Distance(6u8),
+    Property::Distance(7u8),
+];
+pub const DOOR_HINGE_VALUES: &[Property] = &[
+    Property::Hinge(DoorHinge::Left),
+    Property::Hinge(DoorHinge::Right),
+];
+pub const DOUBLE_BLOCK_HALF_VALUES: &[Property] = &[
+    Property::DoubleBlockHalf(DoubleBlockHalf::Upper),
+    Property::DoubleBlockHalf(DoubleBlockHalf::Lower),
+];
+pub const DOWN_VALUES: &[Property] = &[Property::Down(true), Property::Down(false)];
+pub const DRAG_VALUES: &[Property] = &[Property::Drag(true), Property::Drag(false)];
+pub const DUSTED_VALUES: &[Property] = &[
+    Property::Dusted(0u8),
+    Property::Dusted(1u8),
+    Property::Dusted(2u8),
+    Property::Dusted(3u8),
+];
+pub const EAST_REDSTONE_VALUES: &[Property] = &[
+    Property::EastRedstone(EastRedstone::Up),
+    Property::EastRedstone(EastRedstone::Side),
+    Property::EastRedstone(EastRedstone::None),
+];
+pub const EAST_VALUES: &[Property] = &[Property::East(true), Property::East(false)];
+pub const EAST_WALL_VALUES: &[Property] = &[
+    Property::EastWall(EastWall::None),
+    Property::EastWall(EastWall::Low),
+    Property::EastWall(EastWall::Tall),
+];
+pub const EGGS_VALUES: &[Property] = &[
+    Property::Eggs(1u8),
+    Property::Eggs(2u8),
+    Property::Eggs(3u8),
+    Property::Eggs(4u8),
+];
+pub const ENABLED_VALUES: &[Property] = &[Property::Enabled(true), Property::Enabled(false)];
+pub const EXTENDED_VALUES: &[Property] = &[Property::Extended(true), Property::Extended(false)];
+pub const EYE_VALUES: &[Property] = &[Property::Eye(true), Property::Eye(false)];
+pub const FACING_HOPPER_VALUES: &[Property] = &[
+    Property::Facing(Facing::Down),
+    Property::Facing(Facing::North),
+    Property::Facing(Facing::South),
+    Property::Facing(Facing::West),
+    Property::Facing(Facing::East),
+];
+pub const FACING_VALUES: &[Property] = &[
+    Property::Facing(Facing::North),
+    Property::Facing(Facing::East),
+    Property::Facing(Facing::South),
+    Property::Facing(Facing::West),
+    Property::Facing(Facing::Up),
+    Property::Facing(Facing::Down),
+];
+pub const FLOWER_AMOUNT_VALUES: &[Property] = &[
+    Property::FlowerAmount(1u8),
+    Property::FlowerAmount(2u8),
+    Property::FlowerAmount(3u8),
+    Property::FlowerAmount(4u8),
+];
+pub const HALF_VALUES: &[Property] = &[Property::Half(Half::Top), Property::Half(Half::Bottom)];
+pub const HANGING_VALUES: &[Property] = &[Property::Hanging(true), Property::Hanging(false)];
+pub const HAS_BOOK_VALUES: &[Property] = &[Property::HasBook(true), Property::HasBook(false)];
+pub const HAS_BOTTLE_0_VALUES: &[Property] =
+    &[Property::HasBottle0(true), Property::HasBottle0(false)];
+pub const HAS_BOTTLE_1_VALUES: &[Property] =
+    &[Property::HasBottle1(true), Property::HasBottle1(false)];
+pub const HAS_BOTTLE_2_VALUES: &[Property] =
+    &[Property::HasBottle2(true), Property::HasBottle2(false)];
+pub const HAS_RECORD_VALUES: &[Property] = &[Property::HasRecord(true), Property::HasRecord(false)];
+pub const HATCH_VALUES: &[Property] = &[
+    Property::Hatch(0u8),
+    Property::Hatch(1u8),
+    Property::Hatch(2u8),
+];
+pub const HORIZONTAL_AXIS_VALUES: &[Property] = &[Property::Axis(Axis::X), Property::Axis(Axis::Z)];
+pub const HORIZONTAL_FACING_VALUES: &[Property] = &[
+    Property::Facing(Facing::North),
+    Property::Facing(Facing::South),
+    Property::Facing(Facing::West),
+    Property::Facing(Facing::East),
+];
+pub const INVERTED_VALUES: &[Property] = &[Property::Inverted(true), Property::Inverted(false)];
+pub const IN_WALL_VALUES: &[Property] = &[Property::InWall(true), Property::InWall(false)];
+pub const LAYERS_VALUES: &[Property] = &[
+    Property::Layers(1u8),
+    Property::Layers(2u8),
+    Property::Layers(3u8),
+    Property::Layers(4u8),
+    Property::Layers(5u8),
+    Property::Layers(6u8),
+    Property::Layers(7u8),
+    Property::Layers(8u8),
+];
+pub const LEVEL_CAULDRON_VALUES: &[Property] = &[
+    Property::Level(1u8),
+    Property::Level(2u8),
+    Property::Level(3u8),
+];
+pub const LEVEL_COMPOSTER_VALUES: &[Property] = &[
+    Property::Level(0u8),
+    Property::Level(1u8),
+    Property::Level(2u8),
+    Property::Level(3u8),
+    Property::Level(4u8),
+    Property::Level(5u8),
+    Property::Level(6u8),
+    Property::Level(7u8),
+    Property::Level(8u8),
+];
+pub const LEVEL_HONEY_VALUES: &[Property] = &[
+    Property::HoneyLevel(0u8),
+    Property::HoneyLevel(1u8),
+    Property::HoneyLevel(2u8),
+    Property::HoneyLevel(3u8),
+    Property::HoneyLevel(4u8),
+    Property::HoneyLevel(5u8),
+];
+pub const LEVEL_VALUES: &[Property] = &[
+    Property::Level(0u8),
+    Property::Level(1u8),
+    Property::Level(2u8),
+    Property::Level(3u8),
+    Property::Level(4u8),
+    Property::Level(5u8),
+    Property::Level(6u8),
+    Property::Level(7u8),
+    Property::Level(8u8),
+    Property::Level(9u8),
+    Property::Level(10u8),
+    Property::Level(11u8),
+    Property::Level(12u8),
+    Property::Level(13u8),
+    Property::Level(14u8),
+    Property::Level(15u8),
+];
+pub const LIT_VALUES: &[Property] = &[Property::Lit(true), Property::Lit(false)];
+pub const LOCKED_VALUES: &[Property] = &[Property::Locked(true), Property::Locked(false)];
+pub const MODE_COMPARATOR_VALUES: &[Property] = &[
+    Property::ModeComparator(ModeComparator::Compare),
+    Property::ModeComparator(ModeComparator::Subtract),
+];
+pub const MOISTURE_VALUES: &[Property] = &[
+    Property::Moisture(0u8),
+    Property::Moisture(1u8),
+    Property::Moisture(2u8),
+    Property::Moisture(3u8),
+    Property::Moisture(4u8),
+    Property::Moisture(5u8),
+    Property::Moisture(6u8),
+    Property::Moisture(7u8),
+];
+pub const NORTH_REDSTONE_VALUES: &[Property] = &[
+    Property::NorthRedstone(NorthRedstone::Up),
+    Property::NorthRedstone(NorthRedstone::Side),
+    Property::NorthRedstone(NorthRedstone::None),
+];
+pub const NORTH_VALUES: &[Property] = &[Property::North(true), Property::North(false)];
+pub const NORTH_WALL_VALUES: &[Property] = &[
+    Property::NorthWall(NorthWall::None),
+    Property::NorthWall(NorthWall::Low),
+    Property::NorthWall(NorthWall::Tall),
+];
+pub const NOTEBLOCK_INSTRUMENT_VALUES: &[Property] = &[
+    Property::Instrument(NoteblockInstrument::Harp),
+    Property::Instrument(NoteblockInstrument::Basedrum),
+    Property::Instrument(NoteblockInstrument::Snare),
+    Property::Instrument(NoteblockInstrument::Hat),
+    Property::Instrument(NoteblockInstrument::Bass),
+    Property::Instrument(NoteblockInstrument::Flute),
+    Property::Instrument(NoteblockInstrument::Bell),
+    Property::Instrument(NoteblockInstrument::Guitar),
+    Property::Instrument(NoteblockInstrument::Chime),
+    Property::Instrument(NoteblockInstrument::Xylophone),
+    Property::Instrument(NoteblockInstrument::IronXylophone),
+    Property::Instrument(NoteblockInstrument::CowBell),
+    Property::Instrument(NoteblockInstrument::Didgeridoo),
+    Property::Instrument(NoteblockInstrument::Bit),
+    Property::Instrument(NoteblockInstrument::Banjo),
+    Property::Instrument(NoteblockInstrument::Pling),
+    Property::Instrument(NoteblockInstrument::Zombie),
+    Property::Instrument(NoteblockInstrument::Skeleton),
+    Property::Instrument(NoteblockInstrument::Creeper),
+    Property::Instrument(NoteblockInstrument::Dragon),
+    Property::Instrument(NoteblockInstrument::WitherSkeleton),
+    Property::Instrument(NoteblockInstrument::Piglin),
+    Property::Instrument(NoteblockInstrument::CustomHead),
+];
+pub const NOTE_VALUES: &[Property] = &[
+    Property::Note(0u8),
+    Property::Note(1u8),
+    Property::Note(2u8),
+    Property::Note(3u8),
+    Property::Note(4u8),
+    Property::Note(5u8),
+    Property::Note(6u8),
+    Property::Note(7u8),
+    Property::Note(8u8),
+    Property::Note(9u8),
+    Property::Note(10u8),
+    Property::Note(11u8),
+    Property::Note(12u8),
+    Property::Note(13u8),
+    Property::Note(14u8),
+    Property::Note(15u8),
+    Property::Note(16u8),
+    Property::Note(17u8),
+    Property::Note(18u8),
+    Property::Note(19u8),
+    Property::Note(20u8),
+    Property::Note(21u8),
+    Property::Note(22u8),
+    Property::Note(23u8),
+    Property::Note(24u8),
+];
+pub const OCCUPIED_VALUES: &[Property] = &[Property::Occupied(true), Property::Occupied(false)];
+pub const OMINOUS_VALUES: &[Property] = &[Property::Ominous(true), Property::Ominous(false)];
+pub const OPEN_VALUES: &[Property] = &[Property::Open(true), Property::Open(false)];
+pub const ORIENTATION_VALUES: &[Property] = &[
+    Property::Orientation(Orientation::DownEast),
+    Property::Orientation(Orientation::DownNorth),
+    Property::Orientation(Orientation::DownSouth),
+    Property::Orientation(Orientation::DownWest),
+    Property::Orientation(Orientation::UpEast),
+    Property::Orientation(Orientation::UpNorth),
+    Property::Orientation(Orientation::UpSouth),
+    Property::Orientation(Orientation::UpWest),
+    Property::Orientation(Orientation::WestUp),
+    Property::Orientation(Orientation::EastUp),
+    Property::Orientation(Orientation::NorthUp),
+    Property::Orientation(Orientation::SouthUp),
+];
+pub const PERSISTENT_VALUES: &[Property] =
+    &[Property::Persistent(true), Property::Persistent(false)];
+pub const PICKLES_VALUES: &[Property] = &[
+    Property::Pickles(1u8),
+    Property::Pickles(2u8),
+    Property::Pickles(3u8),
+    Property::Pickles(4u8),
+];
+pub const PISTON_TYPE_VALUES: &[Property] = &[
+    Property::PistonType(PistonType::Normal),
+    Property::PistonType(PistonType::Sticky),
+];
+pub const POWERED_VALUES: &[Property] = &[Property::Powered(true), Property::Powered(false)];
+pub const POWER_VALUES: &[Property] = &[
+    Property::Power(0u8),
+    Property::Power(1u8),
+    Property::Power(2u8),
+    Property::Power(3u8),
+    Property::Power(4u8),
+    Property::Power(5u8),
+    Property::Power(6u8),
+    Property::Power(7u8),
+    Property::Power(8u8),
+    Property::Power(9u8),
+    Property::Power(10u8),
+    Property::Power(11u8),
+    Property::Power(12u8),
+    Property::Power(13u8),
+    Property::Power(14u8),
+    Property::Power(15u8),
+];
+pub const RAIL_SHAPE_STRAIGHT_VALUES: &[Property] = &[
+    Property::RailShape(RailShape::NorthSouth),
+    Property::RailShape(RailShape::EastWest),
+    Property::RailShape(RailShape::AscendingEast),
+    Property::RailShape(RailShape::AscendingWest),
+    Property::RailShape(RailShape::AscendingNorth),
+    Property::RailShape(RailShape::AscendingSouth),
+];
+pub const RAIL_SHAPE_VALUES: &[Property] = &[
+    Property::RailShape(RailShape::NorthSouth),
+    Property::RailShape(RailShape::EastWest),
+    Property::RailShape(RailShape::AscendingEast),
+    Property::RailShape(RailShape::AscendingWest),
+    Property::RailShape(RailShape::AscendingNorth),
+    Property::RailShape(RailShape::AscendingSouth),
+    Property::RailShape(RailShape::SouthEast),
+    Property::RailShape(RailShape::SouthWest),
+    Property::RailShape(RailShape::NorthWest),
+    Property::RailShape(RailShape::NorthEast),
+];
+pub const RESPAWN_ANCHOR_CHARGES_VALUES: &[Property] = &[
+    Property::Charges(0u8),
+    Property::Charges(1u8),
+    Property::Charges(2u8),
+    Property::Charges(3u8),
+    Property::Charges(4u8),
+];
+pub const ROTATION_16_VALUES: &[Property] = &[
+    Property::Rotation(0u8),
+    Property::Rotation(1u8),
+    Property::Rotation(2u8),
+    Property::Rotation(3u8),
+    Property::Rotation(4u8),
+    Property::Rotation(5u8),
+    Property::Rotation(6u8),
+    Property::Rotation(7u8),
+    Property::Rotation(8u8),
+    Property::Rotation(9u8),
+    Property::Rotation(10u8),
+    Property::Rotation(11u8),
+    Property::Rotation(12u8),
+    Property::Rotation(13u8),
+    Property::Rotation(14u8),
+    Property::Rotation(15u8),
+];
+pub const SCULK_SENSOR_PHASE_VALUES: &[Property] = &[
+    Property::SculkSensorPhase(SculkSensorPhase::Inactive),
+    Property::SculkSensorPhase(SculkSensorPhase::Active),
+    Property::SculkSensorPhase(SculkSensorPhase::Cooldown),
+];
+pub const SHORT_VALUES: &[Property] = &[Property::Short(true), Property::Short(false)];
+pub const SHRIEKING_VALUES: &[Property] = &[Property::Shrieking(true), Property::Shrieking(false)];
+pub const SIGNAL_FIRE_VALUES: &[Property] =
+    &[Property::SignalFire(true), Property::SignalFire(false)];
+pub const SLAB_TYPE_VALUES: &[Property] = &[
+    Property::SlabType(SlabType::Top),
+    Property::SlabType(SlabType::Bottom),
+    Property::SlabType(SlabType::Double),
+];
+pub const SLOT_0_OCCUPIED_VALUES: &[Property] = &[
+    Property::Slot0Occupied(true),
+    Property::Slot0Occupied(false),
+];
+pub const SLOT_1_OCCUPIED_VALUES: &[Property] = &[
+    Property::Slot1Occupied(true),
+    Property::Slot1Occupied(false),
+];
+pub const SLOT_2_OCCUPIED_VALUES: &[Property] = &[
+    Property::Slot2Occupied(true),
+    Property::Slot2Occupied(false),
+];
+pub const SLOT_3_OCCUPIED_VALUES: &[Property] = &[
+    Property::Slot3Occupied(true),
+    Property::Slot3Occupied(false),
+];
+pub const SLOT_4_OCCUPIED_VALUES: &[Property] = &[
+    Property::Slot4Occupied(true),
+    Property::Slot4Occupied(false),
+];
+pub const SLOT_5_OCCUPIED_VALUES: &[Property] = &[
+    Property::Slot5Occupied(true),
+    Property::Slot5Occupied(false),
+];
+pub const SNOWY_VALUES: &[Property] = &[Property::Snowy(true), Property::Snowy(false)];
+pub const SOUTH_REDSTONE_VALUES: &[Property] = &[
+    Property::SouthRedstone(SouthRedstone::Up),
+    Property::SouthRedstone(SouthRedstone::Side),
+    Property::SouthRedstone(SouthRedstone::None),
+];
+pub const SOUTH_VALUES: &[Property] = &[Property::South(true), Property::South(false)];
+pub const SOUTH_WALL_VALUES: &[Property] = &[
+    Property::SouthWall(SouthWall::None),
+    Property::SouthWall(SouthWall::Low),
+    Property::SouthWall(SouthWall::Tall),
+];
+pub const SPELEOTHEM_THICKNESS_VALUES: &[Property] = &[
+    Property::Thickness(SpeleothemThickness::TipMerge),
+    Property::Thickness(SpeleothemThickness::Tip),
+    Property::Thickness(SpeleothemThickness::Frustum),
+    Property::Thickness(SpeleothemThickness::Middle),
+    Property::Thickness(SpeleothemThickness::Base),
+];
+pub const STABILITY_DISTANCE_VALUES: &[Property] = &[
+    Property::Distance(0u8),
+    Property::Distance(1u8),
+    Property::Distance(2u8),
+    Property::Distance(3u8),
+    Property::Distance(4u8),
+    Property::Distance(5u8),
+    Property::Distance(6u8),
+    Property::Distance(7u8),
+];
+pub const STAGE_VALUES: &[Property] = &[Property::Stage(0u8), Property::Stage(1u8)];
+pub const STAIRS_SHAPE_VALUES: &[Property] = &[
+    Property::StairsShape(StairsShape::Straight),
+    Property::StairsShape(StairsShape::InnerLeft),
+    Property::StairsShape(StairsShape::InnerRight),
+    Property::StairsShape(StairsShape::OuterLeft),
+    Property::StairsShape(StairsShape::OuterRight),
+];
+pub const STRUCTUREBLOCK_MODE_VALUES: &[Property] = &[
+    Property::StructureblockMode(StructureblockMode::Save),
+    Property::StructureblockMode(StructureblockMode::Load),
+    Property::StructureblockMode(StructureblockMode::Corner),
+    Property::StructureblockMode(StructureblockMode::Data),
+];
+pub const TILT_VALUES: &[Property] = &[
+    Property::Tilt(Tilt::None),
+    Property::Tilt(Tilt::Unstable),
+    Property::Tilt(Tilt::Partial),
+    Property::Tilt(Tilt::Full),
+];
+pub const TRIAL_SPAWNER_STATE_VALUES: &[Property] = &[
+    Property::TrialSpawnerState(TrialSpawnerState::Inactive),
+    Property::TrialSpawnerState(TrialSpawnerState::WaitingForPlayers),
+    Property::TrialSpawnerState(TrialSpawnerState::Active),
+    Property::TrialSpawnerState(TrialSpawnerState::WaitingForRewardEjection),
+    Property::TrialSpawnerState(TrialSpawnerState::EjectingReward),
+    Property::TrialSpawnerState(TrialSpawnerState::Cooldown),
+];
+pub const TRIGGERED_VALUES: &[Property] = &[Property::Triggered(true), Property::Triggered(false)];
+pub const UNSTABLE_VALUES: &[Property] = &[Property::Unstable(true), Property::Unstable(false)];
+pub const UP_VALUES: &[Property] = &[Property::Up(true), Property::Up(false)];
+pub const VAULT_STATE_VALUES: &[Property] = &[
+    Property::VaultState(VaultState::Inactive),
+    Property::VaultState(VaultState::Active),
+    Property::VaultState(VaultState::Unlocking),
+    Property::VaultState(VaultState::Ejecting),
+];
+pub const VERTICAL_DIRECTION_VALUES: &[Property] = &[
+    Property::VerticalDirection(VerticalDirection::Up),
+    Property::VerticalDirection(VerticalDirection::Down),
+];
+pub const WATERLOGGED_VALUES: &[Property] =
+    &[Property::Waterlogged(true), Property::Waterlogged(false)];
+pub const WEST_REDSTONE_VALUES: &[Property] = &[
+    Property::WestRedstone(WestRedstone::Up),
+    Property::WestRedstone(WestRedstone::Side),
+    Property::WestRedstone(WestRedstone::None),
+];
+pub const WEST_VALUES: &[Property] = &[Property::West(true), Property::West(false)];
+pub const WEST_WALL_VALUES: &[Property] = &[
+    Property::WestWall(WestWall::None),
+    Property::WestWall(WestWall::Low),
+    Property::WestWall(WestWall::Tall),
+];
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
 pub enum PropertyKey {
     Age,
@@ -383518,6 +384092,7 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[0],
         states: block_states(0, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -383533,6 +384108,7 @@ impl Block {
         item_id: 1,
         default_state: &mappings::BLOCK_STATES[1],
         states: block_states(1, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -383548,6 +384124,7 @@ impl Block {
         item_id: 2,
         default_state: &mappings::BLOCK_STATES[2],
         states: block_states(2, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -383563,6 +384140,7 @@ impl Block {
         item_id: 3,
         default_state: &mappings::BLOCK_STATES[3],
         states: block_states(3, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -383578,6 +384156,7 @@ impl Block {
         item_id: 4,
         default_state: &mappings::BLOCK_STATES[4],
         states: block_states(4, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -383593,6 +384172,7 @@ impl Block {
         item_id: 5,
         default_state: &mappings::BLOCK_STATES[5],
         states: block_states(5, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -383608,6 +384188,7 @@ impl Block {
         item_id: 6,
         default_state: &mappings::BLOCK_STATES[6],
         states: block_states(6, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -383623,6 +384204,7 @@ impl Block {
         item_id: 7,
         default_state: &mappings::BLOCK_STATES[7],
         states: block_states(7, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -383638,6 +384220,11 @@ impl Block {
         item_id: 27,
         default_state: &mappings::BLOCK_STATES[9],
         states: block_states(8, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Snowy,
+            stride: 1u16,
+            values: SNOWY_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -383653,6 +384240,7 @@ impl Block {
         item_id: 28,
         default_state: &mappings::BLOCK_STATES[10],
         states: block_states(10, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -383668,6 +384256,7 @@ impl Block {
         item_id: 29,
         default_state: &mappings::BLOCK_STATES[11],
         states: block_states(11, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -383683,6 +384272,11 @@ impl Block {
         item_id: 30,
         default_state: &mappings::BLOCK_STATES[13],
         states: block_states(12, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Snowy,
+            stride: 1u16,
+            values: SNOWY_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -383698,6 +384292,7 @@ impl Block {
         item_id: 35,
         default_state: &mappings::BLOCK_STATES[14],
         states: block_states(14, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -383713,6 +384308,7 @@ impl Block {
         item_id: 36,
         default_state: &mappings::BLOCK_STATES[15],
         states: block_states(15, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 20u8,
@@ -383731,6 +384327,7 @@ impl Block {
         item_id: 37,
         default_state: &mappings::BLOCK_STATES[16],
         states: block_states(16, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 20u8,
@@ -383749,6 +384346,7 @@ impl Block {
         item_id: 38,
         default_state: &mappings::BLOCK_STATES[17],
         states: block_states(17, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 20u8,
@@ -383767,6 +384365,7 @@ impl Block {
         item_id: 39,
         default_state: &mappings::BLOCK_STATES[18],
         states: block_states(18, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 20u8,
@@ -383785,6 +384384,7 @@ impl Block {
         item_id: 40,
         default_state: &mappings::BLOCK_STATES[19],
         states: block_states(19, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 20u8,
@@ -383803,6 +384403,7 @@ impl Block {
         item_id: 41,
         default_state: &mappings::BLOCK_STATES[20],
         states: block_states(20, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 20u8,
@@ -383821,6 +384422,7 @@ impl Block {
         item_id: 42,
         default_state: &mappings::BLOCK_STATES[21],
         states: block_states(21, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 20u8,
@@ -383839,6 +384441,7 @@ impl Block {
         item_id: 43,
         default_state: &mappings::BLOCK_STATES[22],
         states: block_states(22, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 20u8,
@@ -383857,6 +384460,7 @@ impl Block {
         item_id: 44,
         default_state: &mappings::BLOCK_STATES[23],
         states: block_states(23, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 20u8,
@@ -383875,6 +384479,7 @@ impl Block {
         item_id: 47,
         default_state: &mappings::BLOCK_STATES[24],
         states: block_states(24, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 20u8,
@@ -383893,6 +384498,11 @@ impl Block {
         item_id: 48,
         default_state: &mappings::BLOCK_STATES[25],
         states: block_states(25, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Stage,
+            stride: 1u16,
+            values: STAGE_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -383908,6 +384518,11 @@ impl Block {
         item_id: 49,
         default_state: &mappings::BLOCK_STATES[27],
         states: block_states(27, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Stage,
+            stride: 1u16,
+            values: STAGE_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -383923,6 +384538,11 @@ impl Block {
         item_id: 50,
         default_state: &mappings::BLOCK_STATES[29],
         states: block_states(29, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Stage,
+            stride: 1u16,
+            values: STAGE_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -383938,6 +384558,11 @@ impl Block {
         item_id: 51,
         default_state: &mappings::BLOCK_STATES[31],
         states: block_states(31, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Stage,
+            stride: 1u16,
+            values: STAGE_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -383953,6 +384578,11 @@ impl Block {
         item_id: 52,
         default_state: &mappings::BLOCK_STATES[33],
         states: block_states(33, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Stage,
+            stride: 1u16,
+            values: STAGE_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -383968,6 +384598,11 @@ impl Block {
         item_id: 53,
         default_state: &mappings::BLOCK_STATES[35],
         states: block_states(35, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Stage,
+            stride: 1u16,
+            values: STAGE_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -383983,6 +384618,11 @@ impl Block {
         item_id: 54,
         default_state: &mappings::BLOCK_STATES[37],
         states: block_states(37, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Stage,
+            stride: 1u16,
+            values: STAGE_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -383998,6 +384638,28 @@ impl Block {
         item_id: 55,
         default_state: &mappings::BLOCK_STATES[44],
         states: block_states(39, 40),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Age,
+                stride: 8u16,
+                values: AGE_4_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Hanging,
+                stride: 4u16,
+                values: HANGING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Stage,
+                stride: 2u16,
+                values: STAGE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -384013,6 +384675,7 @@ impl Block {
         item_id: 56,
         default_state: &mappings::BLOCK_STATES[79],
         states: block_states(79, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -384028,6 +384691,11 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[80],
         states: block_states(80, 16),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Level,
+            stride: 1u16,
+            values: LEVEL_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -384043,6 +384711,11 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[96],
         states: block_states(96, 16),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Level,
+            stride: 1u16,
+            values: LEVEL_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -384058,6 +384731,7 @@ impl Block {
         item_id: 57,
         default_state: &mappings::BLOCK_STATES[112],
         states: block_states(112, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -384073,6 +384747,11 @@ impl Block {
         item_id: 58,
         default_state: &mappings::BLOCK_STATES[113],
         states: block_states(113, 4),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Dusted,
+            stride: 1u16,
+            values: DUSTED_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -384088,6 +384767,7 @@ impl Block {
         item_id: 60,
         default_state: &mappings::BLOCK_STATES[117],
         states: block_states(117, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -384103,6 +384783,7 @@ impl Block {
         item_id: 61,
         default_state: &mappings::BLOCK_STATES[118],
         states: block_states(118, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -384118,6 +384799,11 @@ impl Block {
         item_id: 59,
         default_state: &mappings::BLOCK_STATES[119],
         states: block_states(119, 4),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Dusted,
+            stride: 1u16,
+            values: DUSTED_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -384133,6 +384819,7 @@ impl Block {
         item_id: 68,
         default_state: &mappings::BLOCK_STATES[123],
         states: block_states(123, 1),
+        property_slots: &[],
         flammable: None,
         experience: Some(Experience {
             experience: IntProvider::Constant(0i32),
@@ -384150,6 +384837,7 @@ impl Block {
         item_id: 69,
         default_state: &mappings::BLOCK_STATES[124],
         states: block_states(124, 1),
+        property_slots: &[],
         flammable: None,
         experience: Some(Experience {
             experience: IntProvider::Constant(0i32),
@@ -384167,6 +384855,7 @@ impl Block {
         item_id: 64,
         default_state: &mappings::BLOCK_STATES[125],
         states: block_states(125, 1),
+        property_slots: &[],
         flammable: None,
         experience: Some(Experience {
             experience: IntProvider::Constant(0i32),
@@ -384184,6 +384873,7 @@ impl Block {
         item_id: 65,
         default_state: &mappings::BLOCK_STATES[126],
         states: block_states(126, 1),
+        property_slots: &[],
         flammable: None,
         experience: Some(Experience {
             experience: IntProvider::Constant(0i32),
@@ -384201,6 +384891,7 @@ impl Block {
         item_id: 62,
         default_state: &mappings::BLOCK_STATES[127],
         states: block_states(127, 1),
+        property_slots: &[],
         flammable: None,
         experience: Some(Experience {
             experience: IntProvider::Object(NormalIntProvider::Uniform(UniformIntProvider {
@@ -384221,6 +384912,7 @@ impl Block {
         item_id: 63,
         default_state: &mappings::BLOCK_STATES[128],
         states: block_states(128, 1),
+        property_slots: &[],
         flammable: None,
         experience: Some(Experience {
             experience: IntProvider::Object(NormalIntProvider::Uniform(UniformIntProvider {
@@ -384241,6 +384933,7 @@ impl Block {
         item_id: 78,
         default_state: &mappings::BLOCK_STATES[129],
         states: block_states(129, 1),
+        property_slots: &[],
         flammable: None,
         experience: Some(Experience {
             experience: IntProvider::Object(NormalIntProvider::Uniform(UniformIntProvider {
@@ -384261,6 +384954,11 @@ impl Block {
         item_id: 132,
         default_state: &mappings::BLOCK_STATES[131],
         states: block_states(130, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 5u8,
@@ -384279,6 +384977,11 @@ impl Block {
         item_id: 133,
         default_state: &mappings::BLOCK_STATES[134],
         states: block_states(133, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 5u8,
@@ -384297,6 +385000,11 @@ impl Block {
         item_id: 134,
         default_state: &mappings::BLOCK_STATES[137],
         states: block_states(136, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 5u8,
@@ -384315,6 +385023,11 @@ impl Block {
         item_id: 135,
         default_state: &mappings::BLOCK_STATES[140],
         states: block_states(139, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 5u8,
@@ -384333,6 +385046,11 @@ impl Block {
         item_id: 136,
         default_state: &mappings::BLOCK_STATES[143],
         states: block_states(142, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 5u8,
@@ -384351,6 +385069,11 @@ impl Block {
         item_id: 137,
         default_state: &mappings::BLOCK_STATES[146],
         states: block_states(145, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 5u8,
@@ -384369,6 +385092,11 @@ impl Block {
         item_id: 138,
         default_state: &mappings::BLOCK_STATES[149],
         states: block_states(148, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 5u8,
@@ -384387,6 +385115,11 @@ impl Block {
         item_id: 139,
         default_state: &mappings::BLOCK_STATES[152],
         states: block_states(151, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 5u8,
@@ -384405,6 +385138,11 @@ impl Block {
         item_id: 140,
         default_state: &mappings::BLOCK_STATES[155],
         states: block_states(154, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Waterlogged,
+            stride: 1u16,
+            values: WATERLOGGED_VALUES,
+        }],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 20u8,
@@ -384423,6 +385161,11 @@ impl Block {
         item_id: 141,
         default_state: &mappings::BLOCK_STATES[157],
         states: block_states(156, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -384438,6 +385181,11 @@ impl Block {
         item_id: 144,
         default_state: &mappings::BLOCK_STATES[160],
         states: block_states(159, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 5u8,
@@ -384456,6 +385204,11 @@ impl Block {
         item_id: 146,
         default_state: &mappings::BLOCK_STATES[163],
         states: block_states(162, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 5u8,
@@ -384474,6 +385227,11 @@ impl Block {
         item_id: 147,
         default_state: &mappings::BLOCK_STATES[166],
         states: block_states(165, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 5u8,
@@ -384492,6 +385250,11 @@ impl Block {
         item_id: 148,
         default_state: &mappings::BLOCK_STATES[169],
         states: block_states(168, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 5u8,
@@ -384510,6 +385273,11 @@ impl Block {
         item_id: 149,
         default_state: &mappings::BLOCK_STATES[172],
         states: block_states(171, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 5u8,
@@ -384528,6 +385296,11 @@ impl Block {
         item_id: 150,
         default_state: &mappings::BLOCK_STATES[175],
         states: block_states(174, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 5u8,
@@ -384546,6 +385319,11 @@ impl Block {
         item_id: 151,
         default_state: &mappings::BLOCK_STATES[178],
         states: block_states(177, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 5u8,
@@ -384564,6 +385342,11 @@ impl Block {
         item_id: 145,
         default_state: &mappings::BLOCK_STATES[181],
         states: block_states(180, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 5u8,
@@ -384582,6 +385365,11 @@ impl Block {
         item_id: 152,
         default_state: &mappings::BLOCK_STATES[184],
         states: block_states(183, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 5u8,
@@ -384600,6 +385388,11 @@ impl Block {
         item_id: 165,
         default_state: &mappings::BLOCK_STATES[187],
         states: block_states(186, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 5u8,
@@ -384618,6 +385411,11 @@ impl Block {
         item_id: 166,
         default_state: &mappings::BLOCK_STATES[190],
         states: block_states(189, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 5u8,
@@ -384636,6 +385434,11 @@ impl Block {
         item_id: 167,
         default_state: &mappings::BLOCK_STATES[193],
         states: block_states(192, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 5u8,
@@ -384654,6 +385457,11 @@ impl Block {
         item_id: 168,
         default_state: &mappings::BLOCK_STATES[196],
         states: block_states(195, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 5u8,
@@ -384672,6 +385480,11 @@ impl Block {
         item_id: 169,
         default_state: &mappings::BLOCK_STATES[199],
         states: block_states(198, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 5u8,
@@ -384690,6 +385503,11 @@ impl Block {
         item_id: 170,
         default_state: &mappings::BLOCK_STATES[202],
         states: block_states(201, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 5u8,
@@ -384708,6 +385526,11 @@ impl Block {
         item_id: 171,
         default_state: &mappings::BLOCK_STATES[205],
         states: block_states(204, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 5u8,
@@ -384726,6 +385549,11 @@ impl Block {
         item_id: 172,
         default_state: &mappings::BLOCK_STATES[208],
         states: block_states(207, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 5u8,
@@ -384744,6 +385572,11 @@ impl Block {
         item_id: 173,
         default_state: &mappings::BLOCK_STATES[211],
         states: block_states(210, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 5u8,
@@ -384762,6 +385595,11 @@ impl Block {
         item_id: 155,
         default_state: &mappings::BLOCK_STATES[214],
         states: block_states(213, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 5u8,
@@ -384780,6 +385618,11 @@ impl Block {
         item_id: 156,
         default_state: &mappings::BLOCK_STATES[217],
         states: block_states(216, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 5u8,
@@ -384798,6 +385641,11 @@ impl Block {
         item_id: 157,
         default_state: &mappings::BLOCK_STATES[220],
         states: block_states(219, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 5u8,
@@ -384816,6 +385664,11 @@ impl Block {
         item_id: 158,
         default_state: &mappings::BLOCK_STATES[223],
         states: block_states(222, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 5u8,
@@ -384834,6 +385687,11 @@ impl Block {
         item_id: 159,
         default_state: &mappings::BLOCK_STATES[226],
         states: block_states(225, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 5u8,
@@ -384852,6 +385710,11 @@ impl Block {
         item_id: 160,
         default_state: &mappings::BLOCK_STATES[229],
         states: block_states(228, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 5u8,
@@ -384870,6 +385733,11 @@ impl Block {
         item_id: 161,
         default_state: &mappings::BLOCK_STATES[232],
         states: block_states(231, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 5u8,
@@ -384888,6 +385756,11 @@ impl Block {
         item_id: 162,
         default_state: &mappings::BLOCK_STATES[235],
         states: block_states(234, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 5u8,
@@ -384906,6 +385779,23 @@ impl Block {
         item_id: 176,
         default_state: &mappings::BLOCK_STATES[264],
         states: block_states(237, 28),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Distance,
+                stride: 4u16,
+                values: DISTANCE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Persistent,
+                stride: 2u16,
+                values: PERSISTENT_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 30u8,
             burn_chance: 60u8,
@@ -384924,6 +385814,23 @@ impl Block {
         item_id: 177,
         default_state: &mappings::BLOCK_STATES[292],
         states: block_states(265, 28),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Distance,
+                stride: 4u16,
+                values: DISTANCE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Persistent,
+                stride: 2u16,
+                values: PERSISTENT_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 30u8,
             burn_chance: 60u8,
@@ -384942,6 +385849,23 @@ impl Block {
         item_id: 178,
         default_state: &mappings::BLOCK_STATES[320],
         states: block_states(293, 28),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Distance,
+                stride: 4u16,
+                values: DISTANCE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Persistent,
+                stride: 2u16,
+                values: PERSISTENT_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 30u8,
             burn_chance: 60u8,
@@ -384960,6 +385884,23 @@ impl Block {
         item_id: 179,
         default_state: &mappings::BLOCK_STATES[348],
         states: block_states(321, 28),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Distance,
+                stride: 4u16,
+                values: DISTANCE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Persistent,
+                stride: 2u16,
+                values: PERSISTENT_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 30u8,
             burn_chance: 60u8,
@@ -384978,6 +385919,23 @@ impl Block {
         item_id: 180,
         default_state: &mappings::BLOCK_STATES[376],
         states: block_states(349, 28),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Distance,
+                stride: 4u16,
+                values: DISTANCE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Persistent,
+                stride: 2u16,
+                values: PERSISTENT_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 30u8,
             burn_chance: 60u8,
@@ -384996,6 +385954,23 @@ impl Block {
         item_id: 181,
         default_state: &mappings::BLOCK_STATES[404],
         states: block_states(377, 28),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Distance,
+                stride: 4u16,
+                values: DISTANCE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Persistent,
+                stride: 2u16,
+                values: PERSISTENT_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 30u8,
             burn_chance: 60u8,
@@ -385014,6 +385989,23 @@ impl Block {
         item_id: 182,
         default_state: &mappings::BLOCK_STATES[432],
         states: block_states(405, 28),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Distance,
+                stride: 4u16,
+                values: DISTANCE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Persistent,
+                stride: 2u16,
+                values: PERSISTENT_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 30u8,
             burn_chance: 60u8,
@@ -385032,6 +386024,23 @@ impl Block {
         item_id: 183,
         default_state: &mappings::BLOCK_STATES[460],
         states: block_states(433, 28),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Distance,
+                stride: 4u16,
+                values: DISTANCE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Persistent,
+                stride: 2u16,
+                values: PERSISTENT_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 30u8,
             burn_chance: 60u8,
@@ -385050,6 +386059,23 @@ impl Block {
         item_id: 184,
         default_state: &mappings::BLOCK_STATES[488],
         states: block_states(461, 28),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Distance,
+                stride: 4u16,
+                values: DISTANCE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Persistent,
+                stride: 2u16,
+                values: PERSISTENT_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 30u8,
             burn_chance: 60u8,
@@ -385068,6 +386094,23 @@ impl Block {
         item_id: 185,
         default_state: &mappings::BLOCK_STATES[516],
         states: block_states(489, 28),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Distance,
+                stride: 4u16,
+                values: DISTANCE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Persistent,
+                stride: 2u16,
+                values: PERSISTENT_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 30u8,
             burn_chance: 60u8,
@@ -385086,6 +386129,7 @@ impl Block {
         item_id: 186,
         default_state: &mappings::BLOCK_STATES[517],
         states: block_states(517, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -385101,6 +386145,7 @@ impl Block {
         item_id: 187,
         default_state: &mappings::BLOCK_STATES[518],
         states: block_states(518, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -385116,6 +386161,7 @@ impl Block {
         item_id: 188,
         default_state: &mappings::BLOCK_STATES[519],
         states: block_states(519, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -385131,6 +386177,7 @@ impl Block {
         item_id: 74,
         default_state: &mappings::BLOCK_STATES[520],
         states: block_states(520, 1),
+        property_slots: &[],
         flammable: None,
         experience: Some(Experience {
             experience: IntProvider::Object(NormalIntProvider::Uniform(UniformIntProvider {
@@ -385151,6 +386198,7 @@ impl Block {
         item_id: 75,
         default_state: &mappings::BLOCK_STATES[521],
         states: block_states(521, 1),
+        property_slots: &[],
         flammable: None,
         experience: Some(Experience {
             experience: IntProvider::Object(NormalIntProvider::Uniform(UniformIntProvider {
@@ -385171,6 +386219,7 @@ impl Block {
         item_id: 190,
         default_state: &mappings::BLOCK_STATES[522],
         states: block_states(522, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -385186,6 +386235,18 @@ impl Block {
         item_id: 668,
         default_state: &mappings::BLOCK_STATES[524],
         states: block_states(523, 12),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Triggered,
+                stride: 1u16,
+                values: TRIGGERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -385201,6 +386262,7 @@ impl Block {
         item_id: 191,
         default_state: &mappings::BLOCK_STATES[535],
         states: block_states(535, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -385216,6 +386278,7 @@ impl Block {
         item_id: 192,
         default_state: &mappings::BLOCK_STATES[536],
         states: block_states(536, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -385231,6 +386294,7 @@ impl Block {
         item_id: 193,
         default_state: &mappings::BLOCK_STATES[537],
         states: block_states(537, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -385246,6 +386310,23 @@ impl Block {
         item_id: 681,
         default_state: &mappings::BLOCK_STATES[539],
         states: block_states(538, 1150),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Instrument,
+                stride: 50u16,
+                values: NOTEBLOCK_INSTRUMENT_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Note,
+                stride: 2u16,
+                values: NOTE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -385261,6 +386342,23 @@ impl Block {
         item_id: 964,
         default_state: &mappings::BLOCK_STATES[1691],
         states: block_states(1688, 16),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 4u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Occupied,
+                stride: 2u16,
+                values: OCCUPIED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Part,
+                stride: 1u16,
+                values: BED_PART_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -385276,6 +386374,23 @@ impl Block {
         item_id: 965,
         default_state: &mappings::BLOCK_STATES[1707],
         states: block_states(1704, 16),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 4u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Occupied,
+                stride: 2u16,
+                values: OCCUPIED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Part,
+                stride: 1u16,
+                values: BED_PART_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -385291,6 +386406,23 @@ impl Block {
         item_id: 966,
         default_state: &mappings::BLOCK_STATES[1723],
         states: block_states(1720, 16),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 4u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Occupied,
+                stride: 2u16,
+                values: OCCUPIED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Part,
+                stride: 1u16,
+                values: BED_PART_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -385306,6 +386438,23 @@ impl Block {
         item_id: 967,
         default_state: &mappings::BLOCK_STATES[1739],
         states: block_states(1736, 16),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 4u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Occupied,
+                stride: 2u16,
+                values: OCCUPIED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Part,
+                stride: 1u16,
+                values: BED_PART_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -385321,6 +386470,23 @@ impl Block {
         item_id: 968,
         default_state: &mappings::BLOCK_STATES[1755],
         states: block_states(1752, 16),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 4u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Occupied,
+                stride: 2u16,
+                values: OCCUPIED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Part,
+                stride: 1u16,
+                values: BED_PART_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -385336,6 +386502,23 @@ impl Block {
         item_id: 969,
         default_state: &mappings::BLOCK_STATES[1771],
         states: block_states(1768, 16),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 4u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Occupied,
+                stride: 2u16,
+                values: OCCUPIED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Part,
+                stride: 1u16,
+                values: BED_PART_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -385351,6 +386534,23 @@ impl Block {
         item_id: 970,
         default_state: &mappings::BLOCK_STATES[1787],
         states: block_states(1784, 16),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 4u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Occupied,
+                stride: 2u16,
+                values: OCCUPIED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Part,
+                stride: 1u16,
+                values: BED_PART_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -385366,6 +386566,23 @@ impl Block {
         item_id: 971,
         default_state: &mappings::BLOCK_STATES[1803],
         states: block_states(1800, 16),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 4u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Occupied,
+                stride: 2u16,
+                values: OCCUPIED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Part,
+                stride: 1u16,
+                values: BED_PART_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -385381,6 +386598,23 @@ impl Block {
         item_id: 972,
         default_state: &mappings::BLOCK_STATES[1819],
         states: block_states(1816, 16),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 4u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Occupied,
+                stride: 2u16,
+                values: OCCUPIED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Part,
+                stride: 1u16,
+                values: BED_PART_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -385396,6 +386630,23 @@ impl Block {
         item_id: 973,
         default_state: &mappings::BLOCK_STATES[1835],
         states: block_states(1832, 16),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 4u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Occupied,
+                stride: 2u16,
+                values: OCCUPIED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Part,
+                stride: 1u16,
+                values: BED_PART_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -385411,6 +386662,23 @@ impl Block {
         item_id: 974,
         default_state: &mappings::BLOCK_STATES[1851],
         states: block_states(1848, 16),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 4u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Occupied,
+                stride: 2u16,
+                values: OCCUPIED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Part,
+                stride: 1u16,
+                values: BED_PART_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -385426,6 +386694,23 @@ impl Block {
         item_id: 975,
         default_state: &mappings::BLOCK_STATES[1867],
         states: block_states(1864, 16),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 4u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Occupied,
+                stride: 2u16,
+                values: OCCUPIED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Part,
+                stride: 1u16,
+                values: BED_PART_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -385441,6 +386726,23 @@ impl Block {
         item_id: 976,
         default_state: &mappings::BLOCK_STATES[1883],
         states: block_states(1880, 16),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 4u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Occupied,
+                stride: 2u16,
+                values: OCCUPIED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Part,
+                stride: 1u16,
+                values: BED_PART_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -385456,6 +386758,23 @@ impl Block {
         item_id: 977,
         default_state: &mappings::BLOCK_STATES[1899],
         states: block_states(1896, 16),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 4u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Occupied,
+                stride: 2u16,
+                values: OCCUPIED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Part,
+                stride: 1u16,
+                values: BED_PART_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -385471,6 +386790,23 @@ impl Block {
         item_id: 978,
         default_state: &mappings::BLOCK_STATES[1915],
         states: block_states(1912, 16),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 4u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Occupied,
+                stride: 2u16,
+                values: OCCUPIED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Part,
+                stride: 1u16,
+                values: BED_PART_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -385486,6 +386822,23 @@ impl Block {
         item_id: 979,
         default_state: &mappings::BLOCK_STATES[1931],
         states: block_states(1928, 16),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 4u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Occupied,
+                stride: 2u16,
+                values: OCCUPIED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Part,
+                stride: 1u16,
+                values: BED_PART_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -385501,6 +386854,23 @@ impl Block {
         item_id: 761,
         default_state: &mappings::BLOCK_STATES[1957],
         states: block_states(1944, 24),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 12u16,
+                values: POWERED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: RAIL_SHAPE_STRAIGHT_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -385516,6 +386886,23 @@ impl Block {
         item_id: 762,
         default_state: &mappings::BLOCK_STATES[1981],
         states: block_states(1968, 24),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 12u16,
+                values: POWERED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: RAIL_SHAPE_STRAIGHT_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -385531,6 +386918,18 @@ impl Block {
         item_id: 663,
         default_state: &mappings::BLOCK_STATES[1998],
         states: block_states(1992, 12),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Extended,
+                stride: 6u16,
+                values: EXTENDED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 1u16,
+                values: FACING_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -385546,6 +386945,7 @@ impl Block {
         item_id: 194,
         default_state: &mappings::BLOCK_STATES[2004],
         states: block_states(2004, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -385561,6 +386961,7 @@ impl Block {
         item_id: 195,
         default_state: &mappings::BLOCK_STATES[2005],
         states: block_states(2005, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 60u8,
             burn_chance: 100u8,
@@ -385579,6 +386980,7 @@ impl Block {
         item_id: 196,
         default_state: &mappings::BLOCK_STATES[2006],
         states: block_states(2006, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 60u8,
             burn_chance: 100u8,
@@ -385597,6 +386999,7 @@ impl Block {
         item_id: 199,
         default_state: &mappings::BLOCK_STATES[2007],
         states: block_states(2007, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 60u8,
             burn_chance: 100u8,
@@ -385615,6 +387018,7 @@ impl Block {
         item_id: 200,
         default_state: &mappings::BLOCK_STATES[2008],
         states: block_states(2008, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -385630,6 +387034,11 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[2010],
         states: block_states(2009, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Half,
+            stride: 1u16,
+            values: DOUBLE_BLOCK_HALF_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -385645,6 +387054,18 @@ impl Block {
         item_id: 662,
         default_state: &mappings::BLOCK_STATES[2017],
         states: block_states(2011, 12),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Extended,
+                stride: 6u16,
+                values: EXTENDED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 1u16,
+                values: FACING_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -385660,6 +387081,23 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[2025],
         states: block_states(2023, 24),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 4u16,
+                values: FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Short,
+                stride: 2u16,
+                values: SHORT_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 1u16,
+                values: PISTON_TYPE_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -385675,6 +387113,7 @@ impl Block {
         item_id: 202,
         default_state: &mappings::BLOCK_STATES[2047],
         states: block_states(2047, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 30u8,
             burn_chance: 60u8,
@@ -385693,6 +387132,7 @@ impl Block {
         item_id: 203,
         default_state: &mappings::BLOCK_STATES[2048],
         states: block_states(2048, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 30u8,
             burn_chance: 60u8,
@@ -385711,6 +387151,7 @@ impl Block {
         item_id: 204,
         default_state: &mappings::BLOCK_STATES[2049],
         states: block_states(2049, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 30u8,
             burn_chance: 60u8,
@@ -385729,6 +387170,7 @@ impl Block {
         item_id: 205,
         default_state: &mappings::BLOCK_STATES[2050],
         states: block_states(2050, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 30u8,
             burn_chance: 60u8,
@@ -385747,6 +387189,7 @@ impl Block {
         item_id: 206,
         default_state: &mappings::BLOCK_STATES[2051],
         states: block_states(2051, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 30u8,
             burn_chance: 60u8,
@@ -385765,6 +387208,7 @@ impl Block {
         item_id: 207,
         default_state: &mappings::BLOCK_STATES[2052],
         states: block_states(2052, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 30u8,
             burn_chance: 60u8,
@@ -385783,6 +387227,7 @@ impl Block {
         item_id: 208,
         default_state: &mappings::BLOCK_STATES[2053],
         states: block_states(2053, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 30u8,
             burn_chance: 60u8,
@@ -385801,6 +387246,7 @@ impl Block {
         item_id: 209,
         default_state: &mappings::BLOCK_STATES[2054],
         states: block_states(2054, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 30u8,
             burn_chance: 60u8,
@@ -385819,6 +387265,7 @@ impl Block {
         item_id: 210,
         default_state: &mappings::BLOCK_STATES[2055],
         states: block_states(2055, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 30u8,
             burn_chance: 60u8,
@@ -385837,6 +387284,7 @@ impl Block {
         item_id: 211,
         default_state: &mappings::BLOCK_STATES[2056],
         states: block_states(2056, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 30u8,
             burn_chance: 60u8,
@@ -385855,6 +387303,7 @@ impl Block {
         item_id: 212,
         default_state: &mappings::BLOCK_STATES[2057],
         states: block_states(2057, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 30u8,
             burn_chance: 60u8,
@@ -385873,6 +387322,7 @@ impl Block {
         item_id: 213,
         default_state: &mappings::BLOCK_STATES[2058],
         states: block_states(2058, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 30u8,
             burn_chance: 60u8,
@@ -385891,6 +387341,7 @@ impl Block {
         item_id: 214,
         default_state: &mappings::BLOCK_STATES[2059],
         states: block_states(2059, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 30u8,
             burn_chance: 60u8,
@@ -385909,6 +387360,7 @@ impl Block {
         item_id: 215,
         default_state: &mappings::BLOCK_STATES[2060],
         states: block_states(2060, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 30u8,
             burn_chance: 60u8,
@@ -385927,6 +387379,7 @@ impl Block {
         item_id: 216,
         default_state: &mappings::BLOCK_STATES[2061],
         states: block_states(2061, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 30u8,
             burn_chance: 60u8,
@@ -385945,6 +387398,7 @@ impl Block {
         item_id: 217,
         default_state: &mappings::BLOCK_STATES[2062],
         states: block_states(2062, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 30u8,
             burn_chance: 60u8,
@@ -385963,6 +387417,18 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[2063],
         states: block_states(2063, 12),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 1u16,
+                values: PISTON_TYPE_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -385978,6 +387444,7 @@ impl Block {
         item_id: 218,
         default_state: &mappings::BLOCK_STATES[2075],
         states: block_states(2075, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 60u8,
             burn_chance: 100u8,
@@ -385996,6 +387463,7 @@ impl Block {
         item_id: 231,
         default_state: &mappings::BLOCK_STATES[2076],
         states: block_states(2076, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 60u8,
             burn_chance: 100u8,
@@ -386014,6 +387482,7 @@ impl Block {
         item_id: 219,
         default_state: &mappings::BLOCK_STATES[2077],
         states: block_states(2077, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 60u8,
             burn_chance: 100u8,
@@ -386032,6 +387501,7 @@ impl Block {
         item_id: 220,
         default_state: &mappings::BLOCK_STATES[2078],
         states: block_states(2078, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 60u8,
             burn_chance: 100u8,
@@ -386050,6 +387520,7 @@ impl Block {
         item_id: 221,
         default_state: &mappings::BLOCK_STATES[2079],
         states: block_states(2079, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 60u8,
             burn_chance: 100u8,
@@ -386068,6 +387539,7 @@ impl Block {
         item_id: 222,
         default_state: &mappings::BLOCK_STATES[2080],
         states: block_states(2080, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 60u8,
             burn_chance: 100u8,
@@ -386086,6 +387558,7 @@ impl Block {
         item_id: 223,
         default_state: &mappings::BLOCK_STATES[2081],
         states: block_states(2081, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 60u8,
             burn_chance: 100u8,
@@ -386104,6 +387577,7 @@ impl Block {
         item_id: 224,
         default_state: &mappings::BLOCK_STATES[2082],
         states: block_states(2082, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 60u8,
             burn_chance: 100u8,
@@ -386122,6 +387596,7 @@ impl Block {
         item_id: 225,
         default_state: &mappings::BLOCK_STATES[2083],
         states: block_states(2083, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 60u8,
             burn_chance: 100u8,
@@ -386140,6 +387615,7 @@ impl Block {
         item_id: 226,
         default_state: &mappings::BLOCK_STATES[2084],
         states: block_states(2084, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 60u8,
             burn_chance: 100u8,
@@ -386158,6 +387634,7 @@ impl Block {
         item_id: 227,
         default_state: &mappings::BLOCK_STATES[2085],
         states: block_states(2085, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 60u8,
             burn_chance: 100u8,
@@ -386176,6 +387653,7 @@ impl Block {
         item_id: 228,
         default_state: &mappings::BLOCK_STATES[2086],
         states: block_states(2086, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 60u8,
             burn_chance: 100u8,
@@ -386194,6 +387672,7 @@ impl Block {
         item_id: 230,
         default_state: &mappings::BLOCK_STATES[2087],
         states: block_states(2087, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 60u8,
             burn_chance: 100u8,
@@ -386212,6 +387691,7 @@ impl Block {
         item_id: 229,
         default_state: &mappings::BLOCK_STATES[2088],
         states: block_states(2088, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 60u8,
             burn_chance: 100u8,
@@ -386230,6 +387710,7 @@ impl Block {
         item_id: 234,
         default_state: &mappings::BLOCK_STATES[2089],
         states: block_states(2089, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -386245,6 +387726,7 @@ impl Block {
         item_id: 235,
         default_state: &mappings::BLOCK_STATES[2090],
         states: block_states(2090, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -386260,6 +387742,7 @@ impl Block {
         item_id: 90,
         default_state: &mappings::BLOCK_STATES[2091],
         states: block_states(2091, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -386275,6 +387758,7 @@ impl Block {
         item_id: 88,
         default_state: &mappings::BLOCK_STATES[2092],
         states: block_states(2092, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -386290,6 +387774,7 @@ impl Block {
         item_id: 285,
         default_state: &mappings::BLOCK_STATES[2093],
         states: block_states(2093, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -386305,6 +387790,11 @@ impl Block {
         item_id: 679,
         default_state: &mappings::BLOCK_STATES[2095],
         states: block_states(2094, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Unstable,
+            stride: 1u16,
+            values: UNSTABLE_VALUES,
+        }],
         flammable: Some(Flammable {
             spread_chance: 15u8,
             burn_chance: 100u8,
@@ -386323,6 +387813,7 @@ impl Block {
         item_id: 286,
         default_state: &mappings::BLOCK_STATES[2096],
         states: block_states(2096, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 30u8,
             burn_chance: 20u8,
@@ -386341,6 +387832,43 @@ impl Block {
         item_id: 287,
         default_state: &mappings::BLOCK_STATES[2160],
         states: block_states(2097, 256),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 64u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Slot0Occupied,
+                stride: 32u16,
+                values: SLOT_0_OCCUPIED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Slot1Occupied,
+                stride: 16u16,
+                values: SLOT_1_OCCUPIED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Slot2Occupied,
+                stride: 8u16,
+                values: SLOT_2_OCCUPIED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Slot3Occupied,
+                stride: 4u16,
+                values: SLOT_3_OCCUPIED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Slot4Occupied,
+                stride: 2u16,
+                values: SLOT_4_OCCUPIED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Slot5Occupied,
+                stride: 1u16,
+                values: SLOT_5_OCCUPIED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -386356,6 +387884,7 @@ impl Block {
         item_id: 289,
         default_state: &mappings::BLOCK_STATES[2353],
         states: block_states(2353, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -386371,6 +387900,7 @@ impl Block {
         item_id: 290,
         default_state: &mappings::BLOCK_STATES[2354],
         states: block_states(2354, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -386386,6 +387916,7 @@ impl Block {
         item_id: 291,
         default_state: &mappings::BLOCK_STATES[2355],
         states: block_states(2355, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -386401,6 +387932,11 @@ impl Block {
         item_id: 291,
         default_state: &mappings::BLOCK_STATES[2356],
         states: block_states(2356, 4),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: HORIZONTAL_FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -386416,6 +387952,38 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[2391],
         states: block_states(2360, 512),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Age,
+                stride: 32u16,
+                values: AGE_15_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 16u16,
+                values: EAST_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 8u16,
+                values: NORTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 4u16,
+                values: SOUTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Up,
+                stride: 2u16,
+                values: UP_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -386431,6 +387999,7 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[2872],
         states: block_states(2872, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -386446,6 +388015,7 @@ impl Block {
         item_id: 298,
         default_state: &mappings::BLOCK_STATES[2873],
         states: block_states(2873, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -386461,6 +388031,28 @@ impl Block {
         item_id: 383,
         default_state: &mappings::BLOCK_STATES[2885],
         states: block_states(2874, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 20u8,
@@ -386479,6 +388071,23 @@ impl Block {
         item_id: 299,
         default_state: &mappings::BLOCK_STATES[2955],
         states: block_states(2954, 24),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 6u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: CHEST_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -386494,6 +388103,33 @@ impl Block {
         item_id: 657,
         default_state: &mappings::BLOCK_STATES[4138],
         states: block_states(2978, 1296),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 432u16,
+                values: EAST_REDSTONE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 144u16,
+                values: NORTH_REDSTONE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Power,
+                stride: 9u16,
+                values: POWER_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 3u16,
+                values: SOUTH_REDSTONE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_REDSTONE_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -386509,6 +388145,7 @@ impl Block {
         item_id: 76,
         default_state: &mappings::BLOCK_STATES[4274],
         states: block_states(4274, 1),
+        property_slots: &[],
         flammable: None,
         experience: Some(Experience {
             experience: IntProvider::Object(NormalIntProvider::Uniform(UniformIntProvider {
@@ -386529,6 +388166,7 @@ impl Block {
         item_id: 77,
         default_state: &mappings::BLOCK_STATES[4275],
         states: block_states(4275, 1),
+        property_slots: &[],
         flammable: None,
         experience: Some(Experience {
             experience: IntProvider::Object(NormalIntProvider::Uniform(UniformIntProvider {
@@ -386549,6 +388187,7 @@ impl Block {
         item_id: 91,
         default_state: &mappings::BLOCK_STATES[4276],
         states: block_states(4276, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -386564,6 +388203,7 @@ impl Block {
         item_id: 300,
         default_state: &mappings::BLOCK_STATES[4277],
         states: block_states(4277, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -386579,6 +388219,11 @@ impl Block {
         item_id: 853,
         default_state: &mappings::BLOCK_STATES[4278],
         states: block_states(4278, 8),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Age,
+            stride: 1u16,
+            values: AGE_7_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -386594,6 +388239,11 @@ impl Block {
         item_id: 301,
         default_state: &mappings::BLOCK_STATES[4286],
         states: block_states(4286, 8),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Moisture,
+            stride: 1u16,
+            values: MOISTURE_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -386609,6 +388259,18 @@ impl Block {
         item_id: 302,
         default_state: &mappings::BLOCK_STATES[4295],
         states: block_states(4294, 8),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Lit,
+                stride: 1u16,
+                values: LIT_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -386624,6 +388286,18 @@ impl Block {
         item_id: 886,
         default_state: &mappings::BLOCK_STATES[4303],
         states: block_states(4302, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Rotation,
+                stride: 2u16,
+                values: ROTATION_16_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -386639,6 +388313,18 @@ impl Block {
         item_id: 887,
         default_state: &mappings::BLOCK_STATES[4335],
         states: block_states(4334, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Rotation,
+                stride: 2u16,
+                values: ROTATION_16_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -386654,6 +388340,18 @@ impl Block {
         item_id: 888,
         default_state: &mappings::BLOCK_STATES[4367],
         states: block_states(4366, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Rotation,
+                stride: 2u16,
+                values: ROTATION_16_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -386669,6 +388367,18 @@ impl Block {
         item_id: 890,
         default_state: &mappings::BLOCK_STATES[4399],
         states: block_states(4398, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Rotation,
+                stride: 2u16,
+                values: ROTATION_16_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -386684,6 +388394,18 @@ impl Block {
         item_id: 891,
         default_state: &mappings::BLOCK_STATES[4431],
         states: block_states(4430, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Rotation,
+                stride: 2u16,
+                values: ROTATION_16_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -386699,6 +388421,18 @@ impl Block {
         item_id: 889,
         default_state: &mappings::BLOCK_STATES[4463],
         states: block_states(4462, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Rotation,
+                stride: 2u16,
+                values: ROTATION_16_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -386714,6 +388448,18 @@ impl Block {
         item_id: 892,
         default_state: &mappings::BLOCK_STATES[4495],
         states: block_states(4494, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Rotation,
+                stride: 2u16,
+                values: ROTATION_16_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -386729,6 +388475,18 @@ impl Block {
         item_id: 893,
         default_state: &mappings::BLOCK_STATES[4527],
         states: block_states(4526, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Rotation,
+                stride: 2u16,
+                values: ROTATION_16_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -386744,6 +388502,18 @@ impl Block {
         item_id: 894,
         default_state: &mappings::BLOCK_STATES[4559],
         states: block_states(4558, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Rotation,
+                stride: 2u16,
+                values: ROTATION_16_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -386759,6 +388529,33 @@ impl Block {
         item_id: 711,
         default_state: &mappings::BLOCK_STATES[4601],
         states: block_states(4590, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 16u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 8u16,
+                values: DOUBLE_BLOCK_HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Hinge,
+                stride: 4u16,
+                values: DOOR_HINGE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Open,
+                stride: 2u16,
+                values: OPEN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -386774,6 +388571,18 @@ impl Block {
         item_id: 303,
         default_state: &mappings::BLOCK_STATES[4655],
         states: block_states(4654, 8),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -386789,6 +388598,18 @@ impl Block {
         item_id: 763,
         default_state: &mappings::BLOCK_STATES[4663],
         states: block_states(4662, 20),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: RAIL_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -386804,6 +388625,28 @@ impl Block {
         item_id: 304,
         default_state: &mappings::BLOCK_STATES[4693],
         states: block_states(4682, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -386819,6 +388662,18 @@ impl Block {
         item_id: 886,
         default_state: &mappings::BLOCK_STATES[4763],
         states: block_states(4762, 8),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -386834,6 +388689,18 @@ impl Block {
         item_id: 887,
         default_state: &mappings::BLOCK_STATES[4771],
         states: block_states(4770, 8),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -386849,6 +388716,18 @@ impl Block {
         item_id: 888,
         default_state: &mappings::BLOCK_STATES[4779],
         states: block_states(4778, 8),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -386864,6 +388743,18 @@ impl Block {
         item_id: 890,
         default_state: &mappings::BLOCK_STATES[4787],
         states: block_states(4786, 8),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -386879,6 +388770,18 @@ impl Block {
         item_id: 891,
         default_state: &mappings::BLOCK_STATES[4795],
         states: block_states(4794, 8),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -386894,6 +388797,18 @@ impl Block {
         item_id: 889,
         default_state: &mappings::BLOCK_STATES[4803],
         states: block_states(4802, 8),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -386909,6 +388824,18 @@ impl Block {
         item_id: 892,
         default_state: &mappings::BLOCK_STATES[4811],
         states: block_states(4810, 8),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -386924,6 +388851,18 @@ impl Block {
         item_id: 893,
         default_state: &mappings::BLOCK_STATES[4819],
         states: block_states(4818, 8),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -386939,6 +388878,18 @@ impl Block {
         item_id: 894,
         default_state: &mappings::BLOCK_STATES[4827],
         states: block_states(4826, 8),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -386954,6 +388905,23 @@ impl Block {
         item_id: 897,
         default_state: &mappings::BLOCK_STATES[4867],
         states: block_states(4834, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Attached,
+                stride: 32u16,
+                values: ATTACHED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Rotation,
+                stride: 2u16,
+                values: ROTATION_16_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -386969,6 +388937,23 @@ impl Block {
         item_id: 898,
         default_state: &mappings::BLOCK_STATES[4931],
         states: block_states(4898, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Attached,
+                stride: 32u16,
+                values: ATTACHED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Rotation,
+                stride: 2u16,
+                values: ROTATION_16_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -386984,6 +388969,23 @@ impl Block {
         item_id: 899,
         default_state: &mappings::BLOCK_STATES[4995],
         states: block_states(4962, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Attached,
+                stride: 32u16,
+                values: ATTACHED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Rotation,
+                stride: 2u16,
+                values: ROTATION_16_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -386999,6 +389001,23 @@ impl Block {
         item_id: 901,
         default_state: &mappings::BLOCK_STATES[5059],
         states: block_states(5026, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Attached,
+                stride: 32u16,
+                values: ATTACHED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Rotation,
+                stride: 2u16,
+                values: ROTATION_16_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -387014,6 +389033,23 @@ impl Block {
         item_id: 902,
         default_state: &mappings::BLOCK_STATES[5123],
         states: block_states(5090, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Attached,
+                stride: 32u16,
+                values: ATTACHED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Rotation,
+                stride: 2u16,
+                values: ROTATION_16_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -387029,6 +389065,23 @@ impl Block {
         item_id: 900,
         default_state: &mappings::BLOCK_STATES[5187],
         states: block_states(5154, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Attached,
+                stride: 32u16,
+                values: ATTACHED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Rotation,
+                stride: 2u16,
+                values: ROTATION_16_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -387044,6 +389097,23 @@ impl Block {
         item_id: 903,
         default_state: &mappings::BLOCK_STATES[5251],
         states: block_states(5218, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Attached,
+                stride: 32u16,
+                values: ATTACHED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Rotation,
+                stride: 2u16,
+                values: ROTATION_16_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -387059,6 +389129,23 @@ impl Block {
         item_id: 906,
         default_state: &mappings::BLOCK_STATES[5315],
         states: block_states(5282, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Attached,
+                stride: 32u16,
+                values: ATTACHED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Rotation,
+                stride: 2u16,
+                values: ROTATION_16_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -387074,6 +389161,23 @@ impl Block {
         item_id: 907,
         default_state: &mappings::BLOCK_STATES[5379],
         states: block_states(5346, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Attached,
+                stride: 32u16,
+                values: ATTACHED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Rotation,
+                stride: 2u16,
+                values: ROTATION_16_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -387089,6 +389193,23 @@ impl Block {
         item_id: 904,
         default_state: &mappings::BLOCK_STATES[5443],
         states: block_states(5410, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Attached,
+                stride: 32u16,
+                values: ATTACHED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Rotation,
+                stride: 2u16,
+                values: ROTATION_16_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -387104,6 +389225,23 @@ impl Block {
         item_id: 905,
         default_state: &mappings::BLOCK_STATES[5507],
         states: block_states(5474, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Attached,
+                stride: 32u16,
+                values: ATTACHED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Rotation,
+                stride: 2u16,
+                values: ROTATION_16_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -387119,6 +389257,18 @@ impl Block {
         item_id: 897,
         default_state: &mappings::BLOCK_STATES[5539],
         states: block_states(5538, 8),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -387134,6 +389284,18 @@ impl Block {
         item_id: 898,
         default_state: &mappings::BLOCK_STATES[5547],
         states: block_states(5546, 8),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -387149,6 +389311,18 @@ impl Block {
         item_id: 899,
         default_state: &mappings::BLOCK_STATES[5555],
         states: block_states(5554, 8),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -387164,6 +389338,18 @@ impl Block {
         item_id: 901,
         default_state: &mappings::BLOCK_STATES[5563],
         states: block_states(5562, 8),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -387179,6 +389365,18 @@ impl Block {
         item_id: 902,
         default_state: &mappings::BLOCK_STATES[5571],
         states: block_states(5570, 8),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -387194,6 +389392,18 @@ impl Block {
         item_id: 900,
         default_state: &mappings::BLOCK_STATES[5579],
         states: block_states(5578, 8),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -387209,6 +389419,18 @@ impl Block {
         item_id: 903,
         default_state: &mappings::BLOCK_STATES[5587],
         states: block_states(5586, 8),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -387224,6 +389446,18 @@ impl Block {
         item_id: 904,
         default_state: &mappings::BLOCK_STATES[5595],
         states: block_states(5594, 8),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -387239,6 +389473,18 @@ impl Block {
         item_id: 906,
         default_state: &mappings::BLOCK_STATES[5603],
         states: block_states(5602, 8),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -387254,6 +389500,18 @@ impl Block {
         item_id: 907,
         default_state: &mappings::BLOCK_STATES[5611],
         states: block_states(5610, 8),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -387269,6 +389527,18 @@ impl Block {
         item_id: 905,
         default_state: &mappings::BLOCK_STATES[5619],
         states: block_states(5618, 8),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -387284,6 +389554,23 @@ impl Block {
         item_id: 672,
         default_state: &mappings::BLOCK_STATES[5635],
         states: block_states(5626, 24),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Face,
+                stride: 8u16,
+                values: ATTACH_FACE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -387299,6 +389586,11 @@ impl Block {
         item_id: 695,
         default_state: &mappings::BLOCK_STATES[5651],
         states: block_states(5650, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Powered,
+            stride: 1u16,
+            values: POWERED_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -387314,6 +389606,33 @@ impl Block {
         item_id: 710,
         default_state: &mappings::BLOCK_STATES[5663],
         states: block_states(5652, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 16u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 8u16,
+                values: DOUBLE_BLOCK_HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Hinge,
+                stride: 4u16,
+                values: DOOR_HINGE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Open,
+                stride: 2u16,
+                values: OPEN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -387329,6 +389648,11 @@ impl Block {
         item_id: 699,
         default_state: &mappings::BLOCK_STATES[5717],
         states: block_states(5716, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Powered,
+            stride: 1u16,
+            values: POWERED_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -387344,6 +389668,11 @@ impl Block {
         item_id: 700,
         default_state: &mappings::BLOCK_STATES[5719],
         states: block_states(5718, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Powered,
+            stride: 1u16,
+            values: POWERED_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -387359,6 +389688,11 @@ impl Block {
         item_id: 701,
         default_state: &mappings::BLOCK_STATES[5721],
         states: block_states(5720, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Powered,
+            stride: 1u16,
+            values: POWERED_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -387374,6 +389708,11 @@ impl Block {
         item_id: 702,
         default_state: &mappings::BLOCK_STATES[5723],
         states: block_states(5722, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Powered,
+            stride: 1u16,
+            values: POWERED_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -387389,6 +389728,11 @@ impl Block {
         item_id: 703,
         default_state: &mappings::BLOCK_STATES[5725],
         states: block_states(5724, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Powered,
+            stride: 1u16,
+            values: POWERED_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -387404,6 +389748,11 @@ impl Block {
         item_id: 704,
         default_state: &mappings::BLOCK_STATES[5727],
         states: block_states(5726, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Powered,
+            stride: 1u16,
+            values: POWERED_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -387419,6 +389768,11 @@ impl Block {
         item_id: 705,
         default_state: &mappings::BLOCK_STATES[5729],
         states: block_states(5728, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Powered,
+            stride: 1u16,
+            values: POWERED_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -387434,6 +389788,11 @@ impl Block {
         item_id: 706,
         default_state: &mappings::BLOCK_STATES[5731],
         states: block_states(5730, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Powered,
+            stride: 1u16,
+            values: POWERED_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -387449,6 +389808,11 @@ impl Block {
         item_id: 707,
         default_state: &mappings::BLOCK_STATES[5733],
         states: block_states(5732, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Powered,
+            stride: 1u16,
+            values: POWERED_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -387464,6 +389828,11 @@ impl Block {
         item_id: 70,
         default_state: &mappings::BLOCK_STATES[5735],
         states: block_states(5734, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Lit,
+            stride: 1u16,
+            values: LIT_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -387479,6 +389848,11 @@ impl Block {
         item_id: 71,
         default_state: &mappings::BLOCK_STATES[5737],
         states: block_states(5736, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Lit,
+            stride: 1u16,
+            values: LIT_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -387494,6 +389868,11 @@ impl Block {
         item_id: 658,
         default_state: &mappings::BLOCK_STATES[5738],
         states: block_states(5738, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Lit,
+            stride: 1u16,
+            values: LIT_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -387509,6 +389888,18 @@ impl Block {
         item_id: 658,
         default_state: &mappings::BLOCK_STATES[5740],
         states: block_states(5740, 8),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Lit,
+                stride: 1u16,
+                values: LIT_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -387524,6 +389915,23 @@ impl Block {
         item_id: 682,
         default_state: &mappings::BLOCK_STATES[5757],
         states: block_states(5748, 24),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Face,
+                stride: 8u16,
+                values: ATTACH_FACE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -387539,6 +389947,11 @@ impl Block {
         item_id: 305,
         default_state: &mappings::BLOCK_STATES[5772],
         states: block_states(5772, 8),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Layers,
+            stride: 1u16,
+            values: LAYERS_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -387554,6 +389967,7 @@ impl Block {
         item_id: 306,
         default_state: &mappings::BLOCK_STATES[5780],
         states: block_states(5780, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -387569,6 +389983,7 @@ impl Block {
         item_id: 307,
         default_state: &mappings::BLOCK_STATES[5781],
         states: block_states(5781, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -387584,6 +389999,11 @@ impl Block {
         item_id: 308,
         default_state: &mappings::BLOCK_STATES[5782],
         states: block_states(5782, 16),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Age,
+            stride: 1u16,
+            values: AGE_15_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -387599,6 +390019,7 @@ impl Block {
         item_id: 309,
         default_state: &mappings::BLOCK_STATES[5798],
         states: block_states(5798, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -387614,6 +390035,11 @@ impl Block {
         item_id: 243,
         default_state: &mappings::BLOCK_STATES[5799],
         states: block_states(5799, 16),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Age,
+            stride: 1u16,
+            values: AGE_15_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -387629,6 +390055,11 @@ impl Block {
         item_id: 310,
         default_state: &mappings::BLOCK_STATES[5816],
         states: block_states(5815, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::HasRecord,
+            stride: 1u16,
+            values: HAS_RECORD_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -387644,6 +390075,33 @@ impl Block {
         item_id: 311,
         default_state: &mappings::BLOCK_STATES[5848],
         states: block_states(5817, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 16u16,
+                values: EAST_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 8u16,
+                values: NORTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 4u16,
+                values: SOUTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 2u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 20u8,
@@ -387662,6 +390120,7 @@ impl Block {
         item_id: 325,
         default_state: &mappings::BLOCK_STATES[5849],
         states: block_states(5849, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -387677,6 +390136,7 @@ impl Block {
         item_id: 326,
         default_state: &mappings::BLOCK_STATES[5850],
         states: block_states(5850, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -387692,6 +390152,7 @@ impl Block {
         item_id: 327,
         default_state: &mappings::BLOCK_STATES[5851],
         states: block_states(5851, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -387707,6 +390168,11 @@ impl Block {
         item_id: 328,
         default_state: &mappings::BLOCK_STATES[5853],
         states: block_states(5852, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -387722,6 +390188,11 @@ impl Block {
         item_id: 329,
         default_state: &mappings::BLOCK_STATES[5856],
         states: block_states(5855, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -387737,6 +390208,7 @@ impl Block {
         item_id: 331,
         default_state: &mappings::BLOCK_STATES[5858],
         states: block_states(5858, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -387752,6 +390224,11 @@ impl Block {
         item_id: 331,
         default_state: &mappings::BLOCK_STATES[5859],
         states: block_states(5859, 4),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: HORIZONTAL_FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -387767,6 +390244,7 @@ impl Block {
         item_id: 332,
         default_state: &mappings::BLOCK_STATES[5863],
         states: block_states(5863, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -387782,6 +390260,11 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[5864],
         states: block_states(5864, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: HORIZONTAL_AXIS_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -387797,6 +390280,11 @@ impl Block {
         item_id: 323,
         default_state: &mappings::BLOCK_STATES[5866],
         states: block_states(5866, 4),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: HORIZONTAL_FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -387812,6 +390300,11 @@ impl Block {
         item_id: 324,
         default_state: &mappings::BLOCK_STATES[5870],
         states: block_states(5870, 4),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: HORIZONTAL_FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -387827,6 +390320,11 @@ impl Block {
         item_id: 963,
         default_state: &mappings::BLOCK_STATES[5874],
         states: block_states(5874, 7),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Bites,
+            stride: 1u16,
+            values: BITES_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -387842,6 +390340,28 @@ impl Block {
         item_id: 660,
         default_state: &mappings::BLOCK_STATES[5884],
         states: block_states(5881, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Delay,
+                stride: 16u16,
+                values: DELAY_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 4u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Locked,
+                stride: 2u16,
+                values: LOCKED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -387857,6 +390377,7 @@ impl Block {
         item_id: 471,
         default_state: &mappings::BLOCK_STATES[5945],
         states: block_states(5945, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -387872,6 +390393,7 @@ impl Block {
         item_id: 472,
         default_state: &mappings::BLOCK_STATES[5946],
         states: block_states(5946, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -387887,6 +390409,7 @@ impl Block {
         item_id: 473,
         default_state: &mappings::BLOCK_STATES[5947],
         states: block_states(5947, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -387902,6 +390425,7 @@ impl Block {
         item_id: 474,
         default_state: &mappings::BLOCK_STATES[5948],
         states: block_states(5948, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -387917,6 +390441,7 @@ impl Block {
         item_id: 475,
         default_state: &mappings::BLOCK_STATES[5949],
         states: block_states(5949, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -387932,6 +390457,7 @@ impl Block {
         item_id: 476,
         default_state: &mappings::BLOCK_STATES[5950],
         states: block_states(5950, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -387947,6 +390473,7 @@ impl Block {
         item_id: 477,
         default_state: &mappings::BLOCK_STATES[5951],
         states: block_states(5951, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -387962,6 +390489,7 @@ impl Block {
         item_id: 478,
         default_state: &mappings::BLOCK_STATES[5952],
         states: block_states(5952, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -387977,6 +390505,7 @@ impl Block {
         item_id: 479,
         default_state: &mappings::BLOCK_STATES[5953],
         states: block_states(5953, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -387992,6 +390521,7 @@ impl Block {
         item_id: 480,
         default_state: &mappings::BLOCK_STATES[5954],
         states: block_states(5954, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -388007,6 +390537,7 @@ impl Block {
         item_id: 481,
         default_state: &mappings::BLOCK_STATES[5955],
         states: block_states(5955, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -388022,6 +390553,7 @@ impl Block {
         item_id: 482,
         default_state: &mappings::BLOCK_STATES[5956],
         states: block_states(5956, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -388037,6 +390569,7 @@ impl Block {
         item_id: 483,
         default_state: &mappings::BLOCK_STATES[5957],
         states: block_states(5957, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -388052,6 +390585,7 @@ impl Block {
         item_id: 484,
         default_state: &mappings::BLOCK_STATES[5958],
         states: block_states(5958, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -388067,6 +390601,7 @@ impl Block {
         item_id: 485,
         default_state: &mappings::BLOCK_STATES[5959],
         states: block_states(5959, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -388082,6 +390617,7 @@ impl Block {
         item_id: 486,
         default_state: &mappings::BLOCK_STATES[5960],
         states: block_states(5960, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -388097,6 +390633,33 @@ impl Block {
         item_id: 731,
         default_state: &mappings::BLOCK_STATES[5976],
         states: block_states(5961, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 16u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 8u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Open,
+                stride: 4u16,
+                values: OPEN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 2u16,
+                values: POWERED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -388112,6 +390675,33 @@ impl Block {
         item_id: 732,
         default_state: &mappings::BLOCK_STATES[6040],
         states: block_states(6025, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 16u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 8u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Open,
+                stride: 4u16,
+                values: OPEN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 2u16,
+                values: POWERED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -388127,6 +390717,33 @@ impl Block {
         item_id: 733,
         default_state: &mappings::BLOCK_STATES[6104],
         states: block_states(6089, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 16u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 8u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Open,
+                stride: 4u16,
+                values: OPEN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 2u16,
+                values: POWERED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -388142,6 +390759,33 @@ impl Block {
         item_id: 734,
         default_state: &mappings::BLOCK_STATES[6168],
         states: block_states(6153, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 16u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 8u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Open,
+                stride: 4u16,
+                values: OPEN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 2u16,
+                values: POWERED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -388157,6 +390801,33 @@ impl Block {
         item_id: 735,
         default_state: &mappings::BLOCK_STATES[6232],
         states: block_states(6217, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 16u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 8u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Open,
+                stride: 4u16,
+                values: OPEN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 2u16,
+                values: POWERED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -388172,6 +390843,33 @@ impl Block {
         item_id: 736,
         default_state: &mappings::BLOCK_STATES[6296],
         states: block_states(6281, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 16u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 8u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Open,
+                stride: 4u16,
+                values: OPEN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 2u16,
+                values: POWERED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -388187,6 +390885,33 @@ impl Block {
         item_id: 737,
         default_state: &mappings::BLOCK_STATES[6360],
         states: block_states(6345, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 16u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 8u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Open,
+                stride: 4u16,
+                values: OPEN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 2u16,
+                values: POWERED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -388202,6 +390927,33 @@ impl Block {
         item_id: 738,
         default_state: &mappings::BLOCK_STATES[6424],
         states: block_states(6409, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 16u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 8u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Open,
+                stride: 4u16,
+                values: OPEN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 2u16,
+                values: POWERED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -388217,6 +390969,33 @@ impl Block {
         item_id: 739,
         default_state: &mappings::BLOCK_STATES[6488],
         states: block_states(6473, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 16u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 8u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Open,
+                stride: 4u16,
+                values: OPEN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 2u16,
+                values: POWERED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -388232,6 +391011,7 @@ impl Block {
         item_id: 340,
         default_state: &mappings::BLOCK_STATES[6537],
         states: block_states(6537, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -388247,6 +391027,7 @@ impl Block {
         item_id: 341,
         default_state: &mappings::BLOCK_STATES[6538],
         states: block_states(6538, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -388262,6 +391043,7 @@ impl Block {
         item_id: 342,
         default_state: &mappings::BLOCK_STATES[6539],
         states: block_states(6539, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -388277,6 +391059,7 @@ impl Block {
         item_id: 343,
         default_state: &mappings::BLOCK_STATES[6540],
         states: block_states(6540, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -388292,6 +391075,7 @@ impl Block {
         item_id: 344,
         default_state: &mappings::BLOCK_STATES[6541],
         states: block_states(6541, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -388307,6 +391091,7 @@ impl Block {
         item_id: 345,
         default_state: &mappings::BLOCK_STATES[6542],
         states: block_states(6542, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -388322,6 +391107,7 @@ impl Block {
         item_id: 333,
         default_state: &mappings::BLOCK_STATES[6543],
         states: block_states(6543, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -388337,6 +391123,7 @@ impl Block {
         item_id: 334,
         default_state: &mappings::BLOCK_STATES[6544],
         states: block_states(6544, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -388352,6 +391139,7 @@ impl Block {
         item_id: 335,
         default_state: &mappings::BLOCK_STATES[6545],
         states: block_states(6545, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -388367,6 +391155,7 @@ impl Block {
         item_id: 336,
         default_state: &mappings::BLOCK_STATES[6546],
         states: block_states(6546, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -388382,6 +391171,7 @@ impl Block {
         item_id: 337,
         default_state: &mappings::BLOCK_STATES[6547],
         states: block_states(6547, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -388397,6 +391187,7 @@ impl Block {
         item_id: 338,
         default_state: &mappings::BLOCK_STATES[6548],
         states: block_states(6548, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -388412,6 +391203,38 @@ impl Block {
         item_id: 352,
         default_state: &mappings::BLOCK_STATES[6549],
         states: block_states(6549, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Down,
+                stride: 32u16,
+                values: DOWN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 16u16,
+                values: EAST_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 8u16,
+                values: NORTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 4u16,
+                values: SOUTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Up,
+                stride: 2u16,
+                values: UP_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -388427,6 +391250,38 @@ impl Block {
         item_id: 353,
         default_state: &mappings::BLOCK_STATES[6613],
         states: block_states(6613, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Down,
+                stride: 32u16,
+                values: DOWN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 16u16,
+                values: EAST_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 8u16,
+                values: NORTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 4u16,
+                values: SOUTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Up,
+                stride: 2u16,
+                values: UP_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -388442,6 +391297,38 @@ impl Block {
         item_id: 354,
         default_state: &mappings::BLOCK_STATES[6677],
         states: block_states(6677, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Down,
+                stride: 32u16,
+                values: DOWN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 16u16,
+                values: EAST_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 8u16,
+                values: NORTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 4u16,
+                values: SOUTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Up,
+                stride: 2u16,
+                values: UP_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -388457,6 +391344,33 @@ impl Block {
         item_id: 355,
         default_state: &mappings::BLOCK_STATES[6772],
         states: block_states(6741, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 16u16,
+                values: EAST_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 8u16,
+                values: NORTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 4u16,
+                values: SOUTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 2u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -388472,6 +391386,18 @@ impl Block {
         item_id: 356,
         default_state: &mappings::BLOCK_STATES[6776],
         states: block_states(6773, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Axis,
+                stride: 2u16,
+                values: AXIS_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -388487,6 +391413,33 @@ impl Block {
         item_id: 357,
         default_state: &mappings::BLOCK_STATES[6810],
         states: block_states(6779, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 16u16,
+                values: EAST_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 8u16,
+                values: NORTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 4u16,
+                values: SOUTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 2u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -388502,6 +391455,7 @@ impl Block {
         item_id: 322,
         default_state: &mappings::BLOCK_STATES[6811],
         states: block_states(6811, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -388517,6 +391471,7 @@ impl Block {
         item_id: 358,
         default_state: &mappings::BLOCK_STATES[6812],
         states: block_states(6812, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -388532,6 +391487,11 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[6813],
         states: block_states(6813, 4),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: HORIZONTAL_FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -388547,6 +391507,11 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[6817],
         states: block_states(6817, 4),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: HORIZONTAL_FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -388562,6 +391527,11 @@ impl Block {
         item_id: 986,
         default_state: &mappings::BLOCK_STATES[6821],
         states: block_states(6821, 8),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Age,
+            stride: 1u16,
+            values: AGE_7_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -388577,6 +391547,11 @@ impl Block {
         item_id: 987,
         default_state: &mappings::BLOCK_STATES[6829],
         states: block_states(6829, 8),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Age,
+            stride: 1u16,
+            values: AGE_7_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -388592,6 +391567,33 @@ impl Block {
         item_id: 359,
         default_state: &mappings::BLOCK_STATES[6868],
         states: block_states(6837, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 16u16,
+                values: EAST_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 8u16,
+                values: NORTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 4u16,
+                values: SOUTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Up,
+                stride: 2u16,
+                values: UP_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 15u8,
             burn_chance: 100u8,
@@ -388610,6 +391612,43 @@ impl Block {
         item_id: 360,
         default_state: &mappings::BLOCK_STATES[6996],
         states: block_states(6869, 128),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Down,
+                stride: 64u16,
+                values: DOWN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 32u16,
+                values: EAST_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 16u16,
+                values: NORTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 8u16,
+                values: SOUTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Up,
+                stride: 4u16,
+                values: UP_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 2u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 15u8,
             burn_chance: 100u8,
@@ -388628,6 +391667,28 @@ impl Block {
         item_id: 750,
         default_state: &mappings::BLOCK_STATES[7004],
         states: block_states(6997, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 8u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::InWall,
+                stride: 4u16,
+                values: IN_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Open,
+                stride: 2u16,
+                values: OPEN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 20u8,
@@ -388646,6 +391707,28 @@ impl Block {
         item_id: 361,
         default_state: &mappings::BLOCK_STATES[7040],
         states: block_states(7029, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -388661,6 +391744,28 @@ impl Block {
         item_id: 362,
         default_state: &mappings::BLOCK_STATES[7120],
         states: block_states(7109, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -388676,6 +391781,28 @@ impl Block {
         item_id: 363,
         default_state: &mappings::BLOCK_STATES[7200],
         states: block_states(7189, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -388691,6 +391818,11 @@ impl Block {
         item_id: 364,
         default_state: &mappings::BLOCK_STATES[7270],
         states: block_states(7269, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Snowy,
+            stride: 1u16,
+            values: SNOWY_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -388706,6 +391838,7 @@ impl Block {
         item_id: 365,
         default_state: &mappings::BLOCK_STATES[7271],
         states: block_states(7271, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -388721,6 +391854,7 @@ impl Block {
         item_id: 366,
         default_state: &mappings::BLOCK_STATES[7272],
         states: block_states(7272, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -388736,6 +391870,33 @@ impl Block {
         item_id: 369,
         default_state: &mappings::BLOCK_STATES[7304],
         states: block_states(7273, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 16u16,
+                values: EAST_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 8u16,
+                values: NORTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 4u16,
+                values: SOUTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 2u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -388751,6 +391912,28 @@ impl Block {
         item_id: 370,
         default_state: &mappings::BLOCK_STATES[7316],
         states: block_states(7305, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -388766,6 +391949,11 @@ impl Block {
         item_id: 997,
         default_state: &mappings::BLOCK_STATES[7385],
         states: block_states(7385, 4),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Age,
+            stride: 1u16,
+            values: AGE_3_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -388781,6 +391969,7 @@ impl Block {
         item_id: 375,
         default_state: &mappings::BLOCK_STATES[7389],
         states: block_states(7389, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -388796,6 +391985,23 @@ impl Block {
         item_id: 1004,
         default_state: &mappings::BLOCK_STATES[7397],
         states: block_states(7390, 8),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::HasBottle0,
+                stride: 4u16,
+                values: HAS_BOTTLE_0_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::HasBottle1,
+                stride: 2u16,
+                values: HAS_BOTTLE_1_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::HasBottle2,
+                stride: 1u16,
+                values: HAS_BOTTLE_2_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -388811,6 +392017,7 @@ impl Block {
         item_id: 1005,
         default_state: &mappings::BLOCK_STATES[7398],
         states: block_states(7398, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -388826,6 +392033,11 @@ impl Block {
         item_id: 1005,
         default_state: &mappings::BLOCK_STATES[7399],
         states: block_states(7399, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Level,
+            stride: 1u16,
+            values: LEVEL_CAULDRON_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -388841,6 +392053,7 @@ impl Block {
         item_id: 1005,
         default_state: &mappings::BLOCK_STATES[7402],
         states: block_states(7402, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -388856,6 +392069,11 @@ impl Block {
         item_id: 1005,
         default_state: &mappings::BLOCK_STATES[7403],
         states: block_states(7403, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Level,
+            stride: 1u16,
+            values: LEVEL_CAULDRON_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -388871,6 +392089,7 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[7406],
         states: block_states(7406, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -388886,6 +392105,18 @@ impl Block {
         item_id: 376,
         default_state: &mappings::BLOCK_STATES[7411],
         states: block_states(7407, 8),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Eye,
+                stride: 4u16,
+                values: EYE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 1u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -388901,6 +392132,7 @@ impl Block {
         item_id: 377,
         default_state: &mappings::BLOCK_STATES[7415],
         states: block_states(7415, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -388916,6 +392148,7 @@ impl Block {
         item_id: 379,
         default_state: &mappings::BLOCK_STATES[7416],
         states: block_states(7416, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -388931,6 +392164,11 @@ impl Block {
         item_id: 680,
         default_state: &mappings::BLOCK_STATES[7418],
         states: block_states(7417, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Lit,
+            stride: 1u16,
+            values: LIT_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -388946,6 +392184,18 @@ impl Block {
         item_id: 943,
         default_state: &mappings::BLOCK_STATES[7419],
         states: block_states(7419, 12),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Age,
+                stride: 4u16,
+                values: AGE_2_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 1u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -388961,6 +392211,28 @@ impl Block {
         item_id: 380,
         default_state: &mappings::BLOCK_STATES[7442],
         states: block_states(7431, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -388976,6 +392248,7 @@ impl Block {
         item_id: 72,
         default_state: &mappings::BLOCK_STATES[7511],
         states: block_states(7511, 1),
+        property_slots: &[],
         flammable: None,
         experience: Some(Experience {
             experience: IntProvider::Object(NormalIntProvider::Uniform(UniformIntProvider {
@@ -388996,6 +392269,7 @@ impl Block {
         item_id: 73,
         default_state: &mappings::BLOCK_STATES[7512],
         states: block_states(7512, 1),
+        property_slots: &[],
         flammable: None,
         experience: Some(Experience {
             experience: IntProvider::Object(NormalIntProvider::Uniform(UniformIntProvider {
@@ -389016,6 +392290,18 @@ impl Block {
         item_id: 381,
         default_state: &mappings::BLOCK_STATES[7514],
         states: block_states(7513, 8),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -389031,6 +392317,23 @@ impl Block {
         item_id: 677,
         default_state: &mappings::BLOCK_STATES[7530],
         states: block_states(7521, 16),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Attached,
+                stride: 8u16,
+                values: ATTACHED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -389046,6 +392349,43 @@ impl Block {
         item_id: 850,
         default_state: &mappings::BLOCK_STATES[7664],
         states: block_states(7537, 128),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Attached,
+                stride: 64u16,
+                values: ATTACHED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Disarmed,
+                stride: 32u16,
+                values: DISARMED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 16u16,
+                values: EAST_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 8u16,
+                values: NORTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 4u16,
+                values: POWERED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 2u16,
+                values: SOUTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -389061,6 +392401,7 @@ impl Block {
         item_id: 382,
         default_state: &mappings::BLOCK_STATES[7665],
         states: block_states(7665, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -389076,6 +392417,28 @@ impl Block {
         item_id: 384,
         default_state: &mappings::BLOCK_STATES[7677],
         states: block_states(7666, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 20u8,
@@ -389094,6 +392457,28 @@ impl Block {
         item_id: 385,
         default_state: &mappings::BLOCK_STATES[7757],
         states: block_states(7746, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 20u8,
@@ -389112,6 +392497,28 @@ impl Block {
         item_id: 386,
         default_state: &mappings::BLOCK_STATES[7837],
         states: block_states(7826, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 20u8,
@@ -389130,6 +392537,18 @@ impl Block {
         item_id: 395,
         default_state: &mappings::BLOCK_STATES[7912],
         states: block_states(7906, 12),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Conditional,
+                stride: 6u16,
+                values: CONDITIONAL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 1u16,
+                values: FACING_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -389145,6 +392564,7 @@ impl Block {
         item_id: 396,
         default_state: &mappings::BLOCK_STATES[7918],
         states: block_states(7918, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -389160,6 +392580,38 @@ impl Block {
         item_id: 397,
         default_state: &mappings::BLOCK_STATES[7922],
         states: block_states(7919, 324),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 108u16,
+                values: EAST_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 36u16,
+                values: NORTH_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 12u16,
+                values: SOUTH_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Up,
+                stride: 6u16,
+                values: UP_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 3u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_WALL_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -389175,6 +392627,38 @@ impl Block {
         item_id: 398,
         default_state: &mappings::BLOCK_STATES[8246],
         states: block_states(8243, 324),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 108u16,
+                values: EAST_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 36u16,
+                values: NORTH_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 12u16,
+                values: SOUTH_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Up,
+                stride: 6u16,
+                values: UP_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 3u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_WALL_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -389190,6 +392674,7 @@ impl Block {
         item_id: 1096,
         default_state: &mappings::BLOCK_STATES[8567],
         states: block_states(8567, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -389205,6 +392690,7 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[8568],
         states: block_states(8568, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -389220,6 +392706,7 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[8569],
         states: block_states(8569, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -389235,6 +392722,7 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[8570],
         states: block_states(8570, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -389250,6 +392738,7 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[8571],
         states: block_states(8571, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -389265,6 +392754,7 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[8572],
         states: block_states(8572, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -389280,6 +392770,7 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[8573],
         states: block_states(8573, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -389295,6 +392786,7 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[8574],
         states: block_states(8574, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -389310,6 +392802,7 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[8575],
         states: block_states(8575, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -389325,6 +392818,7 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[8576],
         states: block_states(8576, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -389340,6 +392834,7 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[8577],
         states: block_states(8577, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -389355,6 +392850,7 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[8578],
         states: block_states(8578, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -389370,6 +392866,7 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[8579],
         states: block_states(8579, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -389385,6 +392882,7 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[8580],
         states: block_states(8580, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -389400,6 +392898,7 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[8581],
         states: block_states(8581, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -389415,6 +392914,7 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[8582],
         states: block_states(8582, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -389430,6 +392930,7 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[8583],
         states: block_states(8583, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -389445,6 +392946,7 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[8584],
         states: block_states(8584, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -389460,6 +392962,7 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[8585],
         states: block_states(8585, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -389475,6 +392978,7 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[8586],
         states: block_states(8586, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -389490,6 +392994,7 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[8587],
         states: block_states(8587, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -389505,6 +393010,7 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[8588],
         states: block_states(8588, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -389520,6 +393026,7 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[8589],
         states: block_states(8589, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -389535,6 +393042,7 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[8590],
         states: block_states(8590, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -389550,6 +393058,7 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[8591],
         states: block_states(8591, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -389565,6 +393074,7 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[8592],
         states: block_states(8592, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -389580,6 +393090,7 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[8593],
         states: block_states(8593, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -389595,6 +393106,7 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[8594],
         states: block_states(8594, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -389610,6 +393122,11 @@ impl Block {
         item_id: 1097,
         default_state: &mappings::BLOCK_STATES[8595],
         states: block_states(8595, 8),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Age,
+            stride: 1u16,
+            values: AGE_7_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -389625,6 +393142,11 @@ impl Block {
         item_id: 1098,
         default_state: &mappings::BLOCK_STATES[8603],
         states: block_states(8603, 8),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Age,
+            stride: 1u16,
+            values: AGE_7_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -389640,6 +393162,23 @@ impl Block {
         item_id: 684,
         default_state: &mappings::BLOCK_STATES[8620],
         states: block_states(8611, 24),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Face,
+                stride: 8u16,
+                values: ATTACH_FACE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -389655,6 +393194,23 @@ impl Block {
         item_id: 685,
         default_state: &mappings::BLOCK_STATES[8644],
         states: block_states(8635, 24),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Face,
+                stride: 8u16,
+                values: ATTACH_FACE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -389670,6 +393226,23 @@ impl Block {
         item_id: 686,
         default_state: &mappings::BLOCK_STATES[8668],
         states: block_states(8659, 24),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Face,
+                stride: 8u16,
+                values: ATTACH_FACE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -389685,6 +393258,23 @@ impl Block {
         item_id: 687,
         default_state: &mappings::BLOCK_STATES[8692],
         states: block_states(8683, 24),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Face,
+                stride: 8u16,
+                values: ATTACH_FACE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -389700,6 +393290,23 @@ impl Block {
         item_id: 688,
         default_state: &mappings::BLOCK_STATES[8716],
         states: block_states(8707, 24),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Face,
+                stride: 8u16,
+                values: ATTACH_FACE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -389715,6 +393322,23 @@ impl Block {
         item_id: 689,
         default_state: &mappings::BLOCK_STATES[8740],
         states: block_states(8731, 24),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Face,
+                stride: 8u16,
+                values: ATTACH_FACE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -389730,6 +393354,23 @@ impl Block {
         item_id: 690,
         default_state: &mappings::BLOCK_STATES[8764],
         states: block_states(8755, 24),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Face,
+                stride: 8u16,
+                values: ATTACH_FACE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -389745,6 +393386,23 @@ impl Block {
         item_id: 691,
         default_state: &mappings::BLOCK_STATES[8788],
         states: block_states(8779, 24),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Face,
+                stride: 8u16,
+                values: ATTACH_FACE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -389760,6 +393418,23 @@ impl Block {
         item_id: 692,
         default_state: &mappings::BLOCK_STATES[8812],
         states: block_states(8803, 24),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Face,
+                stride: 8u16,
+                values: ATTACH_FACE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -389775,6 +393450,18 @@ impl Block {
         item_id: 1103,
         default_state: &mappings::BLOCK_STATES[8843],
         states: block_states(8827, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 16u16,
+                values: POWERED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Rotation,
+                stride: 1u16,
+                values: ROTATION_16_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -389790,6 +393477,18 @@ impl Block {
         item_id: 1103,
         default_state: &mappings::BLOCK_STATES[8860],
         states: block_states(8859, 8),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -389805,6 +393504,18 @@ impl Block {
         item_id: 1104,
         default_state: &mappings::BLOCK_STATES[8883],
         states: block_states(8867, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 16u16,
+                values: POWERED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Rotation,
+                stride: 1u16,
+                values: ROTATION_16_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -389820,6 +393531,18 @@ impl Block {
         item_id: 1104,
         default_state: &mappings::BLOCK_STATES[8900],
         states: block_states(8899, 8),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -389835,6 +393558,18 @@ impl Block {
         item_id: 1106,
         default_state: &mappings::BLOCK_STATES[8923],
         states: block_states(8907, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 16u16,
+                values: POWERED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Rotation,
+                stride: 1u16,
+                values: ROTATION_16_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -389850,6 +393585,18 @@ impl Block {
         item_id: 1106,
         default_state: &mappings::BLOCK_STATES[8940],
         states: block_states(8939, 8),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -389865,6 +393612,18 @@ impl Block {
         item_id: 1105,
         default_state: &mappings::BLOCK_STATES[8963],
         states: block_states(8947, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 16u16,
+                values: POWERED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Rotation,
+                stride: 1u16,
+                values: ROTATION_16_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -389880,6 +393639,18 @@ impl Block {
         item_id: 1105,
         default_state: &mappings::BLOCK_STATES[8980],
         states: block_states(8979, 8),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -389895,6 +393666,18 @@ impl Block {
         item_id: 1107,
         default_state: &mappings::BLOCK_STATES[9003],
         states: block_states(8987, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 16u16,
+                values: POWERED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Rotation,
+                stride: 1u16,
+                values: ROTATION_16_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -389910,6 +393693,18 @@ impl Block {
         item_id: 1107,
         default_state: &mappings::BLOCK_STATES[9020],
         states: block_states(9019, 8),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -389925,6 +393720,18 @@ impl Block {
         item_id: 1108,
         default_state: &mappings::BLOCK_STATES[9043],
         states: block_states(9027, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 16u16,
+                values: POWERED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Rotation,
+                stride: 1u16,
+                values: ROTATION_16_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -389940,6 +393747,18 @@ impl Block {
         item_id: 1108,
         default_state: &mappings::BLOCK_STATES[9060],
         states: block_states(9059, 8),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -389955,6 +393774,18 @@ impl Block {
         item_id: 1109,
         default_state: &mappings::BLOCK_STATES[9083],
         states: block_states(9067, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 16u16,
+                values: POWERED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Rotation,
+                stride: 1u16,
+                values: ROTATION_16_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -389970,6 +393801,18 @@ impl Block {
         item_id: 1109,
         default_state: &mappings::BLOCK_STATES[9100],
         states: block_states(9099, 8),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -389985,6 +393828,11 @@ impl Block {
         item_id: 419,
         default_state: &mappings::BLOCK_STATES[9107],
         states: block_states(9107, 4),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: HORIZONTAL_FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -390000,6 +393848,11 @@ impl Block {
         item_id: 420,
         default_state: &mappings::BLOCK_STATES[9111],
         states: block_states(9111, 4),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: HORIZONTAL_FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -390015,6 +393868,11 @@ impl Block {
         item_id: 421,
         default_state: &mappings::BLOCK_STATES[9115],
         states: block_states(9115, 4),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: HORIZONTAL_FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -390030,6 +393888,23 @@ impl Block {
         item_id: 678,
         default_state: &mappings::BLOCK_STATES[9120],
         states: block_states(9119, 24),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 6u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: CHEST_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -390045,6 +393920,11 @@ impl Block {
         item_id: 697,
         default_state: &mappings::BLOCK_STATES[9143],
         states: block_states(9143, 16),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Power,
+            stride: 1u16,
+            values: POWER_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -390060,6 +393940,11 @@ impl Block {
         item_id: 698,
         default_state: &mappings::BLOCK_STATES[9159],
         states: block_states(9159, 16),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Power,
+            stride: 1u16,
+            values: POWER_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -390075,6 +393960,23 @@ impl Block {
         item_id: 661,
         default_state: &mappings::BLOCK_STATES[9176],
         states: block_states(9175, 16),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 4u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Mode,
+                stride: 2u16,
+                values: MODE_COMPARATOR_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -390090,6 +393992,18 @@ impl Block {
         item_id: 674,
         default_state: &mappings::BLOCK_STATES[9207],
         states: block_states(9191, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Inverted,
+                stride: 16u16,
+                values: INVERTED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Power,
+                stride: 1u16,
+                values: POWER_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -390105,6 +394019,7 @@ impl Block {
         item_id: 659,
         default_state: &mappings::BLOCK_STATES[9223],
         states: block_states(9223, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -390120,6 +394035,7 @@ impl Block {
         item_id: 79,
         default_state: &mappings::BLOCK_STATES[9224],
         states: block_states(9224, 1),
+        property_slots: &[],
         flammable: None,
         experience: Some(Experience {
             experience: IntProvider::Object(NormalIntProvider::Uniform(UniformIntProvider {
@@ -390140,6 +394056,18 @@ impl Block {
         item_id: 667,
         default_state: &mappings::BLOCK_STATES[9225],
         states: block_states(9225, 10),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Enabled,
+                stride: 5u16,
+                values: ENABLED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 1u16,
+                values: FACING_HOPPER_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -390155,6 +394083,7 @@ impl Block {
         item_id: 423,
         default_state: &mappings::BLOCK_STATES[9235],
         states: block_states(9235, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -390170,6 +394099,7 @@ impl Block {
         item_id: 422,
         default_state: &mappings::BLOCK_STATES[9236],
         states: block_states(9236, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -390185,6 +394115,11 @@ impl Block {
         item_id: 425,
         default_state: &mappings::BLOCK_STATES[9238],
         states: block_states(9237, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -390200,6 +394135,28 @@ impl Block {
         item_id: 426,
         default_state: &mappings::BLOCK_STATES[9251],
         states: block_states(9240, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -390215,6 +394172,23 @@ impl Block {
         item_id: 764,
         default_state: &mappings::BLOCK_STATES[9333],
         states: block_states(9320, 24),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 12u16,
+                values: POWERED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: RAIL_SHAPE_STRAIGHT_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -390230,6 +394204,18 @@ impl Block {
         item_id: 669,
         default_state: &mappings::BLOCK_STATES[9345],
         states: block_states(9344, 12),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Triggered,
+                stride: 1u16,
+                values: TRIGGERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -390245,6 +394231,7 @@ impl Block {
         item_id: 427,
         default_state: &mappings::BLOCK_STATES[9356],
         states: block_states(9356, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -390260,6 +394247,7 @@ impl Block {
         item_id: 428,
         default_state: &mappings::BLOCK_STATES[9357],
         states: block_states(9357, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -390275,6 +394263,7 @@ impl Block {
         item_id: 429,
         default_state: &mappings::BLOCK_STATES[9358],
         states: block_states(9358, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -390290,6 +394279,7 @@ impl Block {
         item_id: 430,
         default_state: &mappings::BLOCK_STATES[9359],
         states: block_states(9359, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -390305,6 +394295,7 @@ impl Block {
         item_id: 431,
         default_state: &mappings::BLOCK_STATES[9360],
         states: block_states(9360, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -390320,6 +394311,7 @@ impl Block {
         item_id: 432,
         default_state: &mappings::BLOCK_STATES[9361],
         states: block_states(9361, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -390335,6 +394327,7 @@ impl Block {
         item_id: 433,
         default_state: &mappings::BLOCK_STATES[9362],
         states: block_states(9362, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -390350,6 +394343,7 @@ impl Block {
         item_id: 434,
         default_state: &mappings::BLOCK_STATES[9363],
         states: block_states(9363, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -390365,6 +394359,7 @@ impl Block {
         item_id: 435,
         default_state: &mappings::BLOCK_STATES[9364],
         states: block_states(9364, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -390380,6 +394375,7 @@ impl Block {
         item_id: 436,
         default_state: &mappings::BLOCK_STATES[9365],
         states: block_states(9365, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -390395,6 +394391,7 @@ impl Block {
         item_id: 437,
         default_state: &mappings::BLOCK_STATES[9366],
         states: block_states(9366, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -390410,6 +394407,7 @@ impl Block {
         item_id: 438,
         default_state: &mappings::BLOCK_STATES[9367],
         states: block_states(9367, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -390425,6 +394423,7 @@ impl Block {
         item_id: 439,
         default_state: &mappings::BLOCK_STATES[9368],
         states: block_states(9368, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -390440,6 +394439,7 @@ impl Block {
         item_id: 440,
         default_state: &mappings::BLOCK_STATES[9369],
         states: block_states(9369, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -390455,6 +394455,7 @@ impl Block {
         item_id: 441,
         default_state: &mappings::BLOCK_STATES[9370],
         states: block_states(9370, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -390470,6 +394471,7 @@ impl Block {
         item_id: 442,
         default_state: &mappings::BLOCK_STATES[9371],
         states: block_states(9371, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -390485,6 +394487,33 @@ impl Block {
         item_id: 487,
         default_state: &mappings::BLOCK_STATES[9403],
         states: block_states(9372, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 16u16,
+                values: EAST_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 8u16,
+                values: NORTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 4u16,
+                values: SOUTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 2u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -390500,6 +394529,33 @@ impl Block {
         item_id: 488,
         default_state: &mappings::BLOCK_STATES[9435],
         states: block_states(9404, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 16u16,
+                values: EAST_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 8u16,
+                values: NORTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 4u16,
+                values: SOUTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 2u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -390515,6 +394571,33 @@ impl Block {
         item_id: 489,
         default_state: &mappings::BLOCK_STATES[9467],
         states: block_states(9436, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 16u16,
+                values: EAST_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 8u16,
+                values: NORTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 4u16,
+                values: SOUTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 2u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -390530,6 +394613,33 @@ impl Block {
         item_id: 490,
         default_state: &mappings::BLOCK_STATES[9499],
         states: block_states(9468, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 16u16,
+                values: EAST_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 8u16,
+                values: NORTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 4u16,
+                values: SOUTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 2u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -390545,6 +394655,33 @@ impl Block {
         item_id: 491,
         default_state: &mappings::BLOCK_STATES[9531],
         states: block_states(9500, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 16u16,
+                values: EAST_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 8u16,
+                values: NORTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 4u16,
+                values: SOUTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 2u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -390560,6 +394697,33 @@ impl Block {
         item_id: 492,
         default_state: &mappings::BLOCK_STATES[9563],
         states: block_states(9532, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 16u16,
+                values: EAST_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 8u16,
+                values: NORTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 4u16,
+                values: SOUTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 2u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -390575,6 +394739,33 @@ impl Block {
         item_id: 493,
         default_state: &mappings::BLOCK_STATES[9595],
         states: block_states(9564, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 16u16,
+                values: EAST_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 8u16,
+                values: NORTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 4u16,
+                values: SOUTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 2u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -390590,6 +394781,33 @@ impl Block {
         item_id: 494,
         default_state: &mappings::BLOCK_STATES[9627],
         states: block_states(9596, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 16u16,
+                values: EAST_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 8u16,
+                values: NORTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 4u16,
+                values: SOUTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 2u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -390605,6 +394823,33 @@ impl Block {
         item_id: 495,
         default_state: &mappings::BLOCK_STATES[9659],
         states: block_states(9628, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 16u16,
+                values: EAST_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 8u16,
+                values: NORTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 4u16,
+                values: SOUTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 2u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -390620,6 +394865,33 @@ impl Block {
         item_id: 496,
         default_state: &mappings::BLOCK_STATES[9691],
         states: block_states(9660, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 16u16,
+                values: EAST_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 8u16,
+                values: NORTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 4u16,
+                values: SOUTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 2u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -390635,6 +394907,33 @@ impl Block {
         item_id: 497,
         default_state: &mappings::BLOCK_STATES[9723],
         states: block_states(9692, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 16u16,
+                values: EAST_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 8u16,
+                values: NORTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 4u16,
+                values: SOUTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 2u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -390650,6 +394949,33 @@ impl Block {
         item_id: 498,
         default_state: &mappings::BLOCK_STATES[9755],
         states: block_states(9724, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 16u16,
+                values: EAST_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 8u16,
+                values: NORTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 4u16,
+                values: SOUTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 2u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -390665,6 +394991,33 @@ impl Block {
         item_id: 499,
         default_state: &mappings::BLOCK_STATES[9787],
         states: block_states(9756, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 16u16,
+                values: EAST_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 8u16,
+                values: NORTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 4u16,
+                values: SOUTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 2u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -390680,6 +395033,33 @@ impl Block {
         item_id: 500,
         default_state: &mappings::BLOCK_STATES[9819],
         states: block_states(9788, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 16u16,
+                values: EAST_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 8u16,
+                values: NORTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 4u16,
+                values: SOUTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 2u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -390695,6 +395075,33 @@ impl Block {
         item_id: 501,
         default_state: &mappings::BLOCK_STATES[9851],
         states: block_states(9820, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 16u16,
+                values: EAST_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 8u16,
+                values: NORTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 4u16,
+                values: SOUTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 2u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -390710,6 +395117,33 @@ impl Block {
         item_id: 502,
         default_state: &mappings::BLOCK_STATES[9883],
         states: block_states(9852, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 16u16,
+                values: EAST_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 8u16,
+                values: NORTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 4u16,
+                values: SOUTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 2u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -390725,6 +395159,28 @@ impl Block {
         item_id: 387,
         default_state: &mappings::BLOCK_STATES[9895],
         states: block_states(9884, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 20u8,
@@ -390743,6 +395199,28 @@ impl Block {
         item_id: 388,
         default_state: &mappings::BLOCK_STATES[9975],
         states: block_states(9964, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 20u8,
@@ -390761,6 +395239,28 @@ impl Block {
         item_id: 389,
         default_state: &mappings::BLOCK_STATES[10055],
         states: block_states(10044, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 20u8,
@@ -390779,6 +395279,28 @@ impl Block {
         item_id: 390,
         default_state: &mappings::BLOCK_STATES[10135],
         states: block_states(10124, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 20u8,
@@ -390797,6 +395319,28 @@ impl Block {
         item_id: 391,
         default_state: &mappings::BLOCK_STATES[10215],
         states: block_states(10204, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 20u8,
@@ -390815,6 +395359,28 @@ impl Block {
         item_id: 392,
         default_state: &mappings::BLOCK_STATES[10295],
         states: block_states(10284, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 20u8,
@@ -390833,6 +395399,7 @@ impl Block {
         item_id: 664,
         default_state: &mappings::BLOCK_STATES[10364],
         states: block_states(10364, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -390848,6 +395415,11 @@ impl Block {
         item_id: 443,
         default_state: &mappings::BLOCK_STATES[10366],
         states: block_states(10365, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Waterlogged,
+            stride: 1u16,
+            values: WATERLOGGED_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -390863,6 +395435,18 @@ impl Block {
         item_id: 444,
         default_state: &mappings::BLOCK_STATES[10398],
         states: block_states(10367, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Level,
+                stride: 2u16,
+                values: LEVEL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -390878,6 +395462,33 @@ impl Block {
         item_id: 730,
         default_state: &mappings::BLOCK_STATES[10414],
         states: block_states(10399, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 16u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 8u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Open,
+                stride: 4u16,
+                values: OPEN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 2u16,
+                values: POWERED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -390893,6 +395504,7 @@ impl Block {
         item_id: 503,
         default_state: &mappings::BLOCK_STATES[10463],
         states: block_states(10463, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -390908,6 +395520,7 @@ impl Block {
         item_id: 504,
         default_state: &mappings::BLOCK_STATES[10464],
         states: block_states(10464, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -390923,6 +395536,7 @@ impl Block {
         item_id: 505,
         default_state: &mappings::BLOCK_STATES[10465],
         states: block_states(10465, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -390938,6 +395552,28 @@ impl Block {
         item_id: 506,
         default_state: &mappings::BLOCK_STATES[10477],
         states: block_states(10466, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -390953,6 +395589,28 @@ impl Block {
         item_id: 507,
         default_state: &mappings::BLOCK_STATES[10557],
         states: block_states(10546, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -390968,6 +395626,28 @@ impl Block {
         item_id: 508,
         default_state: &mappings::BLOCK_STATES[10637],
         states: block_states(10626, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -390983,6 +395663,18 @@ impl Block {
         item_id: 278,
         default_state: &mappings::BLOCK_STATES[10709],
         states: block_states(10706, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -390998,6 +395690,18 @@ impl Block {
         item_id: 279,
         default_state: &mappings::BLOCK_STATES[10715],
         states: block_states(10712, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -391013,6 +395717,18 @@ impl Block {
         item_id: 280,
         default_state: &mappings::BLOCK_STATES[10721],
         states: block_states(10718, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -391028,6 +395744,7 @@ impl Block {
         item_id: 509,
         default_state: &mappings::BLOCK_STATES[10724],
         states: block_states(10724, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -391043,6 +395760,11 @@ impl Block {
         item_id: 445,
         default_state: &mappings::BLOCK_STATES[10726],
         states: block_states(10725, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: Some(Flammable {
             spread_chance: 60u8,
             burn_chance: 20u8,
@@ -391061,6 +395783,7 @@ impl Block {
         item_id: 446,
         default_state: &mappings::BLOCK_STATES[10728],
         states: block_states(10728, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 60u8,
             burn_chance: 20u8,
@@ -391079,6 +395802,7 @@ impl Block {
         item_id: 447,
         default_state: &mappings::BLOCK_STATES[10729],
         states: block_states(10729, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 60u8,
             burn_chance: 20u8,
@@ -391097,6 +395821,7 @@ impl Block {
         item_id: 448,
         default_state: &mappings::BLOCK_STATES[10730],
         states: block_states(10730, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 60u8,
             burn_chance: 20u8,
@@ -391115,6 +395840,7 @@ impl Block {
         item_id: 449,
         default_state: &mappings::BLOCK_STATES[10731],
         states: block_states(10731, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 60u8,
             burn_chance: 20u8,
@@ -391133,6 +395859,7 @@ impl Block {
         item_id: 450,
         default_state: &mappings::BLOCK_STATES[10732],
         states: block_states(10732, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 60u8,
             burn_chance: 20u8,
@@ -391151,6 +395878,7 @@ impl Block {
         item_id: 451,
         default_state: &mappings::BLOCK_STATES[10733],
         states: block_states(10733, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 60u8,
             burn_chance: 20u8,
@@ -391169,6 +395897,7 @@ impl Block {
         item_id: 452,
         default_state: &mappings::BLOCK_STATES[10734],
         states: block_states(10734, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 60u8,
             burn_chance: 20u8,
@@ -391187,6 +395916,7 @@ impl Block {
         item_id: 453,
         default_state: &mappings::BLOCK_STATES[10735],
         states: block_states(10735, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 60u8,
             burn_chance: 20u8,
@@ -391205,6 +395935,7 @@ impl Block {
         item_id: 454,
         default_state: &mappings::BLOCK_STATES[10736],
         states: block_states(10736, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 60u8,
             burn_chance: 20u8,
@@ -391223,6 +395954,7 @@ impl Block {
         item_id: 455,
         default_state: &mappings::BLOCK_STATES[10737],
         states: block_states(10737, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 60u8,
             burn_chance: 20u8,
@@ -391241,6 +395973,7 @@ impl Block {
         item_id: 456,
         default_state: &mappings::BLOCK_STATES[10738],
         states: block_states(10738, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 60u8,
             burn_chance: 20u8,
@@ -391259,6 +395992,7 @@ impl Block {
         item_id: 457,
         default_state: &mappings::BLOCK_STATES[10739],
         states: block_states(10739, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 60u8,
             burn_chance: 20u8,
@@ -391277,6 +396011,7 @@ impl Block {
         item_id: 458,
         default_state: &mappings::BLOCK_STATES[10740],
         states: block_states(10740, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 60u8,
             burn_chance: 20u8,
@@ -391295,6 +396030,7 @@ impl Block {
         item_id: 459,
         default_state: &mappings::BLOCK_STATES[10741],
         states: block_states(10741, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 60u8,
             burn_chance: 20u8,
@@ -391313,6 +396049,7 @@ impl Block {
         item_id: 460,
         default_state: &mappings::BLOCK_STATES[10742],
         states: block_states(10742, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 60u8,
             burn_chance: 20u8,
@@ -391331,6 +396068,7 @@ impl Block {
         item_id: 461,
         default_state: &mappings::BLOCK_STATES[10743],
         states: block_states(10743, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 60u8,
             burn_chance: 20u8,
@@ -391349,6 +396087,7 @@ impl Block {
         item_id: 462,
         default_state: &mappings::BLOCK_STATES[10744],
         states: block_states(10744, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -391364,6 +396103,7 @@ impl Block {
         item_id: 81,
         default_state: &mappings::BLOCK_STATES[10745],
         states: block_states(10745, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 5u8,
@@ -391382,6 +396122,7 @@ impl Block {
         item_id: 463,
         default_state: &mappings::BLOCK_STATES[10746],
         states: block_states(10746, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -391397,6 +396138,11 @@ impl Block {
         item_id: 465,
         default_state: &mappings::BLOCK_STATES[10748],
         states: block_states(10747, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Half,
+            stride: 1u16,
+            values: DOUBLE_BLOCK_HALF_VALUES,
+        }],
         flammable: Some(Flammable {
             spread_chance: 60u8,
             burn_chance: 100u8,
@@ -391415,6 +396161,11 @@ impl Block {
         item_id: 466,
         default_state: &mappings::BLOCK_STATES[10750],
         states: block_states(10749, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Half,
+            stride: 1u16,
+            values: DOUBLE_BLOCK_HALF_VALUES,
+        }],
         flammable: Some(Flammable {
             spread_chance: 60u8,
             burn_chance: 100u8,
@@ -391433,6 +396184,11 @@ impl Block {
         item_id: 467,
         default_state: &mappings::BLOCK_STATES[10752],
         states: block_states(10751, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Half,
+            stride: 1u16,
+            values: DOUBLE_BLOCK_HALF_VALUES,
+        }],
         flammable: Some(Flammable {
             spread_chance: 60u8,
             burn_chance: 100u8,
@@ -391451,6 +396207,11 @@ impl Block {
         item_id: 468,
         default_state: &mappings::BLOCK_STATES[10754],
         states: block_states(10753, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Half,
+            stride: 1u16,
+            values: DOUBLE_BLOCK_HALF_VALUES,
+        }],
         flammable: Some(Flammable {
             spread_chance: 60u8,
             burn_chance: 100u8,
@@ -391469,6 +396230,11 @@ impl Block {
         item_id: 469,
         default_state: &mappings::BLOCK_STATES[10756],
         states: block_states(10755, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Half,
+            stride: 1u16,
+            values: DOUBLE_BLOCK_HALF_VALUES,
+        }],
         flammable: Some(Flammable {
             spread_chance: 60u8,
             burn_chance: 100u8,
@@ -391487,6 +396253,11 @@ impl Block {
         item_id: 470,
         default_state: &mappings::BLOCK_STATES[10758],
         states: block_states(10757, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Half,
+            stride: 1u16,
+            values: DOUBLE_BLOCK_HALF_VALUES,
+        }],
         flammable: Some(Flammable {
             spread_chance: 60u8,
             burn_chance: 100u8,
@@ -391505,6 +396276,11 @@ impl Block {
         item_id: 1133,
         default_state: &mappings::BLOCK_STATES[10759],
         states: block_states(10759, 16),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Rotation,
+            stride: 1u16,
+            values: ROTATION_16_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -391520,6 +396296,11 @@ impl Block {
         item_id: 1134,
         default_state: &mappings::BLOCK_STATES[10775],
         states: block_states(10775, 16),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Rotation,
+            stride: 1u16,
+            values: ROTATION_16_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -391535,6 +396316,11 @@ impl Block {
         item_id: 1135,
         default_state: &mappings::BLOCK_STATES[10791],
         states: block_states(10791, 16),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Rotation,
+            stride: 1u16,
+            values: ROTATION_16_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -391550,6 +396336,11 @@ impl Block {
         item_id: 1136,
         default_state: &mappings::BLOCK_STATES[10807],
         states: block_states(10807, 16),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Rotation,
+            stride: 1u16,
+            values: ROTATION_16_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -391565,6 +396356,11 @@ impl Block {
         item_id: 1137,
         default_state: &mappings::BLOCK_STATES[10823],
         states: block_states(10823, 16),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Rotation,
+            stride: 1u16,
+            values: ROTATION_16_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -391580,6 +396376,11 @@ impl Block {
         item_id: 1138,
         default_state: &mappings::BLOCK_STATES[10839],
         states: block_states(10839, 16),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Rotation,
+            stride: 1u16,
+            values: ROTATION_16_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -391595,6 +396396,11 @@ impl Block {
         item_id: 1139,
         default_state: &mappings::BLOCK_STATES[10855],
         states: block_states(10855, 16),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Rotation,
+            stride: 1u16,
+            values: ROTATION_16_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -391610,6 +396416,11 @@ impl Block {
         item_id: 1140,
         default_state: &mappings::BLOCK_STATES[10871],
         states: block_states(10871, 16),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Rotation,
+            stride: 1u16,
+            values: ROTATION_16_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -391625,6 +396436,11 @@ impl Block {
         item_id: 1141,
         default_state: &mappings::BLOCK_STATES[10887],
         states: block_states(10887, 16),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Rotation,
+            stride: 1u16,
+            values: ROTATION_16_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -391640,6 +396456,11 @@ impl Block {
         item_id: 1142,
         default_state: &mappings::BLOCK_STATES[10903],
         states: block_states(10903, 16),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Rotation,
+            stride: 1u16,
+            values: ROTATION_16_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -391655,6 +396476,11 @@ impl Block {
         item_id: 1143,
         default_state: &mappings::BLOCK_STATES[10919],
         states: block_states(10919, 16),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Rotation,
+            stride: 1u16,
+            values: ROTATION_16_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -391670,6 +396496,11 @@ impl Block {
         item_id: 1144,
         default_state: &mappings::BLOCK_STATES[10935],
         states: block_states(10935, 16),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Rotation,
+            stride: 1u16,
+            values: ROTATION_16_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -391685,6 +396516,11 @@ impl Block {
         item_id: 1145,
         default_state: &mappings::BLOCK_STATES[10951],
         states: block_states(10951, 16),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Rotation,
+            stride: 1u16,
+            values: ROTATION_16_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -391700,6 +396536,11 @@ impl Block {
         item_id: 1146,
         default_state: &mappings::BLOCK_STATES[10967],
         states: block_states(10967, 16),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Rotation,
+            stride: 1u16,
+            values: ROTATION_16_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -391715,6 +396556,11 @@ impl Block {
         item_id: 1147,
         default_state: &mappings::BLOCK_STATES[10983],
         states: block_states(10983, 16),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Rotation,
+            stride: 1u16,
+            values: ROTATION_16_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -391730,6 +396576,11 @@ impl Block {
         item_id: 1148,
         default_state: &mappings::BLOCK_STATES[10999],
         states: block_states(10999, 16),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Rotation,
+            stride: 1u16,
+            values: ROTATION_16_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -391745,6 +396596,11 @@ impl Block {
         item_id: 1133,
         default_state: &mappings::BLOCK_STATES[11015],
         states: block_states(11015, 4),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: HORIZONTAL_FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -391760,6 +396616,11 @@ impl Block {
         item_id: 1134,
         default_state: &mappings::BLOCK_STATES[11019],
         states: block_states(11019, 4),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: HORIZONTAL_FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -391775,6 +396636,11 @@ impl Block {
         item_id: 1135,
         default_state: &mappings::BLOCK_STATES[11023],
         states: block_states(11023, 4),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: HORIZONTAL_FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -391790,6 +396656,11 @@ impl Block {
         item_id: 1136,
         default_state: &mappings::BLOCK_STATES[11027],
         states: block_states(11027, 4),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: HORIZONTAL_FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -391805,6 +396676,11 @@ impl Block {
         item_id: 1137,
         default_state: &mappings::BLOCK_STATES[11031],
         states: block_states(11031, 4),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: HORIZONTAL_FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -391820,6 +396696,11 @@ impl Block {
         item_id: 1138,
         default_state: &mappings::BLOCK_STATES[11035],
         states: block_states(11035, 4),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: HORIZONTAL_FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -391835,6 +396716,11 @@ impl Block {
         item_id: 1139,
         default_state: &mappings::BLOCK_STATES[11039],
         states: block_states(11039, 4),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: HORIZONTAL_FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -391850,6 +396736,11 @@ impl Block {
         item_id: 1140,
         default_state: &mappings::BLOCK_STATES[11043],
         states: block_states(11043, 4),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: HORIZONTAL_FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -391865,6 +396756,11 @@ impl Block {
         item_id: 1141,
         default_state: &mappings::BLOCK_STATES[11047],
         states: block_states(11047, 4),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: HORIZONTAL_FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -391880,6 +396776,11 @@ impl Block {
         item_id: 1142,
         default_state: &mappings::BLOCK_STATES[11051],
         states: block_states(11051, 4),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: HORIZONTAL_FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -391895,6 +396796,11 @@ impl Block {
         item_id: 1143,
         default_state: &mappings::BLOCK_STATES[11055],
         states: block_states(11055, 4),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: HORIZONTAL_FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -391910,6 +396816,11 @@ impl Block {
         item_id: 1144,
         default_state: &mappings::BLOCK_STATES[11059],
         states: block_states(11059, 4),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: HORIZONTAL_FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -391925,6 +396836,11 @@ impl Block {
         item_id: 1145,
         default_state: &mappings::BLOCK_STATES[11063],
         states: block_states(11063, 4),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: HORIZONTAL_FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -391940,6 +396856,11 @@ impl Block {
         item_id: 1146,
         default_state: &mappings::BLOCK_STATES[11067],
         states: block_states(11067, 4),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: HORIZONTAL_FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -391955,6 +396876,11 @@ impl Block {
         item_id: 1147,
         default_state: &mappings::BLOCK_STATES[11071],
         states: block_states(11071, 4),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: HORIZONTAL_FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -391970,6 +396896,11 @@ impl Block {
         item_id: 1148,
         default_state: &mappings::BLOCK_STATES[11075],
         states: block_states(11075, 4),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: HORIZONTAL_FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -391985,6 +396916,7 @@ impl Block {
         item_id: 510,
         default_state: &mappings::BLOCK_STATES[11079],
         states: block_states(11079, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -392000,6 +396932,7 @@ impl Block {
         item_id: 511,
         default_state: &mappings::BLOCK_STATES[11080],
         states: block_states(11080, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -392015,6 +396948,7 @@ impl Block {
         item_id: 512,
         default_state: &mappings::BLOCK_STATES[11081],
         states: block_states(11081, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -392030,6 +396964,28 @@ impl Block {
         item_id: 513,
         default_state: &mappings::BLOCK_STATES[11093],
         states: block_states(11082, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -392045,6 +397001,18 @@ impl Block {
         item_id: 252,
         default_state: &mappings::BLOCK_STATES[11165],
         states: block_states(11162, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 20u8,
@@ -392063,6 +397031,18 @@ impl Block {
         item_id: 253,
         default_state: &mappings::BLOCK_STATES[11171],
         states: block_states(11168, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 20u8,
@@ -392081,6 +397061,18 @@ impl Block {
         item_id: 254,
         default_state: &mappings::BLOCK_STATES[11177],
         states: block_states(11174, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 20u8,
@@ -392099,6 +397091,18 @@ impl Block {
         item_id: 255,
         default_state: &mappings::BLOCK_STATES[11183],
         states: block_states(11180, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 20u8,
@@ -392117,6 +397121,18 @@ impl Block {
         item_id: 256,
         default_state: &mappings::BLOCK_STATES[11189],
         states: block_states(11186, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 20u8,
@@ -392135,6 +397151,18 @@ impl Block {
         item_id: 257,
         default_state: &mappings::BLOCK_STATES[11195],
         states: block_states(11192, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 20u8,
@@ -392153,6 +397181,18 @@ impl Block {
         item_id: 258,
         default_state: &mappings::BLOCK_STATES[11201],
         states: block_states(11198, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 20u8,
@@ -392171,6 +397211,18 @@ impl Block {
         item_id: 259,
         default_state: &mappings::BLOCK_STATES[11207],
         states: block_states(11204, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 20u8,
@@ -392189,6 +397241,18 @@ impl Block {
         item_id: 260,
         default_state: &mappings::BLOCK_STATES[11213],
         states: block_states(11210, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 20u8,
@@ -392207,6 +397271,18 @@ impl Block {
         item_id: 261,
         default_state: &mappings::BLOCK_STATES[11219],
         states: block_states(11216, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 20u8,
@@ -392225,6 +397301,18 @@ impl Block {
         item_id: 264,
         default_state: &mappings::BLOCK_STATES[11225],
         states: block_states(11222, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -392240,6 +397328,18 @@ impl Block {
         item_id: 265,
         default_state: &mappings::BLOCK_STATES[11231],
         states: block_states(11228, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -392255,6 +397355,18 @@ impl Block {
         item_id: 266,
         default_state: &mappings::BLOCK_STATES[11237],
         states: block_states(11234, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -392270,6 +397382,18 @@ impl Block {
         item_id: 267,
         default_state: &mappings::BLOCK_STATES[11243],
         states: block_states(11240, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -392285,6 +397409,18 @@ impl Block {
         item_id: 268,
         default_state: &mappings::BLOCK_STATES[11249],
         states: block_states(11246, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -392300,6 +397436,18 @@ impl Block {
         item_id: 269,
         default_state: &mappings::BLOCK_STATES[11255],
         states: block_states(11252, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -392315,6 +397463,18 @@ impl Block {
         item_id: 270,
         default_state: &mappings::BLOCK_STATES[11261],
         states: block_states(11258, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -392330,6 +397490,18 @@ impl Block {
         item_id: 271,
         default_state: &mappings::BLOCK_STATES[11267],
         states: block_states(11264, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -392345,6 +397517,18 @@ impl Block {
         item_id: 272,
         default_state: &mappings::BLOCK_STATES[11273],
         states: block_states(11270, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -392360,6 +397544,18 @@ impl Block {
         item_id: 273,
         default_state: &mappings::BLOCK_STATES[11279],
         states: block_states(11276, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -392375,6 +397571,18 @@ impl Block {
         item_id: 274,
         default_state: &mappings::BLOCK_STATES[11285],
         states: block_states(11282, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -392390,6 +397598,18 @@ impl Block {
         item_id: 275,
         default_state: &mappings::BLOCK_STATES[11291],
         states: block_states(11288, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -392405,6 +397625,18 @@ impl Block {
         item_id: 276,
         default_state: &mappings::BLOCK_STATES[11297],
         states: block_states(11294, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -392420,6 +397652,18 @@ impl Block {
         item_id: 277,
         default_state: &mappings::BLOCK_STATES[11303],
         states: block_states(11300, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -392435,6 +397679,7 @@ impl Block {
         item_id: 284,
         default_state: &mappings::BLOCK_STATES[11306],
         states: block_states(11306, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -392450,6 +397695,7 @@ impl Block {
         item_id: 283,
         default_state: &mappings::BLOCK_STATES[11307],
         states: block_states(11307, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -392465,6 +397711,7 @@ impl Block {
         item_id: 281,
         default_state: &mappings::BLOCK_STATES[11308],
         states: block_states(11308, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -392480,6 +397727,7 @@ impl Block {
         item_id: 282,
         default_state: &mappings::BLOCK_STATES[11309],
         states: block_states(11309, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -392495,6 +397743,28 @@ impl Block {
         item_id: 751,
         default_state: &mappings::BLOCK_STATES[11317],
         states: block_states(11310, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 8u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::InWall,
+                stride: 4u16,
+                values: IN_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Open,
+                stride: 2u16,
+                values: OPEN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 20u8,
@@ -392513,6 +397783,28 @@ impl Block {
         item_id: 752,
         default_state: &mappings::BLOCK_STATES[11349],
         states: block_states(11342, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 8u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::InWall,
+                stride: 4u16,
+                values: IN_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Open,
+                stride: 2u16,
+                values: OPEN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 20u8,
@@ -392531,6 +397823,28 @@ impl Block {
         item_id: 753,
         default_state: &mappings::BLOCK_STATES[11381],
         states: block_states(11374, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 8u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::InWall,
+                stride: 4u16,
+                values: IN_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Open,
+                stride: 2u16,
+                values: OPEN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 20u8,
@@ -392549,6 +397863,28 @@ impl Block {
         item_id: 754,
         default_state: &mappings::BLOCK_STATES[11413],
         states: block_states(11406, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 8u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::InWall,
+                stride: 4u16,
+                values: IN_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Open,
+                stride: 2u16,
+                values: OPEN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 20u8,
@@ -392567,6 +397903,28 @@ impl Block {
         item_id: 755,
         default_state: &mappings::BLOCK_STATES[11445],
         states: block_states(11438, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 8u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::InWall,
+                stride: 4u16,
+                values: IN_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Open,
+                stride: 2u16,
+                values: OPEN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 20u8,
@@ -392585,6 +397943,28 @@ impl Block {
         item_id: 756,
         default_state: &mappings::BLOCK_STATES[11477],
         states: block_states(11470, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 8u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::InWall,
+                stride: 4u16,
+                values: IN_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Open,
+                stride: 2u16,
+                values: OPEN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 20u8,
@@ -392603,6 +397983,28 @@ impl Block {
         item_id: 757,
         default_state: &mappings::BLOCK_STATES[11509],
         states: block_states(11502, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 8u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::InWall,
+                stride: 4u16,
+                values: IN_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Open,
+                stride: 2u16,
+                values: OPEN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 20u8,
@@ -392621,6 +398023,28 @@ impl Block {
         item_id: 758,
         default_state: &mappings::BLOCK_STATES[11541],
         states: block_states(11534, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 8u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::InWall,
+                stride: 4u16,
+                values: IN_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Open,
+                stride: 2u16,
+                values: OPEN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 20u8,
@@ -392639,6 +398063,33 @@ impl Block {
         item_id: 312,
         default_state: &mappings::BLOCK_STATES[11597],
         states: block_states(11566, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 16u16,
+                values: EAST_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 8u16,
+                values: NORTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 4u16,
+                values: SOUTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 2u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 20u8,
@@ -392657,6 +398108,33 @@ impl Block {
         item_id: 313,
         default_state: &mappings::BLOCK_STATES[11629],
         states: block_states(11598, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 16u16,
+                values: EAST_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 8u16,
+                values: NORTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 4u16,
+                values: SOUTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 2u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 20u8,
@@ -392675,6 +398153,33 @@ impl Block {
         item_id: 314,
         default_state: &mappings::BLOCK_STATES[11661],
         states: block_states(11630, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 16u16,
+                values: EAST_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 8u16,
+                values: NORTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 4u16,
+                values: SOUTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 2u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 20u8,
@@ -392693,6 +398198,33 @@ impl Block {
         item_id: 315,
         default_state: &mappings::BLOCK_STATES[11693],
         states: block_states(11662, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 16u16,
+                values: EAST_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 8u16,
+                values: NORTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 4u16,
+                values: SOUTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 2u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 20u8,
@@ -392711,6 +398243,33 @@ impl Block {
         item_id: 316,
         default_state: &mappings::BLOCK_STATES[11725],
         states: block_states(11694, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 16u16,
+                values: EAST_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 8u16,
+                values: NORTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 4u16,
+                values: SOUTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 2u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 20u8,
@@ -392729,6 +398288,33 @@ impl Block {
         item_id: 317,
         default_state: &mappings::BLOCK_STATES[11757],
         states: block_states(11726, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 16u16,
+                values: EAST_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 8u16,
+                values: NORTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 4u16,
+                values: SOUTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 2u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 20u8,
@@ -392747,6 +398333,33 @@ impl Block {
         item_id: 318,
         default_state: &mappings::BLOCK_STATES[11789],
         states: block_states(11758, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 16u16,
+                values: EAST_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 8u16,
+                values: NORTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 4u16,
+                values: SOUTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 2u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 20u8,
@@ -392765,6 +398378,33 @@ impl Block {
         item_id: 319,
         default_state: &mappings::BLOCK_STATES[11821],
         states: block_states(11790, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 16u16,
+                values: EAST_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 8u16,
+                values: NORTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 4u16,
+                values: SOUTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 2u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 20u8,
@@ -392783,6 +398423,33 @@ impl Block {
         item_id: 712,
         default_state: &mappings::BLOCK_STATES[11833],
         states: block_states(11822, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 16u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 8u16,
+                values: DOUBLE_BLOCK_HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Hinge,
+                stride: 4u16,
+                values: DOOR_HINGE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Open,
+                stride: 2u16,
+                values: OPEN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -392798,6 +398465,33 @@ impl Block {
         item_id: 713,
         default_state: &mappings::BLOCK_STATES[11897],
         states: block_states(11886, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 16u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 8u16,
+                values: DOUBLE_BLOCK_HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Hinge,
+                stride: 4u16,
+                values: DOOR_HINGE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Open,
+                stride: 2u16,
+                values: OPEN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -392813,6 +398507,33 @@ impl Block {
         item_id: 714,
         default_state: &mappings::BLOCK_STATES[11961],
         states: block_states(11950, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 16u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 8u16,
+                values: DOUBLE_BLOCK_HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Hinge,
+                stride: 4u16,
+                values: DOOR_HINGE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Open,
+                stride: 2u16,
+                values: OPEN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -392828,6 +398549,33 @@ impl Block {
         item_id: 715,
         default_state: &mappings::BLOCK_STATES[12025],
         states: block_states(12014, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 16u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 8u16,
+                values: DOUBLE_BLOCK_HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Hinge,
+                stride: 4u16,
+                values: DOOR_HINGE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Open,
+                stride: 2u16,
+                values: OPEN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -392843,6 +398591,33 @@ impl Block {
         item_id: 716,
         default_state: &mappings::BLOCK_STATES[12089],
         states: block_states(12078, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 16u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 8u16,
+                values: DOUBLE_BLOCK_HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Hinge,
+                stride: 4u16,
+                values: DOOR_HINGE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Open,
+                stride: 2u16,
+                values: OPEN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -392858,6 +398633,33 @@ impl Block {
         item_id: 717,
         default_state: &mappings::BLOCK_STATES[12153],
         states: block_states(12142, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 16u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 8u16,
+                values: DOUBLE_BLOCK_HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Hinge,
+                stride: 4u16,
+                values: DOOR_HINGE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Open,
+                stride: 2u16,
+                values: OPEN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -392873,6 +398675,33 @@ impl Block {
         item_id: 718,
         default_state: &mappings::BLOCK_STATES[12217],
         states: block_states(12206, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 16u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 8u16,
+                values: DOUBLE_BLOCK_HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Hinge,
+                stride: 4u16,
+                values: DOOR_HINGE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Open,
+                stride: 2u16,
+                values: OPEN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -392888,6 +398717,33 @@ impl Block {
         item_id: 719,
         default_state: &mappings::BLOCK_STATES[12281],
         states: block_states(12270, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 16u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 8u16,
+                values: DOUBLE_BLOCK_HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Hinge,
+                stride: 4u16,
+                values: DOOR_HINGE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Open,
+                stride: 2u16,
+                values: OPEN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -392903,6 +398759,11 @@ impl Block {
         item_id: 292,
         default_state: &mappings::BLOCK_STATES[12338],
         states: block_states(12334, 6),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -392918,6 +398779,38 @@ impl Block {
         item_id: 293,
         default_state: &mappings::BLOCK_STATES[12403],
         states: block_states(12340, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Down,
+                stride: 32u16,
+                values: DOWN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 16u16,
+                values: EAST_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 8u16,
+                values: NORTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 4u16,
+                values: SOUTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Up,
+                stride: 2u16,
+                values: UP_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -392933,6 +398826,11 @@ impl Block {
         item_id: 294,
         default_state: &mappings::BLOCK_STATES[12404],
         states: block_states(12404, 6),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Age,
+            stride: 1u16,
+            values: AGE_5_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -392948,6 +398846,7 @@ impl Block {
         item_id: 295,
         default_state: &mappings::BLOCK_STATES[12410],
         states: block_states(12410, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -392963,6 +398862,11 @@ impl Block {
         item_id: 296,
         default_state: &mappings::BLOCK_STATES[12412],
         states: block_states(12411, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -392978,6 +398882,28 @@ impl Block {
         item_id: 297,
         default_state: &mappings::BLOCK_STATES[12425],
         states: block_states(12414, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -392993,6 +398919,7 @@ impl Block {
         item_id: 378,
         default_state: &mappings::BLOCK_STATES[12494],
         states: block_states(12494, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -393008,6 +398935,11 @@ impl Block {
         item_id: 1152,
         default_state: &mappings::BLOCK_STATES[12495],
         states: block_states(12495, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Age,
+            stride: 1u16,
+            values: AGE_1_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -393023,6 +398955,18 @@ impl Block {
         item_id: 1153,
         default_state: &mappings::BLOCK_STATES[12498],
         states: block_states(12497, 10),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Age,
+                stride: 2u16,
+                values: AGE_4_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 1u16,
+                values: DOUBLE_BLOCK_HALF_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -393038,6 +398982,11 @@ impl Block {
         item_id: 232,
         default_state: &mappings::BLOCK_STATES[12508],
         states: block_states(12507, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Half,
+            stride: 1u16,
+            values: DOUBLE_BLOCK_HALF_VALUES,
+        }],
         flammable: Some(Flammable {
             spread_chance: 60u8,
             burn_chance: 100u8,
@@ -393056,6 +399005,11 @@ impl Block {
         item_id: 1155,
         default_state: &mappings::BLOCK_STATES[12509],
         states: block_states(12509, 4),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Age,
+            stride: 1u16,
+            values: AGE_3_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -393071,6 +399025,7 @@ impl Block {
         item_id: 464,
         default_state: &mappings::BLOCK_STATES[12513],
         states: block_states(12513, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -393086,6 +399041,7 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[12514],
         states: block_states(12514, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -393101,6 +399057,18 @@ impl Block {
         item_id: 514,
         default_state: &mappings::BLOCK_STATES[12521],
         states: block_states(12515, 12),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Conditional,
+                stride: 6u16,
+                values: CONDITIONAL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 1u16,
+                values: FACING_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -393116,6 +399084,18 @@ impl Block {
         item_id: 515,
         default_state: &mappings::BLOCK_STATES[12533],
         states: block_states(12527, 12),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Conditional,
+                stride: 6u16,
+                values: CONDITIONAL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 1u16,
+                values: FACING_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -393131,6 +399111,11 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[12539],
         states: block_states(12539, 4),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Age,
+            stride: 1u16,
+            values: AGE_3_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -393146,6 +399131,7 @@ impl Block {
         item_id: 516,
         default_state: &mappings::BLOCK_STATES[12543],
         states: block_states(12543, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -393161,6 +399147,7 @@ impl Block {
         item_id: 517,
         default_state: &mappings::BLOCK_STATES[12544],
         states: block_states(12544, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -393176,6 +399163,7 @@ impl Block {
         item_id: 519,
         default_state: &mappings::BLOCK_STATES[12545],
         states: block_states(12545, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -393191,6 +399179,11 @@ impl Block {
         item_id: 520,
         default_state: &mappings::BLOCK_STATES[12547],
         states: block_states(12546, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -393206,6 +399199,7 @@ impl Block {
         item_id: 521,
         default_state: &mappings::BLOCK_STATES[12549],
         states: block_states(12549, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -393221,6 +399215,18 @@ impl Block {
         item_id: 666,
         default_state: &mappings::BLOCK_STATES[12555],
         states: block_states(12550, 12),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -393236,6 +399242,11 @@ impl Block {
         item_id: 522,
         default_state: &mappings::BLOCK_STATES[12566],
         states: block_states(12562, 6),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -393251,6 +399262,11 @@ impl Block {
         item_id: 523,
         default_state: &mappings::BLOCK_STATES[12572],
         states: block_states(12568, 6),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -393266,6 +399282,11 @@ impl Block {
         item_id: 524,
         default_state: &mappings::BLOCK_STATES[12578],
         states: block_states(12574, 6),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -393281,6 +399302,11 @@ impl Block {
         item_id: 525,
         default_state: &mappings::BLOCK_STATES[12584],
         states: block_states(12580, 6),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -393296,6 +399322,11 @@ impl Block {
         item_id: 526,
         default_state: &mappings::BLOCK_STATES[12590],
         states: block_states(12586, 6),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -393311,6 +399342,11 @@ impl Block {
         item_id: 527,
         default_state: &mappings::BLOCK_STATES[12596],
         states: block_states(12592, 6),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -393326,6 +399362,11 @@ impl Block {
         item_id: 528,
         default_state: &mappings::BLOCK_STATES[12602],
         states: block_states(12598, 6),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -393341,6 +399382,11 @@ impl Block {
         item_id: 529,
         default_state: &mappings::BLOCK_STATES[12608],
         states: block_states(12604, 6),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -393356,6 +399402,11 @@ impl Block {
         item_id: 530,
         default_state: &mappings::BLOCK_STATES[12614],
         states: block_states(12610, 6),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -393371,6 +399422,11 @@ impl Block {
         item_id: 531,
         default_state: &mappings::BLOCK_STATES[12620],
         states: block_states(12616, 6),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -393386,6 +399442,11 @@ impl Block {
         item_id: 532,
         default_state: &mappings::BLOCK_STATES[12626],
         states: block_states(12622, 6),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -393401,6 +399462,11 @@ impl Block {
         item_id: 533,
         default_state: &mappings::BLOCK_STATES[12632],
         states: block_states(12628, 6),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -393416,6 +399482,11 @@ impl Block {
         item_id: 534,
         default_state: &mappings::BLOCK_STATES[12638],
         states: block_states(12634, 6),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -393431,6 +399502,11 @@ impl Block {
         item_id: 535,
         default_state: &mappings::BLOCK_STATES[12644],
         states: block_states(12640, 6),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -393446,6 +399522,11 @@ impl Block {
         item_id: 536,
         default_state: &mappings::BLOCK_STATES[12650],
         states: block_states(12646, 6),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -393461,6 +399542,11 @@ impl Block {
         item_id: 537,
         default_state: &mappings::BLOCK_STATES[12656],
         states: block_states(12652, 6),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -393476,6 +399562,11 @@ impl Block {
         item_id: 538,
         default_state: &mappings::BLOCK_STATES[12662],
         states: block_states(12658, 6),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -393491,6 +399582,11 @@ impl Block {
         item_id: 539,
         default_state: &mappings::BLOCK_STATES[12664],
         states: block_states(12664, 4),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: HORIZONTAL_FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -393506,6 +399602,11 @@ impl Block {
         item_id: 540,
         default_state: &mappings::BLOCK_STATES[12668],
         states: block_states(12668, 4),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: HORIZONTAL_FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -393521,6 +399622,11 @@ impl Block {
         item_id: 541,
         default_state: &mappings::BLOCK_STATES[12672],
         states: block_states(12672, 4),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: HORIZONTAL_FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -393536,6 +399642,11 @@ impl Block {
         item_id: 542,
         default_state: &mappings::BLOCK_STATES[12676],
         states: block_states(12676, 4),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: HORIZONTAL_FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -393551,6 +399662,11 @@ impl Block {
         item_id: 543,
         default_state: &mappings::BLOCK_STATES[12680],
         states: block_states(12680, 4),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: HORIZONTAL_FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -393566,6 +399682,11 @@ impl Block {
         item_id: 544,
         default_state: &mappings::BLOCK_STATES[12684],
         states: block_states(12684, 4),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: HORIZONTAL_FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -393581,6 +399702,11 @@ impl Block {
         item_id: 545,
         default_state: &mappings::BLOCK_STATES[12688],
         states: block_states(12688, 4),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: HORIZONTAL_FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -393596,6 +399722,11 @@ impl Block {
         item_id: 546,
         default_state: &mappings::BLOCK_STATES[12692],
         states: block_states(12692, 4),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: HORIZONTAL_FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -393611,6 +399742,11 @@ impl Block {
         item_id: 547,
         default_state: &mappings::BLOCK_STATES[12696],
         states: block_states(12696, 4),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: HORIZONTAL_FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -393626,6 +399762,11 @@ impl Block {
         item_id: 548,
         default_state: &mappings::BLOCK_STATES[12700],
         states: block_states(12700, 4),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: HORIZONTAL_FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -393641,6 +399782,11 @@ impl Block {
         item_id: 549,
         default_state: &mappings::BLOCK_STATES[12704],
         states: block_states(12704, 4),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: HORIZONTAL_FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -393656,6 +399802,11 @@ impl Block {
         item_id: 550,
         default_state: &mappings::BLOCK_STATES[12708],
         states: block_states(12708, 4),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: HORIZONTAL_FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -393671,6 +399822,11 @@ impl Block {
         item_id: 551,
         default_state: &mappings::BLOCK_STATES[12712],
         states: block_states(12712, 4),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: HORIZONTAL_FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -393686,6 +399842,11 @@ impl Block {
         item_id: 552,
         default_state: &mappings::BLOCK_STATES[12716],
         states: block_states(12716, 4),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: HORIZONTAL_FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -393701,6 +399862,11 @@ impl Block {
         item_id: 553,
         default_state: &mappings::BLOCK_STATES[12720],
         states: block_states(12720, 4),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: HORIZONTAL_FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -393716,6 +399882,11 @@ impl Block {
         item_id: 554,
         default_state: &mappings::BLOCK_STATES[12724],
         states: block_states(12724, 4),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: HORIZONTAL_FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -393731,6 +399902,7 @@ impl Block {
         item_id: 555,
         default_state: &mappings::BLOCK_STATES[12728],
         states: block_states(12728, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -393746,6 +399918,7 @@ impl Block {
         item_id: 556,
         default_state: &mappings::BLOCK_STATES[12729],
         states: block_states(12729, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -393761,6 +399934,7 @@ impl Block {
         item_id: 557,
         default_state: &mappings::BLOCK_STATES[12730],
         states: block_states(12730, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -393776,6 +399950,7 @@ impl Block {
         item_id: 558,
         default_state: &mappings::BLOCK_STATES[12731],
         states: block_states(12731, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -393791,6 +399966,7 @@ impl Block {
         item_id: 559,
         default_state: &mappings::BLOCK_STATES[12732],
         states: block_states(12732, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -393806,6 +399982,7 @@ impl Block {
         item_id: 560,
         default_state: &mappings::BLOCK_STATES[12733],
         states: block_states(12733, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -393821,6 +399998,7 @@ impl Block {
         item_id: 561,
         default_state: &mappings::BLOCK_STATES[12734],
         states: block_states(12734, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -393836,6 +400014,7 @@ impl Block {
         item_id: 562,
         default_state: &mappings::BLOCK_STATES[12735],
         states: block_states(12735, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -393851,6 +400030,7 @@ impl Block {
         item_id: 563,
         default_state: &mappings::BLOCK_STATES[12736],
         states: block_states(12736, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -393866,6 +400046,7 @@ impl Block {
         item_id: 564,
         default_state: &mappings::BLOCK_STATES[12737],
         states: block_states(12737, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -393881,6 +400062,7 @@ impl Block {
         item_id: 565,
         default_state: &mappings::BLOCK_STATES[12738],
         states: block_states(12738, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -393896,6 +400078,7 @@ impl Block {
         item_id: 566,
         default_state: &mappings::BLOCK_STATES[12739],
         states: block_states(12739, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -393911,6 +400094,7 @@ impl Block {
         item_id: 567,
         default_state: &mappings::BLOCK_STATES[12740],
         states: block_states(12740, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -393926,6 +400110,7 @@ impl Block {
         item_id: 568,
         default_state: &mappings::BLOCK_STATES[12741],
         states: block_states(12741, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -393941,6 +400126,7 @@ impl Block {
         item_id: 569,
         default_state: &mappings::BLOCK_STATES[12742],
         states: block_states(12742, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -393956,6 +400142,7 @@ impl Block {
         item_id: 570,
         default_state: &mappings::BLOCK_STATES[12743],
         states: block_states(12743, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -393971,6 +400158,7 @@ impl Block {
         item_id: 571,
         default_state: &mappings::BLOCK_STATES[12744],
         states: block_states(12744, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -393986,6 +400174,7 @@ impl Block {
         item_id: 572,
         default_state: &mappings::BLOCK_STATES[12745],
         states: block_states(12745, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -394001,6 +400190,7 @@ impl Block {
         item_id: 573,
         default_state: &mappings::BLOCK_STATES[12746],
         states: block_states(12746, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -394016,6 +400206,7 @@ impl Block {
         item_id: 574,
         default_state: &mappings::BLOCK_STATES[12747],
         states: block_states(12747, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -394031,6 +400222,7 @@ impl Block {
         item_id: 575,
         default_state: &mappings::BLOCK_STATES[12748],
         states: block_states(12748, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -394046,6 +400238,7 @@ impl Block {
         item_id: 576,
         default_state: &mappings::BLOCK_STATES[12749],
         states: block_states(12749, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -394061,6 +400254,7 @@ impl Block {
         item_id: 577,
         default_state: &mappings::BLOCK_STATES[12750],
         states: block_states(12750, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -394076,6 +400270,7 @@ impl Block {
         item_id: 578,
         default_state: &mappings::BLOCK_STATES[12751],
         states: block_states(12751, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -394091,6 +400286,7 @@ impl Block {
         item_id: 579,
         default_state: &mappings::BLOCK_STATES[12752],
         states: block_states(12752, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -394106,6 +400302,7 @@ impl Block {
         item_id: 580,
         default_state: &mappings::BLOCK_STATES[12753],
         states: block_states(12753, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -394121,6 +400318,7 @@ impl Block {
         item_id: 581,
         default_state: &mappings::BLOCK_STATES[12754],
         states: block_states(12754, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -394136,6 +400334,7 @@ impl Block {
         item_id: 582,
         default_state: &mappings::BLOCK_STATES[12755],
         states: block_states(12755, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -394151,6 +400350,7 @@ impl Block {
         item_id: 583,
         default_state: &mappings::BLOCK_STATES[12756],
         states: block_states(12756, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -394166,6 +400366,7 @@ impl Block {
         item_id: 584,
         default_state: &mappings::BLOCK_STATES[12757],
         states: block_states(12757, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -394181,6 +400382,7 @@ impl Block {
         item_id: 585,
         default_state: &mappings::BLOCK_STATES[12758],
         states: block_states(12758, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -394196,6 +400398,7 @@ impl Block {
         item_id: 586,
         default_state: &mappings::BLOCK_STATES[12759],
         states: block_states(12759, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -394211,6 +400414,11 @@ impl Block {
         item_id: 244,
         default_state: &mappings::BLOCK_STATES[12760],
         states: block_states(12760, 26),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Age,
+            stride: 1u16,
+            values: AGE_25_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -394226,6 +400434,7 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[12786],
         states: block_states(12786, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -394241,6 +400450,7 @@ impl Block {
         item_id: 923,
         default_state: &mappings::BLOCK_STATES[12787],
         states: block_states(12787, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 30u8,
             burn_chance: 60u8,
@@ -394259,6 +400469,18 @@ impl Block {
         item_id: 587,
         default_state: &mappings::BLOCK_STATES[12788],
         states: block_states(12788, 12),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Eggs,
+                stride: 3u16,
+                values: EGGS_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Hatch,
+                stride: 1u16,
+                values: HATCH_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -394274,6 +400496,11 @@ impl Block {
         item_id: 588,
         default_state: &mappings::BLOCK_STATES[12800],
         states: block_states(12800, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Hatch,
+            stride: 1u16,
+            values: HATCH_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -394289,6 +400516,7 @@ impl Block {
         item_id: 589,
         default_state: &mappings::BLOCK_STATES[12803],
         states: block_states(12803, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -394304,6 +400532,7 @@ impl Block {
         item_id: 590,
         default_state: &mappings::BLOCK_STATES[12804],
         states: block_states(12804, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -394319,6 +400548,7 @@ impl Block {
         item_id: 591,
         default_state: &mappings::BLOCK_STATES[12805],
         states: block_states(12805, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -394334,6 +400564,7 @@ impl Block {
         item_id: 592,
         default_state: &mappings::BLOCK_STATES[12806],
         states: block_states(12806, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -394349,6 +400580,7 @@ impl Block {
         item_id: 593,
         default_state: &mappings::BLOCK_STATES[12807],
         states: block_states(12807, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -394364,6 +400596,7 @@ impl Block {
         item_id: 594,
         default_state: &mappings::BLOCK_STATES[12808],
         states: block_states(12808, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -394379,6 +400612,7 @@ impl Block {
         item_id: 595,
         default_state: &mappings::BLOCK_STATES[12809],
         states: block_states(12809, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -394394,6 +400628,7 @@ impl Block {
         item_id: 596,
         default_state: &mappings::BLOCK_STATES[12810],
         states: block_states(12810, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -394409,6 +400644,7 @@ impl Block {
         item_id: 597,
         default_state: &mappings::BLOCK_STATES[12811],
         states: block_states(12811, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -394424,6 +400660,7 @@ impl Block {
         item_id: 598,
         default_state: &mappings::BLOCK_STATES[12812],
         states: block_states(12812, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -394439,6 +400676,11 @@ impl Block {
         item_id: 608,
         default_state: &mappings::BLOCK_STATES[12813],
         states: block_states(12813, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Waterlogged,
+            stride: 1u16,
+            values: WATERLOGGED_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -394454,6 +400696,11 @@ impl Block {
         item_id: 604,
         default_state: &mappings::BLOCK_STATES[12815],
         states: block_states(12815, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Waterlogged,
+            stride: 1u16,
+            values: WATERLOGGED_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -394469,6 +400716,11 @@ impl Block {
         item_id: 605,
         default_state: &mappings::BLOCK_STATES[12817],
         states: block_states(12817, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Waterlogged,
+            stride: 1u16,
+            values: WATERLOGGED_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -394484,6 +400736,11 @@ impl Block {
         item_id: 606,
         default_state: &mappings::BLOCK_STATES[12819],
         states: block_states(12819, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Waterlogged,
+            stride: 1u16,
+            values: WATERLOGGED_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -394499,6 +400756,11 @@ impl Block {
         item_id: 607,
         default_state: &mappings::BLOCK_STATES[12821],
         states: block_states(12821, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Waterlogged,
+            stride: 1u16,
+            values: WATERLOGGED_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -394514,6 +400776,11 @@ impl Block {
         item_id: 599,
         default_state: &mappings::BLOCK_STATES[12823],
         states: block_states(12823, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Waterlogged,
+            stride: 1u16,
+            values: WATERLOGGED_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -394529,6 +400796,11 @@ impl Block {
         item_id: 600,
         default_state: &mappings::BLOCK_STATES[12825],
         states: block_states(12825, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Waterlogged,
+            stride: 1u16,
+            values: WATERLOGGED_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -394544,6 +400816,11 @@ impl Block {
         item_id: 601,
         default_state: &mappings::BLOCK_STATES[12827],
         states: block_states(12827, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Waterlogged,
+            stride: 1u16,
+            values: WATERLOGGED_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -394559,6 +400836,11 @@ impl Block {
         item_id: 602,
         default_state: &mappings::BLOCK_STATES[12829],
         states: block_states(12829, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Waterlogged,
+            stride: 1u16,
+            values: WATERLOGGED_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -394574,6 +400856,11 @@ impl Block {
         item_id: 603,
         default_state: &mappings::BLOCK_STATES[12831],
         states: block_states(12831, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Waterlogged,
+            stride: 1u16,
+            values: WATERLOGGED_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -394589,6 +400876,11 @@ impl Block {
         item_id: 614,
         default_state: &mappings::BLOCK_STATES[12833],
         states: block_states(12833, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Waterlogged,
+            stride: 1u16,
+            values: WATERLOGGED_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -394604,6 +400896,11 @@ impl Block {
         item_id: 615,
         default_state: &mappings::BLOCK_STATES[12835],
         states: block_states(12835, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Waterlogged,
+            stride: 1u16,
+            values: WATERLOGGED_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -394619,6 +400916,11 @@ impl Block {
         item_id: 616,
         default_state: &mappings::BLOCK_STATES[12837],
         states: block_states(12837, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Waterlogged,
+            stride: 1u16,
+            values: WATERLOGGED_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -394634,6 +400936,11 @@ impl Block {
         item_id: 617,
         default_state: &mappings::BLOCK_STATES[12839],
         states: block_states(12839, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Waterlogged,
+            stride: 1u16,
+            values: WATERLOGGED_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -394649,6 +400956,11 @@ impl Block {
         item_id: 618,
         default_state: &mappings::BLOCK_STATES[12841],
         states: block_states(12841, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Waterlogged,
+            stride: 1u16,
+            values: WATERLOGGED_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -394664,6 +400976,11 @@ impl Block {
         item_id: 609,
         default_state: &mappings::BLOCK_STATES[12843],
         states: block_states(12843, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Waterlogged,
+            stride: 1u16,
+            values: WATERLOGGED_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -394679,6 +400996,11 @@ impl Block {
         item_id: 610,
         default_state: &mappings::BLOCK_STATES[12845],
         states: block_states(12845, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Waterlogged,
+            stride: 1u16,
+            values: WATERLOGGED_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -394694,6 +401016,11 @@ impl Block {
         item_id: 611,
         default_state: &mappings::BLOCK_STATES[12847],
         states: block_states(12847, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Waterlogged,
+            stride: 1u16,
+            values: WATERLOGGED_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -394709,6 +401036,11 @@ impl Block {
         item_id: 612,
         default_state: &mappings::BLOCK_STATES[12849],
         states: block_states(12849, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Waterlogged,
+            stride: 1u16,
+            values: WATERLOGGED_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -394724,6 +401056,11 @@ impl Block {
         item_id: 613,
         default_state: &mappings::BLOCK_STATES[12851],
         states: block_states(12851, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Waterlogged,
+            stride: 1u16,
+            values: WATERLOGGED_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -394739,6 +401076,18 @@ impl Block {
         item_id: 614,
         default_state: &mappings::BLOCK_STATES[12853],
         states: block_states(12853, 8),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -394754,6 +401103,18 @@ impl Block {
         item_id: 615,
         default_state: &mappings::BLOCK_STATES[12861],
         states: block_states(12861, 8),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -394769,6 +401130,18 @@ impl Block {
         item_id: 616,
         default_state: &mappings::BLOCK_STATES[12869],
         states: block_states(12869, 8),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -394784,6 +401157,18 @@ impl Block {
         item_id: 617,
         default_state: &mappings::BLOCK_STATES[12877],
         states: block_states(12877, 8),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -394799,6 +401184,18 @@ impl Block {
         item_id: 618,
         default_state: &mappings::BLOCK_STATES[12885],
         states: block_states(12885, 8),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -394814,6 +401211,18 @@ impl Block {
         item_id: 609,
         default_state: &mappings::BLOCK_STATES[12893],
         states: block_states(12893, 8),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -394829,6 +401238,18 @@ impl Block {
         item_id: 610,
         default_state: &mappings::BLOCK_STATES[12901],
         states: block_states(12901, 8),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -394844,6 +401265,18 @@ impl Block {
         item_id: 611,
         default_state: &mappings::BLOCK_STATES[12909],
         states: block_states(12909, 8),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -394859,6 +401292,18 @@ impl Block {
         item_id: 612,
         default_state: &mappings::BLOCK_STATES[12917],
         states: block_states(12917, 8),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -394874,6 +401319,18 @@ impl Block {
         item_id: 613,
         default_state: &mappings::BLOCK_STATES[12925],
         states: block_states(12925, 8),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -394889,6 +401346,18 @@ impl Block {
         item_id: 201,
         default_state: &mappings::BLOCK_STATES[12933],
         states: block_states(12933, 8),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Pickles,
+                stride: 2u16,
+                values: PICKLES_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -394904,6 +401373,7 @@ impl Block {
         item_id: 619,
         default_state: &mappings::BLOCK_STATES[12941],
         states: block_states(12941, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -394919,6 +401389,11 @@ impl Block {
         item_id: 620,
         default_state: &mappings::BLOCK_STATES[12942],
         states: block_states(12942, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Waterlogged,
+            stride: 1u16,
+            values: WATERLOGGED_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -394934,6 +401409,7 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[12944],
         states: block_states(12944, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -394949,6 +401425,23 @@ impl Block {
         item_id: 251,
         default_state: &mappings::BLOCK_STATES[12945],
         states: block_states(12945, 12),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Age,
+                stride: 6u16,
+                values: AGE_1_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Leaves,
+                stride: 2u16,
+                values: BAMBOO_LEAVES_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Stage,
+                stride: 1u16,
+                values: STAGE_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 60u8,
             burn_chance: 60u8,
@@ -394967,6 +401460,7 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[12957],
         states: block_states(12957, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -394982,6 +401476,7 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[12958],
         states: block_states(12958, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -394997,6 +401492,7 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[12959],
         states: block_states(12959, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -395012,6 +401508,11 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[12960],
         states: block_states(12960, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Drag,
+            stride: 1u16,
+            values: DRAG_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -395027,6 +401528,28 @@ impl Block {
         item_id: 621,
         default_state: &mappings::BLOCK_STATES[12973],
         states: block_states(12962, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -395042,6 +401565,28 @@ impl Block {
         item_id: 622,
         default_state: &mappings::BLOCK_STATES[13053],
         states: block_states(13042, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -395057,6 +401602,28 @@ impl Block {
         item_id: 623,
         default_state: &mappings::BLOCK_STATES[13133],
         states: block_states(13122, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -395072,6 +401639,28 @@ impl Block {
         item_id: 624,
         default_state: &mappings::BLOCK_STATES[13213],
         states: block_states(13202, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -395087,6 +401676,28 @@ impl Block {
         item_id: 625,
         default_state: &mappings::BLOCK_STATES[13293],
         states: block_states(13282, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -395102,6 +401713,28 @@ impl Block {
         item_id: 626,
         default_state: &mappings::BLOCK_STATES[13373],
         states: block_states(13362, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -395117,6 +401750,28 @@ impl Block {
         item_id: 627,
         default_state: &mappings::BLOCK_STATES[13453],
         states: block_states(13442, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -395132,6 +401787,28 @@ impl Block {
         item_id: 628,
         default_state: &mappings::BLOCK_STATES[13533],
         states: block_states(13522, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -395147,6 +401824,28 @@ impl Block {
         item_id: 629,
         default_state: &mappings::BLOCK_STATES[13613],
         states: block_states(13602, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -395162,6 +401861,28 @@ impl Block {
         item_id: 630,
         default_state: &mappings::BLOCK_STATES[13693],
         states: block_states(13682, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -395177,6 +401898,28 @@ impl Block {
         item_id: 631,
         default_state: &mappings::BLOCK_STATES[13773],
         states: block_states(13762, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -395192,6 +401935,28 @@ impl Block {
         item_id: 632,
         default_state: &mappings::BLOCK_STATES[13853],
         states: block_states(13842, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -395207,6 +401972,28 @@ impl Block {
         item_id: 633,
         default_state: &mappings::BLOCK_STATES[13933],
         states: block_states(13922, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -395222,6 +402009,28 @@ impl Block {
         item_id: 634,
         default_state: &mappings::BLOCK_STATES[14013],
         states: block_states(14002, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -395237,6 +402046,18 @@ impl Block {
         item_id: 639,
         default_state: &mappings::BLOCK_STATES[14085],
         states: block_states(14082, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -395252,6 +402073,18 @@ impl Block {
         item_id: 640,
         default_state: &mappings::BLOCK_STATES[14091],
         states: block_states(14088, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -395267,6 +402100,18 @@ impl Block {
         item_id: 641,
         default_state: &mappings::BLOCK_STATES[14097],
         states: block_states(14094, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -395282,6 +402127,18 @@ impl Block {
         item_id: 642,
         default_state: &mappings::BLOCK_STATES[14103],
         states: block_states(14100, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -395297,6 +402154,18 @@ impl Block {
         item_id: 643,
         default_state: &mappings::BLOCK_STATES[14109],
         states: block_states(14106, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -395312,6 +402181,18 @@ impl Block {
         item_id: 644,
         default_state: &mappings::BLOCK_STATES[14115],
         states: block_states(14112, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -395327,6 +402208,18 @@ impl Block {
         item_id: 645,
         default_state: &mappings::BLOCK_STATES[14121],
         states: block_states(14118, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -395342,6 +402235,18 @@ impl Block {
         item_id: 646,
         default_state: &mappings::BLOCK_STATES[14127],
         states: block_states(14124, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -395357,6 +402262,18 @@ impl Block {
         item_id: 647,
         default_state: &mappings::BLOCK_STATES[14133],
         states: block_states(14130, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -395372,6 +402289,18 @@ impl Block {
         item_id: 648,
         default_state: &mappings::BLOCK_STATES[14139],
         states: block_states(14136, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -395387,6 +402316,18 @@ impl Block {
         item_id: 649,
         default_state: &mappings::BLOCK_STATES[14145],
         states: block_states(14142, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -395402,6 +402343,18 @@ impl Block {
         item_id: 650,
         default_state: &mappings::BLOCK_STATES[14151],
         states: block_states(14148, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -395417,6 +402370,18 @@ impl Block {
         item_id: 651,
         default_state: &mappings::BLOCK_STATES[14157],
         states: block_states(14154, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -395432,6 +402397,38 @@ impl Block {
         item_id: 399,
         default_state: &mappings::BLOCK_STATES[14163],
         states: block_states(14160, 324),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 108u16,
+                values: EAST_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 36u16,
+                values: NORTH_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 12u16,
+                values: SOUTH_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Up,
+                stride: 6u16,
+                values: UP_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 3u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_WALL_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -395447,6 +402444,38 @@ impl Block {
         item_id: 400,
         default_state: &mappings::BLOCK_STATES[14487],
         states: block_states(14484, 324),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 108u16,
+                values: EAST_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 36u16,
+                values: NORTH_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 12u16,
+                values: SOUTH_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Up,
+                stride: 6u16,
+                values: UP_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 3u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_WALL_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -395462,6 +402491,38 @@ impl Block {
         item_id: 401,
         default_state: &mappings::BLOCK_STATES[14811],
         states: block_states(14808, 324),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 108u16,
+                values: EAST_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 36u16,
+                values: NORTH_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 12u16,
+                values: SOUTH_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Up,
+                stride: 6u16,
+                values: UP_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 3u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_WALL_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -395477,6 +402538,38 @@ impl Block {
         item_id: 402,
         default_state: &mappings::BLOCK_STATES[15135],
         states: block_states(15132, 324),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 108u16,
+                values: EAST_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 36u16,
+                values: NORTH_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 12u16,
+                values: SOUTH_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Up,
+                stride: 6u16,
+                values: UP_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 3u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_WALL_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -395492,6 +402585,38 @@ impl Block {
         item_id: 403,
         default_state: &mappings::BLOCK_STATES[15459],
         states: block_states(15456, 324),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 108u16,
+                values: EAST_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 36u16,
+                values: NORTH_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 12u16,
+                values: SOUTH_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Up,
+                stride: 6u16,
+                values: UP_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 3u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_WALL_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -395507,6 +402632,38 @@ impl Block {
         item_id: 404,
         default_state: &mappings::BLOCK_STATES[15783],
         states: block_states(15780, 324),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 108u16,
+                values: EAST_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 36u16,
+                values: NORTH_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 12u16,
+                values: SOUTH_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Up,
+                stride: 6u16,
+                values: UP_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 3u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_WALL_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -395522,6 +402679,38 @@ impl Block {
         item_id: 405,
         default_state: &mappings::BLOCK_STATES[16107],
         states: block_states(16104, 324),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 108u16,
+                values: EAST_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 36u16,
+                values: NORTH_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 12u16,
+                values: SOUTH_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Up,
+                stride: 6u16,
+                values: UP_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 3u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_WALL_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -395537,6 +402726,38 @@ impl Block {
         item_id: 406,
         default_state: &mappings::BLOCK_STATES[16431],
         states: block_states(16428, 324),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 108u16,
+                values: EAST_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 36u16,
+                values: NORTH_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 12u16,
+                values: SOUTH_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Up,
+                stride: 6u16,
+                values: UP_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 3u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_WALL_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -395552,6 +402773,38 @@ impl Block {
         item_id: 407,
         default_state: &mappings::BLOCK_STATES[16755],
         states: block_states(16752, 324),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 108u16,
+                values: EAST_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 36u16,
+                values: NORTH_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 12u16,
+                values: SOUTH_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Up,
+                stride: 6u16,
+                values: UP_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 3u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_WALL_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -395567,6 +402820,38 @@ impl Block {
         item_id: 408,
         default_state: &mappings::BLOCK_STATES[17079],
         states: block_states(17076, 324),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 108u16,
+                values: EAST_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 36u16,
+                values: NORTH_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 12u16,
+                values: SOUTH_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Up,
+                stride: 6u16,
+                values: UP_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 3u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_WALL_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -395582,6 +402867,38 @@ impl Block {
         item_id: 409,
         default_state: &mappings::BLOCK_STATES[17403],
         states: block_states(17400, 324),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 108u16,
+                values: EAST_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 36u16,
+                values: NORTH_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 12u16,
+                values: SOUTH_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Up,
+                stride: 6u16,
+                values: UP_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 3u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_WALL_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -395597,6 +402914,38 @@ impl Block {
         item_id: 410,
         default_state: &mappings::BLOCK_STATES[17727],
         states: block_states(17724, 324),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 108u16,
+                values: EAST_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 36u16,
+                values: NORTH_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 12u16,
+                values: SOUTH_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Up,
+                stride: 6u16,
+                values: UP_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 3u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_WALL_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -395612,6 +402961,38 @@ impl Block {
         item_id: 411,
         default_state: &mappings::BLOCK_STATES[18051],
         states: block_states(18048, 324),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 108u16,
+                values: EAST_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 36u16,
+                values: NORTH_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 12u16,
+                values: SOUTH_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Up,
+                stride: 6u16,
+                values: UP_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 3u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_WALL_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -395627,6 +403008,23 @@ impl Block {
         item_id: 656,
         default_state: &mappings::BLOCK_STATES[18403],
         states: block_states(18372, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Bottom,
+                stride: 16u16,
+                values: BOTTOM_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Distance,
+                stride: 2u16,
+                values: STABILITY_DISTANCE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 60u8,
             burn_chance: 60u8,
@@ -395645,6 +403043,11 @@ impl Block {
         item_id: 1194,
         default_state: &mappings::BLOCK_STATES[18404],
         states: block_states(18404, 4),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: HORIZONTAL_FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -395660,6 +403063,18 @@ impl Block {
         item_id: 1205,
         default_state: &mappings::BLOCK_STATES[18409],
         states: block_states(18408, 12),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Open,
+                stride: 1u16,
+                values: OPEN_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -395675,6 +403090,18 @@ impl Block {
         item_id: 1206,
         default_state: &mappings::BLOCK_STATES[18421],
         states: block_states(18420, 8),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Lit,
+                stride: 1u16,
+                values: LIT_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -395690,6 +403117,18 @@ impl Block {
         item_id: 1207,
         default_state: &mappings::BLOCK_STATES[18429],
         states: block_states(18428, 8),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Lit,
+                stride: 1u16,
+                values: LIT_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -395705,6 +403144,7 @@ impl Block {
         item_id: 1208,
         default_state: &mappings::BLOCK_STATES[18436],
         states: block_states(18436, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -395720,6 +403160,7 @@ impl Block {
         item_id: 1209,
         default_state: &mappings::BLOCK_STATES[18437],
         states: block_states(18437, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -395735,6 +403176,18 @@ impl Block {
         item_id: 1210,
         default_state: &mappings::BLOCK_STATES[18442],
         states: block_states(18438, 12),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Face,
+                stride: 4u16,
+                values: ATTACH_FACE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 1u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -395750,6 +403203,23 @@ impl Block {
         item_id: 670,
         default_state: &mappings::BLOCK_STATES[18453],
         states: block_states(18450, 16),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 4u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::HasBook,
+                stride: 2u16,
+                values: HAS_BOOK_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 30u8,
             burn_chance: 20u8,
@@ -395768,6 +403238,7 @@ impl Block {
         item_id: 1211,
         default_state: &mappings::BLOCK_STATES[18466],
         states: block_states(18466, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -395783,6 +403254,11 @@ impl Block {
         item_id: 1212,
         default_state: &mappings::BLOCK_STATES[18467],
         states: block_states(18467, 4),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Facing,
+            stride: 1u16,
+            values: HORIZONTAL_FACING_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -395798,6 +403274,23 @@ impl Block {
         item_id: 1213,
         default_state: &mappings::BLOCK_STATES[18472],
         states: block_states(18471, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Attachment,
+                stride: 8u16,
+                values: BELL_ATTACHMENT_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -395813,6 +403306,18 @@ impl Block {
         item_id: 1214,
         default_state: &mappings::BLOCK_STATES[18506],
         states: block_states(18503, 4),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Hanging,
+                stride: 2u16,
+                values: HANGING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -395828,6 +403333,18 @@ impl Block {
         item_id: 1215,
         default_state: &mappings::BLOCK_STATES[18510],
         states: block_states(18507, 4),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Hanging,
+                stride: 2u16,
+                values: HANGING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -395843,6 +403360,28 @@ impl Block {
         item_id: 1218,
         default_state: &mappings::BLOCK_STATES[18514],
         states: block_states(18511, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 8u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Lit,
+                stride: 4u16,
+                values: LIT_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::SignalFire,
+                stride: 2u16,
+                values: SIGNAL_FIRE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -395858,6 +403397,28 @@ impl Block {
         item_id: 1219,
         default_state: &mappings::BLOCK_STATES[18546],
         states: block_states(18543, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 8u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Lit,
+                stride: 4u16,
+                values: LIT_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::SignalFire,
+                stride: 2u16,
+                values: SIGNAL_FIRE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -395873,6 +403434,11 @@ impl Block {
         item_id: 1216,
         default_state: &mappings::BLOCK_STATES[18575],
         states: block_states(18575, 4),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Age,
+            stride: 1u16,
+            values: AGE_3_VALUES,
+        }],
         flammable: Some(Flammable {
             spread_chance: 60u8,
             burn_chance: 100u8,
@@ -395891,6 +403457,11 @@ impl Block {
         item_id: 143,
         default_state: &mappings::BLOCK_STATES[18580],
         states: block_states(18579, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -395906,6 +403477,11 @@ impl Block {
         item_id: 154,
         default_state: &mappings::BLOCK_STATES[18583],
         states: block_states(18582, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -395921,6 +403497,11 @@ impl Block {
         item_id: 175,
         default_state: &mappings::BLOCK_STATES[18586],
         states: block_states(18585, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -395936,6 +403517,11 @@ impl Block {
         item_id: 164,
         default_state: &mappings::BLOCK_STATES[18589],
         states: block_states(18588, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -395951,6 +403537,7 @@ impl Block {
         item_id: 34,
         default_state: &mappings::BLOCK_STATES[18591],
         states: block_states(18591, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -395966,6 +403553,7 @@ impl Block {
         item_id: 237,
         default_state: &mappings::BLOCK_STATES[18592],
         states: block_states(18592, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -395981,6 +403569,7 @@ impl Block {
         item_id: 518,
         default_state: &mappings::BLOCK_STATES[18593],
         states: block_states(18593, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -395996,6 +403585,7 @@ impl Block {
         item_id: 239,
         default_state: &mappings::BLOCK_STATES[18594],
         states: block_states(18594, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -396011,6 +403601,7 @@ impl Block {
         item_id: 240,
         default_state: &mappings::BLOCK_STATES[18595],
         states: block_states(18595, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -396026,6 +403617,11 @@ impl Block {
         item_id: 142,
         default_state: &mappings::BLOCK_STATES[18597],
         states: block_states(18596, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -396041,6 +403637,11 @@ impl Block {
         item_id: 153,
         default_state: &mappings::BLOCK_STATES[18600],
         states: block_states(18599, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -396056,6 +403657,11 @@ impl Block {
         item_id: 174,
         default_state: &mappings::BLOCK_STATES[18603],
         states: block_states(18602, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -396071,6 +403677,11 @@ impl Block {
         item_id: 163,
         default_state: &mappings::BLOCK_STATES[18606],
         states: block_states(18605, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -396086,6 +403697,7 @@ impl Block {
         item_id: 33,
         default_state: &mappings::BLOCK_STATES[18608],
         states: block_states(18608, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -396101,6 +403713,7 @@ impl Block {
         item_id: 236,
         default_state: &mappings::BLOCK_STATES[18609],
         states: block_states(18609, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -396116,6 +403729,7 @@ impl Block {
         item_id: 1220,
         default_state: &mappings::BLOCK_STATES[18610],
         states: block_states(18610, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -396131,6 +403745,11 @@ impl Block {
         item_id: 241,
         default_state: &mappings::BLOCK_STATES[18611],
         states: block_states(18611, 26),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Age,
+            stride: 1u16,
+            values: AGE_25_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -396146,6 +403765,7 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[18637],
         states: block_states(18637, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -396161,6 +403781,11 @@ impl Block {
         item_id: 242,
         default_state: &mappings::BLOCK_STATES[18638],
         states: block_states(18638, 26),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Age,
+            stride: 1u16,
+            values: AGE_25_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -396176,6 +403801,7 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[18664],
         states: block_states(18664, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -396191,6 +403817,7 @@ impl Block {
         item_id: 238,
         default_state: &mappings::BLOCK_STATES[18665],
         states: block_states(18665, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -396206,6 +403833,7 @@ impl Block {
         item_id: 45,
         default_state: &mappings::BLOCK_STATES[18666],
         states: block_states(18666, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -396221,6 +403849,7 @@ impl Block {
         item_id: 46,
         default_state: &mappings::BLOCK_STATES[18667],
         states: block_states(18667, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -396236,6 +403865,18 @@ impl Block {
         item_id: 262,
         default_state: &mappings::BLOCK_STATES[18671],
         states: block_states(18668, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -396251,6 +403892,18 @@ impl Block {
         item_id: 263,
         default_state: &mappings::BLOCK_STATES[18677],
         states: block_states(18674, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -396266,6 +403919,11 @@ impl Block {
         item_id: 708,
         default_state: &mappings::BLOCK_STATES[18681],
         states: block_states(18680, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Powered,
+            stride: 1u16,
+            values: POWERED_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -396281,6 +403939,11 @@ impl Block {
         item_id: 709,
         default_state: &mappings::BLOCK_STATES[18683],
         states: block_states(18682, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Powered,
+            stride: 1u16,
+            values: POWERED_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -396296,6 +403959,33 @@ impl Block {
         item_id: 320,
         default_state: &mappings::BLOCK_STATES[18715],
         states: block_states(18684, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 16u16,
+                values: EAST_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 8u16,
+                values: NORTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 4u16,
+                values: SOUTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 2u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -396311,6 +404001,33 @@ impl Block {
         item_id: 321,
         default_state: &mappings::BLOCK_STATES[18747],
         states: block_states(18716, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 16u16,
+                values: EAST_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 8u16,
+                values: NORTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 4u16,
+                values: SOUTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 2u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -396326,6 +404043,33 @@ impl Block {
         item_id: 740,
         default_state: &mappings::BLOCK_STATES[18763],
         states: block_states(18748, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 16u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 8u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Open,
+                stride: 4u16,
+                values: OPEN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 2u16,
+                values: POWERED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -396341,6 +404085,33 @@ impl Block {
         item_id: 741,
         default_state: &mappings::BLOCK_STATES[18827],
         states: block_states(18812, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 16u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 8u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Open,
+                stride: 4u16,
+                values: OPEN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 2u16,
+                values: POWERED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -396356,6 +404127,28 @@ impl Block {
         item_id: 759,
         default_state: &mappings::BLOCK_STATES[18883],
         states: block_states(18876, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 8u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::InWall,
+                stride: 4u16,
+                values: IN_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Open,
+                stride: 2u16,
+                values: OPEN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -396371,6 +404164,28 @@ impl Block {
         item_id: 760,
         default_state: &mappings::BLOCK_STATES[18915],
         states: block_states(18908, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 8u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::InWall,
+                stride: 4u16,
+                values: IN_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Open,
+                stride: 2u16,
+                values: OPEN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -396386,6 +404201,28 @@ impl Block {
         item_id: 393,
         default_state: &mappings::BLOCK_STATES[18951],
         states: block_states(18940, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -396401,6 +404238,28 @@ impl Block {
         item_id: 394,
         default_state: &mappings::BLOCK_STATES[19031],
         states: block_states(19020, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -396416,6 +404275,23 @@ impl Block {
         item_id: 693,
         default_state: &mappings::BLOCK_STATES[19109],
         states: block_states(19100, 24),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Face,
+                stride: 8u16,
+                values: ATTACH_FACE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -396431,6 +404307,23 @@ impl Block {
         item_id: 694,
         default_state: &mappings::BLOCK_STATES[19133],
         states: block_states(19124, 24),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Face,
+                stride: 8u16,
+                values: ATTACH_FACE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -396446,6 +404339,33 @@ impl Block {
         item_id: 720,
         default_state: &mappings::BLOCK_STATES[19159],
         states: block_states(19148, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 16u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 8u16,
+                values: DOUBLE_BLOCK_HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Hinge,
+                stride: 4u16,
+                values: DOOR_HINGE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Open,
+                stride: 2u16,
+                values: OPEN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -396461,6 +404381,33 @@ impl Block {
         item_id: 721,
         default_state: &mappings::BLOCK_STATES[19223],
         states: block_states(19212, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 16u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 8u16,
+                values: DOUBLE_BLOCK_HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Hinge,
+                stride: 4u16,
+                values: DOOR_HINGE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Open,
+                stride: 2u16,
+                values: OPEN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -396476,6 +404423,18 @@ impl Block {
         item_id: 895,
         default_state: &mappings::BLOCK_STATES[19277],
         states: block_states(19276, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Rotation,
+                stride: 2u16,
+                values: ROTATION_16_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -396491,6 +404450,18 @@ impl Block {
         item_id: 896,
         default_state: &mappings::BLOCK_STATES[19309],
         states: block_states(19308, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Rotation,
+                stride: 2u16,
+                values: ROTATION_16_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -396506,6 +404477,18 @@ impl Block {
         item_id: 895,
         default_state: &mappings::BLOCK_STATES[19341],
         states: block_states(19340, 8),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -396521,6 +404504,18 @@ impl Block {
         item_id: 896,
         default_state: &mappings::BLOCK_STATES[19349],
         states: block_states(19348, 8),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -396536,6 +404531,11 @@ impl Block {
         item_id: 792,
         default_state: &mappings::BLOCK_STATES[19357],
         states: block_states(19356, 4),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Mode,
+            stride: 1u16,
+            values: STRUCTUREBLOCK_MODE_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -396551,6 +404551,11 @@ impl Block {
         item_id: 793,
         default_state: &mappings::BLOCK_STATES[19370],
         states: block_states(19360, 12),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Orientation,
+            stride: 1u16,
+            values: ORIENTATION_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -396566,6 +404571,11 @@ impl Block {
         item_id: 1204,
         default_state: &mappings::BLOCK_STATES[19372],
         states: block_states(19372, 9),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Level,
+            stride: 1u16,
+            values: LEVEL_COMPOSTER_VALUES,
+        }],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 20u8,
@@ -396584,6 +404594,11 @@ impl Block {
         item_id: 671,
         default_state: &mappings::BLOCK_STATES[19381],
         states: block_states(19381, 16),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Power,
+            stride: 1u16,
+            values: POWER_VALUES,
+        }],
         flammable: Some(Flammable {
             spread_chance: 15u8,
             burn_chance: 20u8,
@@ -396602,6 +404617,18 @@ impl Block {
         item_id: 1222,
         default_state: &mappings::BLOCK_STATES[19397],
         states: block_states(19397, 24),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 6u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::HoneyLevel,
+                stride: 1u16,
+                values: LEVEL_HONEY_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 30u8,
             burn_chance: 20u8,
@@ -396620,6 +404647,18 @@ impl Block {
         item_id: 1223,
         default_state: &mappings::BLOCK_STATES[19421],
         states: block_states(19421, 24),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 6u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::HoneyLevel,
+                stride: 1u16,
+                values: LEVEL_HONEY_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 5u8,
             burn_chance: 20u8,
@@ -396638,6 +404677,7 @@ impl Block {
         item_id: 665,
         default_state: &mappings::BLOCK_STATES[19445],
         states: block_states(19445, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -396653,6 +404693,7 @@ impl Block {
         item_id: 1225,
         default_state: &mappings::BLOCK_STATES[19446],
         states: block_states(19446, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -396668,6 +404709,7 @@ impl Block {
         item_id: 92,
         default_state: &mappings::BLOCK_STATES[19447],
         states: block_states(19447, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -396683,6 +404725,7 @@ impl Block {
         item_id: 80,
         default_state: &mappings::BLOCK_STATES[19448],
         states: block_states(19448, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -396698,6 +404741,7 @@ impl Block {
         item_id: 1227,
         default_state: &mappings::BLOCK_STATES[19449],
         states: block_states(19449, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -396713,6 +404757,11 @@ impl Block {
         item_id: 1240,
         default_state: &mappings::BLOCK_STATES[19450],
         states: block_states(19450, 5),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Charges,
+            stride: 1u16,
+            values: RESPAWN_ANCHOR_CHARGES_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -396728,6 +404777,7 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[19455],
         states: block_states(19455, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -396743,6 +404793,7 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[19456],
         states: block_states(19456, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -396758,6 +404809,7 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[19457],
         states: block_states(19457, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -396773,6 +404825,7 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[19458],
         states: block_states(19458, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -396788,6 +404841,7 @@ impl Block {
         item_id: 1226,
         default_state: &mappings::BLOCK_STATES[19459],
         states: block_states(19459, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -396803,6 +404857,7 @@ impl Block {
         item_id: 1228,
         default_state: &mappings::BLOCK_STATES[19460],
         states: block_states(19460, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -396818,6 +404873,28 @@ impl Block {
         item_id: 1230,
         default_state: &mappings::BLOCK_STATES[19472],
         states: block_states(19461, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -396833,6 +404910,38 @@ impl Block {
         item_id: 412,
         default_state: &mappings::BLOCK_STATES[19544],
         states: block_states(19541, 324),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 108u16,
+                values: EAST_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 36u16,
+                values: NORTH_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 12u16,
+                values: SOUTH_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Up,
+                stride: 6u16,
+                values: UP_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 3u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_WALL_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -396848,6 +404957,18 @@ impl Block {
         item_id: 1229,
         default_state: &mappings::BLOCK_STATES[19868],
         states: block_states(19865, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -396863,6 +404984,7 @@ impl Block {
         item_id: 1232,
         default_state: &mappings::BLOCK_STATES[19871],
         states: block_states(19871, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -396878,6 +405000,7 @@ impl Block {
         item_id: 1236,
         default_state: &mappings::BLOCK_STATES[19872],
         states: block_states(19872, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -396893,6 +405016,7 @@ impl Block {
         item_id: 1239,
         default_state: &mappings::BLOCK_STATES[19873],
         states: block_states(19873, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -396908,6 +405032,7 @@ impl Block {
         item_id: 1235,
         default_state: &mappings::BLOCK_STATES[19874],
         states: block_states(19874, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -396923,6 +405048,18 @@ impl Block {
         item_id: 1237,
         default_state: &mappings::BLOCK_STATES[19878],
         states: block_states(19875, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -396938,6 +405075,28 @@ impl Block {
         item_id: 1238,
         default_state: &mappings::BLOCK_STATES[19892],
         states: block_states(19881, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -396953,6 +405112,38 @@ impl Block {
         item_id: 414,
         default_state: &mappings::BLOCK_STATES[19964],
         states: block_states(19961, 324),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 108u16,
+                values: EAST_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 36u16,
+                values: NORTH_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 12u16,
+                values: SOUTH_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Up,
+                stride: 6u16,
+                values: UP_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 3u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_WALL_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -396968,6 +405159,7 @@ impl Block {
         item_id: 1231,
         default_state: &mappings::BLOCK_STATES[20285],
         states: block_states(20285, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -396983,6 +405175,28 @@ impl Block {
         item_id: 1234,
         default_state: &mappings::BLOCK_STATES[20297],
         states: block_states(20286, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -396998,6 +405212,18 @@ impl Block {
         item_id: 1233,
         default_state: &mappings::BLOCK_STATES[20369],
         states: block_states(20366, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -397013,6 +405239,11 @@ impl Block {
         item_id: 696,
         default_state: &mappings::BLOCK_STATES[20373],
         states: block_states(20372, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Powered,
+            stride: 1u16,
+            values: POWERED_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -397028,6 +405259,23 @@ impl Block {
         item_id: 683,
         default_state: &mappings::BLOCK_STATES[20383],
         states: block_states(20374, 24),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Face,
+                stride: 8u16,
+                values: ATTACH_FACE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -397043,6 +405291,38 @@ impl Block {
         item_id: 413,
         default_state: &mappings::BLOCK_STATES[20401],
         states: block_states(20398, 324),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 108u16,
+                values: EAST_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 36u16,
+                values: NORTH_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 12u16,
+                values: SOUTH_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Up,
+                stride: 6u16,
+                values: UP_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 3u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_WALL_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -397058,6 +405338,7 @@ impl Block {
         item_id: 368,
         default_state: &mappings::BLOCK_STATES[20722],
         states: block_states(20722, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -397073,6 +405354,7 @@ impl Block {
         item_id: 367,
         default_state: &mappings::BLOCK_STATES[20723],
         states: block_states(20723, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -397088,6 +405370,7 @@ impl Block {
         item_id: 424,
         default_state: &mappings::BLOCK_STATES[20724],
         states: block_states(20724, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -397103,6 +405386,23 @@ impl Block {
         item_id: 1241,
         default_state: &mappings::BLOCK_STATES[20728],
         states: block_states(20725, 16),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Candles,
+                stride: 4u16,
+                values: CANDLES_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Lit,
+                stride: 2u16,
+                values: LIT_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -397118,6 +405418,23 @@ impl Block {
         item_id: 1242,
         default_state: &mappings::BLOCK_STATES[20744],
         states: block_states(20741, 16),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Candles,
+                stride: 4u16,
+                values: CANDLES_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Lit,
+                stride: 2u16,
+                values: LIT_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -397133,6 +405450,23 @@ impl Block {
         item_id: 1243,
         default_state: &mappings::BLOCK_STATES[20760],
         states: block_states(20757, 16),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Candles,
+                stride: 4u16,
+                values: CANDLES_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Lit,
+                stride: 2u16,
+                values: LIT_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -397148,6 +405482,23 @@ impl Block {
         item_id: 1244,
         default_state: &mappings::BLOCK_STATES[20776],
         states: block_states(20773, 16),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Candles,
+                stride: 4u16,
+                values: CANDLES_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Lit,
+                stride: 2u16,
+                values: LIT_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -397163,6 +405514,23 @@ impl Block {
         item_id: 1245,
         default_state: &mappings::BLOCK_STATES[20792],
         states: block_states(20789, 16),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Candles,
+                stride: 4u16,
+                values: CANDLES_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Lit,
+                stride: 2u16,
+                values: LIT_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -397178,6 +405546,23 @@ impl Block {
         item_id: 1246,
         default_state: &mappings::BLOCK_STATES[20808],
         states: block_states(20805, 16),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Candles,
+                stride: 4u16,
+                values: CANDLES_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Lit,
+                stride: 2u16,
+                values: LIT_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -397193,6 +405578,23 @@ impl Block {
         item_id: 1247,
         default_state: &mappings::BLOCK_STATES[20824],
         states: block_states(20821, 16),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Candles,
+                stride: 4u16,
+                values: CANDLES_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Lit,
+                stride: 2u16,
+                values: LIT_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -397208,6 +405610,23 @@ impl Block {
         item_id: 1248,
         default_state: &mappings::BLOCK_STATES[20840],
         states: block_states(20837, 16),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Candles,
+                stride: 4u16,
+                values: CANDLES_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Lit,
+                stride: 2u16,
+                values: LIT_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -397223,6 +405642,23 @@ impl Block {
         item_id: 1249,
         default_state: &mappings::BLOCK_STATES[20856],
         states: block_states(20853, 16),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Candles,
+                stride: 4u16,
+                values: CANDLES_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Lit,
+                stride: 2u16,
+                values: LIT_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -397238,6 +405674,23 @@ impl Block {
         item_id: 1250,
         default_state: &mappings::BLOCK_STATES[20872],
         states: block_states(20869, 16),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Candles,
+                stride: 4u16,
+                values: CANDLES_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Lit,
+                stride: 2u16,
+                values: LIT_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -397253,6 +405706,23 @@ impl Block {
         item_id: 1251,
         default_state: &mappings::BLOCK_STATES[20888],
         states: block_states(20885, 16),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Candles,
+                stride: 4u16,
+                values: CANDLES_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Lit,
+                stride: 2u16,
+                values: LIT_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -397268,6 +405738,23 @@ impl Block {
         item_id: 1252,
         default_state: &mappings::BLOCK_STATES[20904],
         states: block_states(20901, 16),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Candles,
+                stride: 4u16,
+                values: CANDLES_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Lit,
+                stride: 2u16,
+                values: LIT_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -397283,6 +405770,23 @@ impl Block {
         item_id: 1253,
         default_state: &mappings::BLOCK_STATES[20920],
         states: block_states(20917, 16),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Candles,
+                stride: 4u16,
+                values: CANDLES_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Lit,
+                stride: 2u16,
+                values: LIT_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -397298,6 +405802,23 @@ impl Block {
         item_id: 1254,
         default_state: &mappings::BLOCK_STATES[20936],
         states: block_states(20933, 16),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Candles,
+                stride: 4u16,
+                values: CANDLES_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Lit,
+                stride: 2u16,
+                values: LIT_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -397313,6 +405834,23 @@ impl Block {
         item_id: 1255,
         default_state: &mappings::BLOCK_STATES[20952],
         states: block_states(20949, 16),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Candles,
+                stride: 4u16,
+                values: CANDLES_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Lit,
+                stride: 2u16,
+                values: LIT_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -397328,6 +405866,23 @@ impl Block {
         item_id: 1256,
         default_state: &mappings::BLOCK_STATES[20968],
         states: block_states(20965, 16),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Candles,
+                stride: 4u16,
+                values: CANDLES_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Lit,
+                stride: 2u16,
+                values: LIT_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -397343,6 +405898,23 @@ impl Block {
         item_id: 1257,
         default_state: &mappings::BLOCK_STATES[20984],
         states: block_states(20981, 16),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Candles,
+                stride: 4u16,
+                values: CANDLES_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Lit,
+                stride: 2u16,
+                values: LIT_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -397358,6 +405930,11 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[20998],
         states: block_states(20997, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Lit,
+            stride: 1u16,
+            values: LIT_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -397373,6 +405950,11 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[21000],
         states: block_states(20999, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Lit,
+            stride: 1u16,
+            values: LIT_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -397388,6 +405970,11 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[21002],
         states: block_states(21001, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Lit,
+            stride: 1u16,
+            values: LIT_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -397403,6 +405990,11 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[21004],
         states: block_states(21003, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Lit,
+            stride: 1u16,
+            values: LIT_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -397418,6 +406010,11 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[21006],
         states: block_states(21005, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Lit,
+            stride: 1u16,
+            values: LIT_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -397433,6 +406030,11 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[21008],
         states: block_states(21007, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Lit,
+            stride: 1u16,
+            values: LIT_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -397448,6 +406050,11 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[21010],
         states: block_states(21009, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Lit,
+            stride: 1u16,
+            values: LIT_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -397463,6 +406070,11 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[21012],
         states: block_states(21011, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Lit,
+            stride: 1u16,
+            values: LIT_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -397478,6 +406090,11 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[21014],
         states: block_states(21013, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Lit,
+            stride: 1u16,
+            values: LIT_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -397493,6 +406110,11 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[21016],
         states: block_states(21015, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Lit,
+            stride: 1u16,
+            values: LIT_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -397508,6 +406130,11 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[21018],
         states: block_states(21017, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Lit,
+            stride: 1u16,
+            values: LIT_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -397523,6 +406150,11 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[21020],
         states: block_states(21019, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Lit,
+            stride: 1u16,
+            values: LIT_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -397538,6 +406170,11 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[21022],
         states: block_states(21021, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Lit,
+            stride: 1u16,
+            values: LIT_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -397553,6 +406190,11 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[21024],
         states: block_states(21023, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Lit,
+            stride: 1u16,
+            values: LIT_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -397568,6 +406210,11 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[21026],
         states: block_states(21025, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Lit,
+            stride: 1u16,
+            values: LIT_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -397583,6 +406230,11 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[21028],
         states: block_states(21027, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Lit,
+            stride: 1u16,
+            values: LIT_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -397598,6 +406250,11 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[21030],
         states: block_states(21029, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Lit,
+            stride: 1u16,
+            values: LIT_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -397613,6 +406270,7 @@ impl Block {
         item_id: 86,
         default_state: &mappings::BLOCK_STATES[21031],
         states: block_states(21031, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -397628,6 +406286,7 @@ impl Block {
         item_id: 87,
         default_state: &mappings::BLOCK_STATES[21032],
         states: block_states(21032, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -397643,6 +406302,18 @@ impl Block {
         item_id: 1261,
         default_state: &mappings::BLOCK_STATES[21042],
         states: block_states(21033, 12),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -397658,6 +406329,18 @@ impl Block {
         item_id: 1260,
         default_state: &mappings::BLOCK_STATES[21054],
         states: block_states(21045, 12),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -397673,6 +406356,18 @@ impl Block {
         item_id: 1259,
         default_state: &mappings::BLOCK_STATES[21066],
         states: block_states(21057, 12),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -397688,6 +406383,18 @@ impl Block {
         item_id: 1258,
         default_state: &mappings::BLOCK_STATES[21078],
         states: block_states(21069, 12),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -397703,6 +406410,7 @@ impl Block {
         item_id: 12,
         default_state: &mappings::BLOCK_STATES[21081],
         states: block_states(21081, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -397718,6 +406426,18 @@ impl Block {
         item_id: 13,
         default_state: &mappings::BLOCK_STATES[21085],
         states: block_states(21082, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -397733,6 +406453,28 @@ impl Block {
         item_id: 14,
         default_state: &mappings::BLOCK_STATES[21099],
         states: block_states(21088, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -397748,6 +406490,38 @@ impl Block {
         item_id: 15,
         default_state: &mappings::BLOCK_STATES[21171],
         states: block_states(21168, 324),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 108u16,
+                values: EAST_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 36u16,
+                values: NORTH_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 12u16,
+                values: SOUTH_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Up,
+                stride: 6u16,
+                values: UP_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 3u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_WALL_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -397763,6 +406537,7 @@ impl Block {
         item_id: 17,
         default_state: &mappings::BLOCK_STATES[21492],
         states: block_states(21492, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -397778,6 +406553,18 @@ impl Block {
         item_id: 18,
         default_state: &mappings::BLOCK_STATES[21496],
         states: block_states(21493, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -397793,6 +406580,28 @@ impl Block {
         item_id: 19,
         default_state: &mappings::BLOCK_STATES[21510],
         states: block_states(21499, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -397808,6 +406617,38 @@ impl Block {
         item_id: 20,
         default_state: &mappings::BLOCK_STATES[21582],
         states: block_states(21579, 324),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 108u16,
+                values: EAST_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 36u16,
+                values: NORTH_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 12u16,
+                values: SOUTH_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Up,
+                stride: 6u16,
+                values: UP_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 3u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_WALL_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -397823,6 +406664,7 @@ impl Block {
         item_id: 16,
         default_state: &mappings::BLOCK_STATES[21903],
         states: block_states(21903, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -397838,6 +406680,7 @@ impl Block {
         item_id: 21,
         default_state: &mappings::BLOCK_STATES[21904],
         states: block_states(21904, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -397853,6 +406696,18 @@ impl Block {
         item_id: 22,
         default_state: &mappings::BLOCK_STATES[21908],
         states: block_states(21905, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -397868,6 +406723,28 @@ impl Block {
         item_id: 23,
         default_state: &mappings::BLOCK_STATES[21922],
         states: block_states(21911, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -397883,6 +406760,38 @@ impl Block {
         item_id: 24,
         default_state: &mappings::BLOCK_STATES[21994],
         states: block_states(21991, 324),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 108u16,
+                values: EAST_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 36u16,
+                values: NORTH_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 12u16,
+                values: SOUTH_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Up,
+                stride: 6u16,
+                values: UP_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 3u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_WALL_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -397898,6 +406807,7 @@ impl Block {
         item_id: 25,
         default_state: &mappings::BLOCK_STATES[22315],
         states: block_states(22315, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -397913,6 +406823,7 @@ impl Block {
         item_id: 11,
         default_state: &mappings::BLOCK_STATES[22316],
         states: block_states(22316, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -397928,6 +406839,7 @@ impl Block {
         item_id: 189,
         default_state: &mappings::BLOCK_STATES[22317],
         states: block_states(22317, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -397943,6 +406855,7 @@ impl Block {
         item_id: 911,
         default_state: &mappings::BLOCK_STATES[22318],
         states: block_states(22318, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -397958,6 +406871,23 @@ impl Block {
         item_id: 675,
         default_state: &mappings::BLOCK_STATES[22320],
         states: block_states(22319, 96),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Power,
+                stride: 6u16,
+                values: POWER_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::SculkSensorPhase,
+                stride: 2u16,
+                values: SCULK_SENSOR_PHASE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -397973,6 +406903,28 @@ impl Block {
         item_id: 676,
         default_state: &mappings::BLOCK_STATES[22416],
         states: block_states(22415, 384),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 96u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Power,
+                stride: 6u16,
+                values: POWER_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::SculkSensorPhase,
+                stride: 2u16,
+                values: SCULK_SENSOR_PHASE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -397988,6 +406940,7 @@ impl Block {
         item_id: 371,
         default_state: &mappings::BLOCK_STATES[22799],
         states: block_states(22799, 1),
+        property_slots: &[],
         flammable: None,
         experience: Some(Experience {
             experience: IntProvider::Constant(1i32),
@@ -398005,6 +406958,43 @@ impl Block {
         item_id: 372,
         default_state: &mappings::BLOCK_STATES[22927],
         states: block_states(22800, 128),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Down,
+                stride: 64u16,
+                values: DOWN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 32u16,
+                values: EAST_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 16u16,
+                values: NORTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 8u16,
+                values: SOUTH_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Up,
+                stride: 4u16,
+                values: UP_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 2u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -398020,6 +407010,11 @@ impl Block {
         item_id: 373,
         default_state: &mappings::BLOCK_STATES[22929],
         states: block_states(22928, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Bloom,
+            stride: 1u16,
+            values: BLOOM_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -398035,6 +407030,23 @@ impl Block {
         item_id: 374,
         default_state: &mappings::BLOCK_STATES[22937],
         states: block_states(22930, 8),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::CanSummon,
+                stride: 4u16,
+                values: CAN_SUMMON_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shrieking,
+                stride: 2u16,
+                values: SHRIEKING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -398050,6 +407062,7 @@ impl Block {
         item_id: 89,
         default_state: &mappings::BLOCK_STATES[22938],
         states: block_states(22938, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -398065,6 +407078,7 @@ impl Block {
         item_id: 93,
         default_state: &mappings::BLOCK_STATES[22939],
         states: block_states(22939, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -398080,6 +407094,7 @@ impl Block {
         item_id: 94,
         default_state: &mappings::BLOCK_STATES[22940],
         states: block_states(22940, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -398095,6 +407110,7 @@ impl Block {
         item_id: 95,
         default_state: &mappings::BLOCK_STATES[22941],
         states: block_states(22941, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -398110,6 +407126,7 @@ impl Block {
         item_id: 66,
         default_state: &mappings::BLOCK_STATES[22942],
         states: block_states(22942, 1),
+        property_slots: &[],
         flammable: None,
         experience: Some(Experience {
             experience: IntProvider::Constant(0i32),
@@ -398127,6 +407144,7 @@ impl Block {
         item_id: 67,
         default_state: &mappings::BLOCK_STATES[22943],
         states: block_states(22943, 1),
+        property_slots: &[],
         flammable: None,
         experience: Some(Experience {
             experience: IntProvider::Constant(0i32),
@@ -398144,6 +407162,7 @@ impl Block {
         item_id: 103,
         default_state: &mappings::BLOCK_STATES[22944],
         states: block_states(22944, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -398159,6 +407178,7 @@ impl Block {
         item_id: 102,
         default_state: &mappings::BLOCK_STATES[22945],
         states: block_states(22945, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -398174,6 +407194,7 @@ impl Block {
         item_id: 101,
         default_state: &mappings::BLOCK_STATES[22946],
         states: block_states(22946, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -398189,6 +407210,7 @@ impl Block {
         item_id: 100,
         default_state: &mappings::BLOCK_STATES[22947],
         states: block_states(22947, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -398204,6 +407226,7 @@ impl Block {
         item_id: 99,
         default_state: &mappings::BLOCK_STATES[22948],
         states: block_states(22948, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -398219,6 +407242,7 @@ impl Block {
         item_id: 98,
         default_state: &mappings::BLOCK_STATES[22949],
         states: block_states(22949, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -398234,6 +407258,7 @@ impl Block {
         item_id: 97,
         default_state: &mappings::BLOCK_STATES[22950],
         states: block_states(22950, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -398249,6 +407274,7 @@ impl Block {
         item_id: 96,
         default_state: &mappings::BLOCK_STATES[22951],
         states: block_states(22951, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -398264,6 +407290,7 @@ impl Block {
         item_id: 119,
         default_state: &mappings::BLOCK_STATES[22952],
         states: block_states(22952, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -398279,6 +407306,7 @@ impl Block {
         item_id: 118,
         default_state: &mappings::BLOCK_STATES[22953],
         states: block_states(22953, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -398294,6 +407322,7 @@ impl Block {
         item_id: 117,
         default_state: &mappings::BLOCK_STATES[22954],
         states: block_states(22954, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -398309,6 +407338,7 @@ impl Block {
         item_id: 116,
         default_state: &mappings::BLOCK_STATES[22955],
         states: block_states(22955, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -398324,6 +407354,28 @@ impl Block {
         item_id: 107,
         default_state: &mappings::BLOCK_STATES[22967],
         states: block_states(22956, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -398339,6 +407391,28 @@ impl Block {
         item_id: 106,
         default_state: &mappings::BLOCK_STATES[23047],
         states: block_states(23036, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -398354,6 +407428,28 @@ impl Block {
         item_id: 105,
         default_state: &mappings::BLOCK_STATES[23127],
         states: block_states(23116, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -398369,6 +407465,28 @@ impl Block {
         item_id: 104,
         default_state: &mappings::BLOCK_STATES[23207],
         states: block_states(23196, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -398384,6 +407502,18 @@ impl Block {
         item_id: 111,
         default_state: &mappings::BLOCK_STATES[23279],
         states: block_states(23276, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -398399,6 +407529,18 @@ impl Block {
         item_id: 110,
         default_state: &mappings::BLOCK_STATES[23285],
         states: block_states(23282, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -398414,6 +407556,18 @@ impl Block {
         item_id: 109,
         default_state: &mappings::BLOCK_STATES[23291],
         states: block_states(23288, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -398429,6 +407583,18 @@ impl Block {
         item_id: 108,
         default_state: &mappings::BLOCK_STATES[23297],
         states: block_states(23294, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -398444,6 +407610,7 @@ impl Block {
         item_id: 112,
         default_state: &mappings::BLOCK_STATES[23300],
         states: block_states(23300, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -398459,6 +407626,7 @@ impl Block {
         item_id: 114,
         default_state: &mappings::BLOCK_STATES[23301],
         states: block_states(23301, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -398474,6 +407642,7 @@ impl Block {
         item_id: 113,
         default_state: &mappings::BLOCK_STATES[23302],
         states: block_states(23302, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -398489,6 +407658,7 @@ impl Block {
         item_id: 115,
         default_state: &mappings::BLOCK_STATES[23303],
         states: block_states(23303, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -398504,6 +407674,7 @@ impl Block {
         item_id: 123,
         default_state: &mappings::BLOCK_STATES[23304],
         states: block_states(23304, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -398519,6 +407690,7 @@ impl Block {
         item_id: 122,
         default_state: &mappings::BLOCK_STATES[23305],
         states: block_states(23305, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -398534,6 +407706,7 @@ impl Block {
         item_id: 121,
         default_state: &mappings::BLOCK_STATES[23306],
         states: block_states(23306, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -398549,6 +407722,7 @@ impl Block {
         item_id: 120,
         default_state: &mappings::BLOCK_STATES[23307],
         states: block_states(23307, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -398564,6 +407738,28 @@ impl Block {
         item_id: 127,
         default_state: &mappings::BLOCK_STATES[23319],
         states: block_states(23308, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -398579,6 +407775,28 @@ impl Block {
         item_id: 126,
         default_state: &mappings::BLOCK_STATES[23399],
         states: block_states(23388, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -398594,6 +407812,28 @@ impl Block {
         item_id: 125,
         default_state: &mappings::BLOCK_STATES[23479],
         states: block_states(23468, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -398609,6 +407849,28 @@ impl Block {
         item_id: 124,
         default_state: &mappings::BLOCK_STATES[23559],
         states: block_states(23548, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -398624,6 +407886,18 @@ impl Block {
         item_id: 131,
         default_state: &mappings::BLOCK_STATES[23631],
         states: block_states(23628, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -398639,6 +407913,18 @@ impl Block {
         item_id: 130,
         default_state: &mappings::BLOCK_STATES[23637],
         states: block_states(23634, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -398654,6 +407940,18 @@ impl Block {
         item_id: 129,
         default_state: &mappings::BLOCK_STATES[23643],
         states: block_states(23640, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -398669,6 +407967,18 @@ impl Block {
         item_id: 128,
         default_state: &mappings::BLOCK_STATES[23649],
         states: block_states(23646, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -398684,6 +407994,33 @@ impl Block {
         item_id: 722,
         default_state: &mappings::BLOCK_STATES[23663],
         states: block_states(23652, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 16u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 8u16,
+                values: DOUBLE_BLOCK_HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Hinge,
+                stride: 4u16,
+                values: DOOR_HINGE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Open,
+                stride: 2u16,
+                values: OPEN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -398699,6 +408036,33 @@ impl Block {
         item_id: 723,
         default_state: &mappings::BLOCK_STATES[23727],
         states: block_states(23716, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 16u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 8u16,
+                values: DOUBLE_BLOCK_HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Hinge,
+                stride: 4u16,
+                values: DOOR_HINGE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Open,
+                stride: 2u16,
+                values: OPEN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -398714,6 +408078,33 @@ impl Block {
         item_id: 725,
         default_state: &mappings::BLOCK_STATES[23791],
         states: block_states(23780, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 16u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 8u16,
+                values: DOUBLE_BLOCK_HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Hinge,
+                stride: 4u16,
+                values: DOOR_HINGE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Open,
+                stride: 2u16,
+                values: OPEN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -398729,6 +408120,33 @@ impl Block {
         item_id: 724,
         default_state: &mappings::BLOCK_STATES[23855],
         states: block_states(23844, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 16u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 8u16,
+                values: DOUBLE_BLOCK_HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Hinge,
+                stride: 4u16,
+                values: DOOR_HINGE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Open,
+                stride: 2u16,
+                values: OPEN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -398744,6 +408162,33 @@ impl Block {
         item_id: 726,
         default_state: &mappings::BLOCK_STATES[23919],
         states: block_states(23908, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 16u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 8u16,
+                values: DOUBLE_BLOCK_HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Hinge,
+                stride: 4u16,
+                values: DOOR_HINGE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Open,
+                stride: 2u16,
+                values: OPEN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -398759,6 +408204,33 @@ impl Block {
         item_id: 727,
         default_state: &mappings::BLOCK_STATES[23983],
         states: block_states(23972, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 16u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 8u16,
+                values: DOUBLE_BLOCK_HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Hinge,
+                stride: 4u16,
+                values: DOOR_HINGE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Open,
+                stride: 2u16,
+                values: OPEN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -398774,6 +408246,33 @@ impl Block {
         item_id: 729,
         default_state: &mappings::BLOCK_STATES[24047],
         states: block_states(24036, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 16u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 8u16,
+                values: DOUBLE_BLOCK_HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Hinge,
+                stride: 4u16,
+                values: DOOR_HINGE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Open,
+                stride: 2u16,
+                values: OPEN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -398789,6 +408288,33 @@ impl Block {
         item_id: 728,
         default_state: &mappings::BLOCK_STATES[24111],
         states: block_states(24100, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 16u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 8u16,
+                values: DOUBLE_BLOCK_HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Hinge,
+                stride: 4u16,
+                values: DOOR_HINGE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Open,
+                stride: 2u16,
+                values: OPEN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -398804,6 +408330,33 @@ impl Block {
         item_id: 742,
         default_state: &mappings::BLOCK_STATES[24179],
         states: block_states(24164, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 16u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 8u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Open,
+                stride: 4u16,
+                values: OPEN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 2u16,
+                values: POWERED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -398819,6 +408372,33 @@ impl Block {
         item_id: 743,
         default_state: &mappings::BLOCK_STATES[24243],
         states: block_states(24228, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 16u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 8u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Open,
+                stride: 4u16,
+                values: OPEN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 2u16,
+                values: POWERED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -398834,6 +408414,33 @@ impl Block {
         item_id: 745,
         default_state: &mappings::BLOCK_STATES[24307],
         states: block_states(24292, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 16u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 8u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Open,
+                stride: 4u16,
+                values: OPEN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 2u16,
+                values: POWERED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -398849,6 +408456,33 @@ impl Block {
         item_id: 744,
         default_state: &mappings::BLOCK_STATES[24371],
         states: block_states(24356, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 16u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 8u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Open,
+                stride: 4u16,
+                values: OPEN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 2u16,
+                values: POWERED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -398864,6 +408498,33 @@ impl Block {
         item_id: 746,
         default_state: &mappings::BLOCK_STATES[24435],
         states: block_states(24420, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 16u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 8u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Open,
+                stride: 4u16,
+                values: OPEN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 2u16,
+                values: POWERED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -398879,6 +408540,33 @@ impl Block {
         item_id: 747,
         default_state: &mappings::BLOCK_STATES[24499],
         states: block_states(24484, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 16u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 8u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Open,
+                stride: 4u16,
+                values: OPEN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 2u16,
+                values: POWERED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -398894,6 +408582,33 @@ impl Block {
         item_id: 749,
         default_state: &mappings::BLOCK_STATES[24563],
         states: block_states(24548, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 16u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 8u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Open,
+                stride: 4u16,
+                values: OPEN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 2u16,
+                values: POWERED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -398909,6 +408624,33 @@ impl Block {
         item_id: 748,
         default_state: &mappings::BLOCK_STATES[24627],
         states: block_states(24612, 64),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 16u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 8u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Open,
+                stride: 4u16,
+                values: OPEN_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 2u16,
+                values: POWERED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -398924,6 +408666,11 @@ impl Block {
         item_id: 1311,
         default_state: &mappings::BLOCK_STATES[24677],
         states: block_states(24676, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Waterlogged,
+            stride: 1u16,
+            values: WATERLOGGED_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -398939,6 +408686,11 @@ impl Block {
         item_id: 1312,
         default_state: &mappings::BLOCK_STATES[24679],
         states: block_states(24678, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Waterlogged,
+            stride: 1u16,
+            values: WATERLOGGED_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -398954,6 +408706,11 @@ impl Block {
         item_id: 1313,
         default_state: &mappings::BLOCK_STATES[24681],
         states: block_states(24680, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Waterlogged,
+            stride: 1u16,
+            values: WATERLOGGED_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -398969,6 +408726,11 @@ impl Block {
         item_id: 1314,
         default_state: &mappings::BLOCK_STATES[24683],
         states: block_states(24682, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Waterlogged,
+            stride: 1u16,
+            values: WATERLOGGED_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -398984,6 +408746,11 @@ impl Block {
         item_id: 1315,
         default_state: &mappings::BLOCK_STATES[24685],
         states: block_states(24684, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Waterlogged,
+            stride: 1u16,
+            values: WATERLOGGED_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -398999,6 +408766,11 @@ impl Block {
         item_id: 1316,
         default_state: &mappings::BLOCK_STATES[24687],
         states: block_states(24686, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Waterlogged,
+            stride: 1u16,
+            values: WATERLOGGED_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -399014,6 +408786,11 @@ impl Block {
         item_id: 1317,
         default_state: &mappings::BLOCK_STATES[24689],
         states: block_states(24688, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Waterlogged,
+            stride: 1u16,
+            values: WATERLOGGED_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -399029,6 +408806,11 @@ impl Block {
         item_id: 1318,
         default_state: &mappings::BLOCK_STATES[24691],
         states: block_states(24690, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Waterlogged,
+            stride: 1u16,
+            values: WATERLOGGED_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -399044,6 +408826,18 @@ impl Block {
         item_id: 1319,
         default_state: &mappings::BLOCK_STATES[24695],
         states: block_states(24692, 4),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Lit,
+                stride: 2u16,
+                values: LIT_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -399059,6 +408853,18 @@ impl Block {
         item_id: 1320,
         default_state: &mappings::BLOCK_STATES[24699],
         states: block_states(24696, 4),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Lit,
+                stride: 2u16,
+                values: LIT_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -399074,6 +408880,18 @@ impl Block {
         item_id: 1321,
         default_state: &mappings::BLOCK_STATES[24703],
         states: block_states(24700, 4),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Lit,
+                stride: 2u16,
+                values: LIT_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -399089,6 +408907,18 @@ impl Block {
         item_id: 1322,
         default_state: &mappings::BLOCK_STATES[24707],
         states: block_states(24704, 4),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Lit,
+                stride: 2u16,
+                values: LIT_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -399104,6 +408934,18 @@ impl Block {
         item_id: 1323,
         default_state: &mappings::BLOCK_STATES[24711],
         states: block_states(24708, 4),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Lit,
+                stride: 2u16,
+                values: LIT_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -399119,6 +408961,18 @@ impl Block {
         item_id: 1324,
         default_state: &mappings::BLOCK_STATES[24715],
         states: block_states(24712, 4),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Lit,
+                stride: 2u16,
+                values: LIT_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -399134,6 +408988,18 @@ impl Block {
         item_id: 1325,
         default_state: &mappings::BLOCK_STATES[24719],
         states: block_states(24716, 4),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Lit,
+                stride: 2u16,
+                values: LIT_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -399149,6 +409015,18 @@ impl Block {
         item_id: 1326,
         default_state: &mappings::BLOCK_STATES[24723],
         states: block_states(24720, 4),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Lit,
+                stride: 2u16,
+                values: LIT_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 1u16,
+                values: POWERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -399164,6 +409042,23 @@ impl Block {
         item_id: 673,
         default_state: &mappings::BLOCK_STATES[24743],
         states: block_states(24724, 24),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 4u16,
+                values: FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Powered,
+                stride: 2u16,
+                values: POWERED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -399179,6 +409074,23 @@ impl Block {
         item_id: 1262,
         default_state: &mappings::BLOCK_STATES[24753],
         states: block_states(24748, 20),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Thickness,
+                stride: 4u16,
+                values: SPELEOTHEM_THICKNESS_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::VerticalDirection,
+                stride: 2u16,
+                values: VERTICAL_DIRECTION_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -399194,6 +409106,7 @@ impl Block {
         item_id: 26,
         default_state: &mappings::BLOCK_STATES[24768],
         states: block_states(24768, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -399209,6 +409122,18 @@ impl Block {
         item_id: 1217,
         default_state: &mappings::BLOCK_STATES[24770],
         states: block_states(24769, 52),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Age,
+                stride: 2u16,
+                values: AGE_25_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Berries,
+                stride: 1u16,
+                values: BERRIES_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 15u8,
             burn_chance: 60u8,
@@ -399227,6 +409152,11 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[24822],
         states: block_states(24821, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Berries,
+            stride: 1u16,
+            values: BERRIES_VALUES,
+        }],
         flammable: Some(Flammable {
             spread_chance: 15u8,
             burn_chance: 60u8,
@@ -399245,6 +409175,7 @@ impl Block {
         item_id: 233,
         default_state: &mappings::BLOCK_STATES[24823],
         states: block_states(24823, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 60u8,
             burn_chance: 100u8,
@@ -399263,6 +409194,7 @@ impl Block {
         item_id: 197,
         default_state: &mappings::BLOCK_STATES[24824],
         states: block_states(24824, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 30u8,
             burn_chance: 60u8,
@@ -399281,6 +409213,7 @@ impl Block {
         item_id: 198,
         default_state: &mappings::BLOCK_STATES[24825],
         states: block_states(24825, 1),
+        property_slots: &[],
         flammable: Some(Flammable {
             spread_chance: 30u8,
             burn_chance: 60u8,
@@ -399299,6 +409232,7 @@ impl Block {
         item_id: 245,
         default_state: &mappings::BLOCK_STATES[24826],
         states: block_states(24826, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -399314,6 +409248,18 @@ impl Block {
         item_id: 246,
         default_state: &mappings::BLOCK_STATES[24827],
         states: block_states(24827, 16),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 4u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::FlowerAmount,
+                stride: 1u16,
+                values: FLOWER_AMOUNT_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 60u8,
             burn_chance: 100u8,
@@ -399332,6 +409278,7 @@ impl Block {
         item_id: 247,
         default_state: &mappings::BLOCK_STATES[24843],
         states: block_states(24843, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -399347,6 +409294,23 @@ impl Block {
         item_id: 249,
         default_state: &mappings::BLOCK_STATES[24845],
         states: block_states(24844, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 8u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Tilt,
+                stride: 2u16,
+                values: TILT_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 60u8,
             burn_chance: 100u8,
@@ -399365,6 +409329,18 @@ impl Block {
         item_id: 249,
         default_state: &mappings::BLOCK_STATES[24877],
         states: block_states(24876, 8),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 60u8,
             burn_chance: 100u8,
@@ -399383,6 +409359,23 @@ impl Block {
         item_id: 250,
         default_state: &mappings::BLOCK_STATES[24887],
         states: block_states(24884, 16),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 4u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 2u16,
+                values: DOUBLE_BLOCK_HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: Some(Flammable {
             spread_chance: 60u8,
             burn_chance: 100u8,
@@ -399401,6 +409394,11 @@ impl Block {
         item_id: 248,
         default_state: &mappings::BLOCK_STATES[24901],
         states: block_states(24900, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Waterlogged,
+            stride: 1u16,
+            values: WATERLOGGED_VALUES,
+        }],
         flammable: Some(Flammable {
             spread_chance: 30u8,
             burn_chance: 60u8,
@@ -399419,6 +409417,7 @@ impl Block {
         item_id: 31,
         default_state: &mappings::BLOCK_STATES[24902],
         states: block_states(24902, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -399434,6 +409433,7 @@ impl Block {
         item_id: 32,
         default_state: &mappings::BLOCK_STATES[24903],
         states: block_states(24903, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -399449,6 +409449,11 @@ impl Block {
         item_id: 8,
         default_state: &mappings::BLOCK_STATES[24905],
         states: block_states(24904, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -399464,6 +409469,7 @@ impl Block {
         item_id: 9,
         default_state: &mappings::BLOCK_STATES[24907],
         states: block_states(24907, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -399479,6 +409485,28 @@ impl Block {
         item_id: 635,
         default_state: &mappings::BLOCK_STATES[24919],
         states: block_states(24908, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -399494,6 +409522,18 @@ impl Block {
         item_id: 652,
         default_state: &mappings::BLOCK_STATES[24991],
         states: block_states(24988, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -399509,6 +409549,38 @@ impl Block {
         item_id: 415,
         default_state: &mappings::BLOCK_STATES[24997],
         states: block_states(24994, 324),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 108u16,
+                values: EAST_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 36u16,
+                values: NORTH_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 12u16,
+                values: SOUTH_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Up,
+                stride: 6u16,
+                values: UP_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 3u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_WALL_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -399524,6 +409596,7 @@ impl Block {
         item_id: 10,
         default_state: &mappings::BLOCK_STATES[25318],
         states: block_states(25318, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -399539,6 +409612,28 @@ impl Block {
         item_id: 636,
         default_state: &mappings::BLOCK_STATES[25330],
         states: block_states(25319, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -399554,6 +409649,18 @@ impl Block {
         item_id: 653,
         default_state: &mappings::BLOCK_STATES[25402],
         states: block_states(25399, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -399569,6 +409676,38 @@ impl Block {
         item_id: 416,
         default_state: &mappings::BLOCK_STATES[25408],
         states: block_states(25405, 324),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 108u16,
+                values: EAST_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 36u16,
+                values: NORTH_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 12u16,
+                values: SOUTH_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Up,
+                stride: 6u16,
+                values: UP_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 3u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_WALL_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -399584,6 +409723,7 @@ impl Block {
         item_id: 348,
         default_state: &mappings::BLOCK_STATES[25729],
         states: block_states(25729, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -399599,6 +409739,28 @@ impl Block {
         item_id: 638,
         default_state: &mappings::BLOCK_STATES[25741],
         states: block_states(25730, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -399614,6 +409776,18 @@ impl Block {
         item_id: 655,
         default_state: &mappings::BLOCK_STATES[25813],
         states: block_states(25810, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -399629,6 +409803,38 @@ impl Block {
         item_id: 418,
         default_state: &mappings::BLOCK_STATES[25819],
         states: block_states(25816, 324),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 108u16,
+                values: EAST_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 36u16,
+                values: NORTH_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 12u16,
+                values: SOUTH_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Up,
+                stride: 6u16,
+                values: UP_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 3u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_WALL_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -399644,6 +409850,7 @@ impl Block {
         item_id: 346,
         default_state: &mappings::BLOCK_STATES[26140],
         states: block_states(26140, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -399659,6 +409866,28 @@ impl Block {
         item_id: 637,
         default_state: &mappings::BLOCK_STATES[26152],
         states: block_states(26141, 80),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 20u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Half,
+                stride: 10u16,
+                values: HALF_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Shape,
+                stride: 2u16,
+                values: STAIRS_SHAPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -399674,6 +409903,18 @@ impl Block {
         item_id: 654,
         default_state: &mappings::BLOCK_STATES[26224],
         states: block_states(26221, 6),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Type,
+                stride: 2u16,
+                values: SLAB_TYPE_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -399689,6 +409930,38 @@ impl Block {
         item_id: 417,
         default_state: &mappings::BLOCK_STATES[26230],
         states: block_states(26227, 324),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::East,
+                stride: 108u16,
+                values: EAST_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::North,
+                stride: 36u16,
+                values: NORTH_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::South,
+                stride: 12u16,
+                values: SOUTH_WALL_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Up,
+                stride: 6u16,
+                values: UP_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 3u16,
+                values: WATERLOGGED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::West,
+                stride: 1u16,
+                values: WEST_WALL_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -399704,6 +409977,7 @@ impl Block {
         item_id: 350,
         default_state: &mappings::BLOCK_STATES[26551],
         states: block_states(26551, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -399719,6 +409993,7 @@ impl Block {
         item_id: 347,
         default_state: &mappings::BLOCK_STATES[26552],
         states: block_states(26552, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -399734,6 +410009,7 @@ impl Block {
         item_id: 349,
         default_state: &mappings::BLOCK_STATES[26553],
         states: block_states(26553, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -399749,6 +410025,11 @@ impl Block {
         item_id: 339,
         default_state: &mappings::BLOCK_STATES[26555],
         states: block_states(26554, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -399764,6 +410045,7 @@ impl Block {
         item_id: 330,
         default_state: &mappings::BLOCK_STATES[26557],
         states: block_states(26557, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -399779,6 +410061,7 @@ impl Block {
         item_id: 82,
         default_state: &mappings::BLOCK_STATES[26558],
         states: block_states(26558, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -399794,6 +410077,7 @@ impl Block {
         item_id: 83,
         default_state: &mappings::BLOCK_STATES[26559],
         states: block_states(26559, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -399809,6 +410093,7 @@ impl Block {
         item_id: 84,
         default_state: &mappings::BLOCK_STATES[26560],
         states: block_states(26560, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -399824,6 +410109,7 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[26561],
         states: block_states(26561, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -399839,6 +410125,7 @@ impl Block {
         item_id: 0,
         default_state: &mappings::BLOCK_STATES[26562],
         states: block_states(26562, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -399854,6 +410141,11 @@ impl Block {
         item_id: 1263,
         default_state: &mappings::BLOCK_STATES[26564],
         states: block_states(26563, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -399869,6 +410161,11 @@ impl Block {
         item_id: 1264,
         default_state: &mappings::BLOCK_STATES[26567],
         states: block_states(26566, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -399884,6 +410181,11 @@ impl Block {
         item_id: 1265,
         default_state: &mappings::BLOCK_STATES[26570],
         states: block_states(26569, 3),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Axis,
+            stride: 1u16,
+            values: AXIS_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -399899,6 +410201,7 @@ impl Block {
         item_id: 1266,
         default_state: &mappings::BLOCK_STATES[26572],
         states: block_states(26572, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -399914,6 +410217,7 @@ impl Block {
         item_id: 351,
         default_state: &mappings::BLOCK_STATES[26573],
         states: block_states(26573, 1),
+        property_slots: &[],
         flammable: None,
         experience: None,
     };
@@ -399929,6 +410233,23 @@ impl Block {
         item_id: 288,
         default_state: &mappings::BLOCK_STATES[26583],
         states: block_states(26574, 16),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Cracked,
+                stride: 8u16,
+                values: CRACKED_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 2u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Waterlogged,
+                stride: 1u16,
+                values: WATERLOGGED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -399944,6 +410265,23 @@ impl Block {
         item_id: 981,
         default_state: &mappings::BLOCK_STATES[26635],
         states: block_states(26590, 48),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Crafting,
+                stride: 24u16,
+                values: CRAFTING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Orientation,
+                stride: 2u16,
+                values: ORIENTATION_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Triggered,
+                stride: 1u16,
+                values: TRIGGERED_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -399959,6 +410297,18 @@ impl Block {
         item_id: 1327,
         default_state: &mappings::BLOCK_STATES[26644],
         states: block_states(26638, 12),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Ominous,
+                stride: 6u16,
+                values: OMINOUS_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::TrialSpawnerState,
+                stride: 1u16,
+                values: TRIAL_SPAWNER_STATE_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -399974,6 +410324,23 @@ impl Block {
         item_id: 1330,
         default_state: &mappings::BLOCK_STATES[26654],
         states: block_states(26650, 32),
+        property_slots: &[
+            PropertySlot {
+                key: PropertyKey::Facing,
+                stride: 8u16,
+                values: HORIZONTAL_FACING_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::Ominous,
+                stride: 4u16,
+                values: OMINOUS_VALUES,
+            },
+            PropertySlot {
+                key: PropertyKey::VaultState,
+                stride: 1u16,
+                values: VAULT_STATE_VALUES,
+            },
+        ],
         flammable: None,
         experience: None,
     };
@@ -399989,6 +410356,11 @@ impl Block {
         item_id: 85,
         default_state: &mappings::BLOCK_STATES[26683],
         states: block_states(26682, 2),
+        property_slots: &[PropertySlot {
+            key: PropertyKey::Waterlogged,
+            stride: 1u16,
+            values: WATERLOGGED_VALUES,
+        }],
         flammable: None,
         experience: None,
     };
@@ -404797,10 +415169,6 @@ pub enum NoteblockInstrument {
     Bit,
     Banjo,
     Pling,
-    Trumpet,
-    TrumpetExposed,
-    TrumpetOxidized,
-    TrumpetWeathered,
     Zombie,
     Skeleton,
     Creeper,
@@ -404808,6 +415176,10 @@ pub enum NoteblockInstrument {
     WitherSkeleton,
     Piglin,
     CustomHead,
+    Trumpet,
+    TrumpetExposed,
+    TrumpetOxidized,
+    TrumpetWeathered,
 }
 impl NoteblockInstrument {
     #[must_use]
@@ -404829,10 +415201,6 @@ impl NoteblockInstrument {
             Self::Bit => "bit",
             Self::Banjo => "banjo",
             Self::Pling => "pling",
-            Self::Trumpet => "trumpet",
-            Self::TrumpetExposed => "trumpet_exposed",
-            Self::TrumpetOxidized => "trumpet_oxidized",
-            Self::TrumpetWeathered => "trumpet_weathered",
             Self::Zombie => "zombie",
             Self::Skeleton => "skeleton",
             Self::Creeper => "creeper",
@@ -404840,6 +415208,10 @@ impl NoteblockInstrument {
             Self::WitherSkeleton => "wither_skeleton",
             Self::Piglin => "piglin",
             Self::CustomHead => "custom_head",
+            Self::Trumpet => "trumpet",
+            Self::TrumpetExposed => "trumpet_exposed",
+            Self::TrumpetOxidized => "trumpet_oxidized",
+            Self::TrumpetWeathered => "trumpet_weathered",
         }
     }
 }
@@ -404865,17 +415237,17 @@ impl EnumVariants for NoteblockInstrument {
             Self::Bit => 13u16,
             Self::Banjo => 14u16,
             Self::Pling => 15u16,
-            Self::Trumpet => 16u16,
-            Self::TrumpetExposed => 17u16,
-            Self::TrumpetOxidized => 18u16,
-            Self::TrumpetWeathered => 19u16,
-            Self::Zombie => 20u16,
-            Self::Skeleton => 21u16,
-            Self::Creeper => 22u16,
-            Self::Dragon => 23u16,
-            Self::WitherSkeleton => 24u16,
-            Self::Piglin => 25u16,
-            Self::CustomHead => 26u16,
+            Self::Zombie => 16u16,
+            Self::Skeleton => 17u16,
+            Self::Creeper => 18u16,
+            Self::Dragon => 19u16,
+            Self::WitherSkeleton => 20u16,
+            Self::Piglin => 21u16,
+            Self::CustomHead => 22u16,
+            Self::Trumpet => 23u16,
+            Self::TrumpetExposed => 24u16,
+            Self::TrumpetOxidized => 25u16,
+            Self::TrumpetWeathered => 26u16,
         }
     }
     fn from_index(index: u16) -> Self {
@@ -404896,17 +415268,17 @@ impl EnumVariants for NoteblockInstrument {
             13u16 => Self::Bit,
             14u16 => Self::Banjo,
             15u16 => Self::Pling,
-            16u16 => Self::Trumpet,
-            17u16 => Self::TrumpetExposed,
-            18u16 => Self::TrumpetOxidized,
-            19u16 => Self::TrumpetWeathered,
-            20u16 => Self::Zombie,
-            21u16 => Self::Skeleton,
-            22u16 => Self::Creeper,
-            23u16 => Self::Dragon,
-            24u16 => Self::WitherSkeleton,
-            25u16 => Self::Piglin,
-            26u16 => Self::CustomHead,
+            16u16 => Self::Zombie,
+            17u16 => Self::Skeleton,
+            18u16 => Self::Creeper,
+            19u16 => Self::Dragon,
+            20u16 => Self::WitherSkeleton,
+            21u16 => Self::Piglin,
+            22u16 => Self::CustomHead,
+            23u16 => Self::Trumpet,
+            24u16 => Self::TrumpetExposed,
+            25u16 => Self::TrumpetOxidized,
+            26u16 => Self::TrumpetWeathered,
             _ => panic!("Invalid index: {index}"),
         }
     }
@@ -404931,10 +415303,6 @@ impl EnumVariants for NoteblockInstrument {
             "bit" => Self::Bit,
             "banjo" => Self::Banjo,
             "pling" => Self::Pling,
-            "trumpet" => Self::Trumpet,
-            "trumpet_exposed" => Self::TrumpetExposed,
-            "trumpet_oxidized" => Self::TrumpetOxidized,
-            "trumpet_weathered" => Self::TrumpetWeathered,
             "zombie" => Self::Zombie,
             "skeleton" => Self::Skeleton,
             "creeper" => Self::Creeper,
@@ -404942,6 +415310,10 @@ impl EnumVariants for NoteblockInstrument {
             "wither_skeleton" => Self::WitherSkeleton,
             "piglin" => Self::Piglin,
             "custom_head" => Self::CustomHead,
+            "trumpet" => Self::Trumpet,
+            "trumpet_exposed" => Self::TrumpetExposed,
+            "trumpet_oxidized" => Self::TrumpetOxidized,
+            "trumpet_weathered" => Self::TrumpetWeathered,
             _ => panic!("Invalid value: {value}"),
         }
     }
@@ -406079,12 +416451,7 @@ impl CactusLikeProperties {
 }
 impl BlockProperties for CactusLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [(self.r#age as u16, 16u16)]
-            .iter()
-            .fold((0, 1), |(curr, mul), &(val, count)| {
-                (curr + val * mul, mul * count)
-            });
-        index
+        u16::from(self.r#age)
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -406099,12 +416466,12 @@ impl BlockProperties for CactusLikeProperties {
         matches!(block_id, BlockId::CACTUS | BlockId::SUGAR_CANE)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "CactusLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "CactusLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -406126,12 +416493,12 @@ impl BlockProperties for CactusLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "CactusLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "CactusLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -406225,19 +416592,12 @@ impl FireLikeProperties {
 }
 impl BlockProperties for FireLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (!self.r#west as u16, 2),
-            (!self.r#up as u16, 2),
-            (!self.r#south as u16, 2),
-            (!self.r#north as u16, 2),
-            (!self.r#east as u16, 2),
-            (self.r#age as u16, 16u16),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(!self.r#west)
+            + u16::from(!self.r#up) * 2u16
+            + u16::from(!self.r#south) * 4u16
+            + u16::from(!self.r#north) * 8u16
+            + u16::from(!self.r#east) * 16u16
+            + u16::from(self.r#age) * 32u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -406252,12 +416612,12 @@ impl BlockProperties for FireLikeProperties {
         matches!(block_id, BlockId::FIRE)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "FireLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "FireLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -406279,12 +416639,12 @@ impl BlockProperties for FireLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "FireLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "FireLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -406404,18 +416764,11 @@ impl OakDoorLikeProperties {
 }
 impl BlockProperties for OakDoorLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (!self.r#powered as u16, 2),
-            (!self.r#open as u16, 2),
-            (self.r#hinge.to_index(), DoorHinge::variant_count()),
-            (self.r#half.to_index(), DoubleBlockHalf::variant_count()),
-            (self.r#facing.to_index(), HorizontalFacing::variant_count()),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(!self.r#powered)
+            + u16::from(!self.r#open) * 2u16
+            + self.r#hinge.to_index() * 4u16
+            + self.r#half.to_index() * 8u16
+            + self.r#facing.to_index() * 16u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -406452,12 +416805,12 @@ impl BlockProperties for OakDoorLikeProperties {
         )
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "OakDoorLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "OakDoorLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -406479,12 +416832,12 @@ impl BlockProperties for OakDoorLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "OakDoorLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "OakDoorLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -406609,12 +416962,7 @@ impl WallTorchLikeProperties {
 }
 impl BlockProperties for WallTorchLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [(self.r#facing.to_index(), HorizontalFacing::variant_count())]
-            .iter()
-            .fold((0, 1), |(curr, mul), &(val, count)| {
-                (curr + val * mul, mul * count)
-            });
-        index
+        self.r#facing.to_index()
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -406674,12 +417022,12 @@ impl BlockProperties for WallTorchLikeProperties {
         )
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "WallTorchLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "WallTorchLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -406701,12 +417049,12 @@ impl BlockProperties for WallTorchLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "WallTorchLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "WallTorchLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -406815,20 +417163,13 @@ impl ChiseledBookshelfLikeProperties {
 }
 impl BlockProperties for ChiseledBookshelfLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (!self.r#slot_5_occupied as u16, 2),
-            (!self.r#slot_4_occupied as u16, 2),
-            (!self.r#slot_3_occupied as u16, 2),
-            (!self.r#slot_2_occupied as u16, 2),
-            (!self.r#slot_1_occupied as u16, 2),
-            (!self.r#slot_0_occupied as u16, 2),
-            (self.r#facing.to_index(), HorizontalFacing::variant_count()),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(!self.r#slot_5_occupied)
+            + u16::from(!self.r#slot_4_occupied) * 2u16
+            + u16::from(!self.r#slot_3_occupied) * 4u16
+            + u16::from(!self.r#slot_2_occupied) * 8u16
+            + u16::from(!self.r#slot_1_occupied) * 16u16
+            + u16::from(!self.r#slot_0_occupied) * 32u16
+            + self.r#facing.to_index() * 64u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -406843,12 +417184,12 @@ impl BlockProperties for ChiseledBookshelfLikeProperties {
         matches!(block_id, BlockId::CHISELED_BOOKSHELF)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "ChiseledBookshelfLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "ChiseledBookshelfLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -406870,12 +417211,12 @@ impl BlockProperties for ChiseledBookshelfLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "ChiseledBookshelfLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "ChiseledBookshelfLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -406974,16 +417315,9 @@ impl VaultLikeProperties {
 }
 impl BlockProperties for VaultLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (self.r#vault_state.to_index(), VaultState::variant_count()),
-            (!self.r#ominous as u16, 2),
-            (self.r#facing.to_index(), HorizontalFacing::variant_count()),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        self.r#vault_state.to_index()
+            + u16::from(!self.r#ominous) * 4u16
+            + self.r#facing.to_index() * 8u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -406998,12 +417332,12 @@ impl BlockProperties for VaultLikeProperties {
         matches!(block_id, BlockId::VAULT)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "VaultLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "VaultLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -407025,12 +417359,12 @@ impl BlockProperties for VaultLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "VaultLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "VaultLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -407183,17 +417517,10 @@ impl OakStairsLikeProperties {
 }
 impl BlockProperties for OakStairsLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (!self.r#waterlogged as u16, 2),
-            (self.r#shape.to_index(), StairsShape::variant_count()),
-            (self.r#half.to_index(), Half::variant_count()),
-            (self.r#facing.to_index(), HorizontalFacing::variant_count()),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(!self.r#waterlogged)
+            + self.r#shape.to_index() * 2u16
+            + self.r#half.to_index() * 10u16
+            + self.r#facing.to_index() * 20u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -407266,12 +417593,12 @@ impl BlockProperties for OakStairsLikeProperties {
         )
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "OakStairsLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "OakStairsLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -407293,12 +417620,12 @@ impl BlockProperties for OakStairsLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "OakStairsLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "OakStairsLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -407397,17 +417724,10 @@ impl RepeaterLikeProperties {
 }
 impl BlockProperties for RepeaterLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (!self.r#powered as u16, 2),
-            (!self.r#locked as u16, 2),
-            (self.r#facing.to_index(), HorizontalFacing::variant_count()),
-            ((self.r#delay - 1u8) as u16, 4u16),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(!self.r#powered)
+            + u16::from(!self.r#locked) * 2u16
+            + self.r#facing.to_index() * 4u16
+            + u16::from(self.r#delay - 1u8) * 16u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -407422,12 +417742,12 @@ impl BlockProperties for RepeaterLikeProperties {
         matches!(block_id, BlockId::REPEATER)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "RepeaterLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "RepeaterLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -407449,12 +417769,12 @@ impl BlockProperties for RepeaterLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "RepeaterLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "RepeaterLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -407553,15 +417873,7 @@ impl SkeletonWallSkullLikeProperties {
 }
 impl BlockProperties for SkeletonWallSkullLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (!self.r#powered as u16, 2),
-            (self.r#facing.to_index(), HorizontalFacing::variant_count()),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(!self.r#powered) + self.r#facing.to_index() * 2u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -407585,12 +417897,12 @@ impl BlockProperties for SkeletonWallSkullLikeProperties {
         )
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "SkeletonWallSkullLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "SkeletonWallSkullLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -407612,12 +417924,12 @@ impl BlockProperties for SkeletonWallSkullLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "SkeletonWallSkullLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "SkeletonWallSkullLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -407738,18 +418050,11 @@ impl OakTrapdoorLikeProperties {
 }
 impl BlockProperties for OakTrapdoorLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (!self.r#waterlogged as u16, 2),
-            (!self.r#powered as u16, 2),
-            (!self.r#open as u16, 2),
-            (self.r#half.to_index(), Half::variant_count()),
-            (self.r#facing.to_index(), HorizontalFacing::variant_count()),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(!self.r#waterlogged)
+            + u16::from(!self.r#powered) * 2u16
+            + u16::from(!self.r#open) * 4u16
+            + self.r#half.to_index() * 8u16
+            + self.r#facing.to_index() * 16u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -407786,12 +418091,12 @@ impl BlockProperties for OakTrapdoorLikeProperties {
         )
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "OakTrapdoorLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "OakTrapdoorLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -407813,12 +418118,12 @@ impl BlockProperties for OakTrapdoorLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "OakTrapdoorLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "OakTrapdoorLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -407930,17 +418235,10 @@ impl OakFenceGateLikeProperties {
 }
 impl BlockProperties for OakFenceGateLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (!self.r#powered as u16, 2),
-            (!self.r#open as u16, 2),
-            (!self.r#in_wall as u16, 2),
-            (self.r#facing.to_index(), HorizontalFacing::variant_count()),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(!self.r#powered)
+            + u16::from(!self.r#open) * 2u16
+            + u16::from(!self.r#in_wall) * 4u16
+            + self.r#facing.to_index() * 8u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -407968,12 +418266,12 @@ impl BlockProperties for OakFenceGateLikeProperties {
         )
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "OakFenceGateLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "OakFenceGateLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -407995,12 +418293,12 @@ impl BlockProperties for OakFenceGateLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "OakFenceGateLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "OakFenceGateLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -408093,16 +418391,9 @@ impl LecternLikeProperties {
 }
 impl BlockProperties for LecternLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (!self.r#powered as u16, 2),
-            (!self.r#has_book as u16, 2),
-            (self.r#facing.to_index(), HorizontalFacing::variant_count()),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(!self.r#powered)
+            + u16::from(!self.r#has_book) * 2u16
+            + self.r#facing.to_index() * 4u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -408117,12 +418408,12 @@ impl BlockProperties for LecternLikeProperties {
         matches!(block_id, BlockId::LECTERN)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "LecternLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "LecternLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -408144,12 +418435,12 @@ impl BlockProperties for LecternLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "LecternLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "LecternLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -408240,16 +418531,9 @@ impl TripwireHookLikeProperties {
 }
 impl BlockProperties for TripwireHookLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (!self.r#powered as u16, 2),
-            (self.r#facing.to_index(), HorizontalFacing::variant_count()),
-            (!self.r#attached as u16, 2),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(!self.r#powered)
+            + self.r#facing.to_index() * 2u16
+            + u16::from(!self.r#attached) * 8u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -408264,12 +418548,12 @@ impl BlockProperties for TripwireHookLikeProperties {
         matches!(block_id, BlockId::TRIPWIRE_HOOK)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "TripwireHookLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "TripwireHookLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -408291,12 +418575,12 @@ impl BlockProperties for TripwireHookLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "TripwireHookLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "TripwireHookLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -408400,16 +418684,7 @@ impl LeverLikeProperties {
 }
 impl BlockProperties for LeverLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (!self.r#powered as u16, 2),
-            (self.r#facing.to_index(), HorizontalFacing::variant_count()),
-            (self.r#face.to_index(), AttachFace::variant_count()),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(!self.r#powered) + self.r#facing.to_index() * 2u16 + self.r#face.to_index() * 8u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -408440,12 +418715,12 @@ impl BlockProperties for LeverLikeProperties {
         )
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "LeverLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "LeverLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -408467,12 +418742,12 @@ impl BlockProperties for LeverLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "LeverLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "LeverLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -408563,19 +418838,9 @@ impl BellLikeProperties {
 }
 impl BlockProperties for BellLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (!self.r#powered as u16, 2),
-            (self.r#facing.to_index(), HorizontalFacing::variant_count()),
-            (
-                self.r#attachment.to_index(),
-                BellAttachment::variant_count(),
-            ),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(!self.r#powered)
+            + self.r#facing.to_index() * 2u16
+            + self.r#attachment.to_index() * 8u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -408590,12 +418855,12 @@ impl BlockProperties for BellLikeProperties {
         matches!(block_id, BlockId::BELL)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "BellLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "BellLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -408617,12 +418882,12 @@ impl BlockProperties for BellLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "BellLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "BellLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -408713,16 +418978,7 @@ impl ComparatorLikeProperties {
 }
 impl BlockProperties for ComparatorLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (!self.r#powered as u16, 2),
-            (self.r#mode.to_index(), ModeComparator::variant_count()),
-            (self.r#facing.to_index(), HorizontalFacing::variant_count()),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(!self.r#powered) + self.r#mode.to_index() * 2u16 + self.r#facing.to_index() * 4u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -408737,12 +418993,12 @@ impl BlockProperties for ComparatorLikeProperties {
         matches!(block_id, BlockId::COMPARATOR)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "ComparatorLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "ComparatorLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -408764,12 +419020,12 @@ impl BlockProperties for ComparatorLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "ComparatorLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "ComparatorLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -408861,16 +419117,9 @@ impl ChestLikeProperties {
 }
 impl BlockProperties for ChestLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (!self.r#waterlogged as u16, 2),
-            (self.r#type.to_index(), ChestType::variant_count()),
-            (self.r#facing.to_index(), HorizontalFacing::variant_count()),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(!self.r#waterlogged)
+            + self.r#type.to_index() * 2u16
+            + self.r#facing.to_index() * 6u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -408885,12 +419134,12 @@ impl BlockProperties for ChestLikeProperties {
         matches!(block_id, BlockId::CHEST | BlockId::TRAPPED_CHEST)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "ChestLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "ChestLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -408912,12 +419161,12 @@ impl BlockProperties for ChestLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "ChestLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "ChestLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -409008,16 +419257,9 @@ impl SmallDripleafLikeProperties {
 }
 impl BlockProperties for SmallDripleafLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (!self.r#waterlogged as u16, 2),
-            (self.r#half.to_index(), DoubleBlockHalf::variant_count()),
-            (self.r#facing.to_index(), HorizontalFacing::variant_count()),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(!self.r#waterlogged)
+            + self.r#half.to_index() * 2u16
+            + self.r#facing.to_index() * 4u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -409032,12 +419274,12 @@ impl BlockProperties for SmallDripleafLikeProperties {
         matches!(block_id, BlockId::SMALL_DRIPLEAF)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "SmallDripleafLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "SmallDripleafLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -409059,12 +419301,12 @@ impl BlockProperties for SmallDripleafLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "SmallDripleafLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "SmallDripleafLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -409171,16 +419413,9 @@ impl WhiteBedLikeProperties {
 }
 impl BlockProperties for WhiteBedLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (self.r#part.to_index(), BedPart::variant_count()),
-            (!self.r#occupied as u16, 2),
-            (self.r#facing.to_index(), HorizontalFacing::variant_count()),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        self.r#part.to_index()
+            + u16::from(!self.r#occupied) * 2u16
+            + self.r#facing.to_index() * 4u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -409213,12 +419448,12 @@ impl BlockProperties for WhiteBedLikeProperties {
         )
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "WhiteBedLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "WhiteBedLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -409240,12 +419475,12 @@ impl BlockProperties for WhiteBedLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "WhiteBedLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "WhiteBedLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -409330,15 +419565,7 @@ impl EndPortalFrameLikeProperties {
 }
 impl BlockProperties for EndPortalFrameLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (self.r#facing.to_index(), HorizontalFacing::variant_count()),
-            (!self.r#eye as u16, 2),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        self.r#facing.to_index() + u16::from(!self.r#eye) * 4u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -409353,12 +419580,12 @@ impl BlockProperties for EndPortalFrameLikeProperties {
         matches!(block_id, BlockId::END_PORTAL_FRAME)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "EndPortalFrameLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "EndPortalFrameLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -409380,12 +419607,12 @@ impl BlockProperties for EndPortalFrameLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "EndPortalFrameLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "EndPortalFrameLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -409471,15 +419698,7 @@ impl FurnaceLikeProperties {
 }
 impl BlockProperties for FurnaceLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (!self.r#lit as u16, 2),
-            (self.r#facing.to_index(), HorizontalFacing::variant_count()),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(!self.r#lit) + self.r#facing.to_index() * 2u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -409500,12 +419719,12 @@ impl BlockProperties for FurnaceLikeProperties {
         )
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "FurnaceLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "FurnaceLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -409527,12 +419746,12 @@ impl BlockProperties for FurnaceLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "FurnaceLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "FurnaceLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -409628,17 +419847,10 @@ impl CampfireLikeProperties {
 }
 impl BlockProperties for CampfireLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (!self.r#waterlogged as u16, 2),
-            (!self.r#signal_fire as u16, 2),
-            (!self.r#lit as u16, 2),
-            (self.r#facing.to_index(), HorizontalFacing::variant_count()),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(!self.r#waterlogged)
+            + u16::from(!self.r#signal_fire) * 2u16
+            + u16::from(!self.r#lit) * 4u16
+            + self.r#facing.to_index() * 8u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -409653,12 +419865,12 @@ impl BlockProperties for CampfireLikeProperties {
         matches!(block_id, BlockId::CAMPFIRE | BlockId::SOUL_CAMPFIRE)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "CampfireLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "CampfireLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -409680,12 +419892,12 @@ impl BlockProperties for CampfireLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "CampfireLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "CampfireLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -409773,15 +419985,7 @@ impl BeeNestLikeProperties {
 }
 impl BlockProperties for BeeNestLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (self.r#honey_level as u16, 6u16),
-            (self.r#facing.to_index(), HorizontalFacing::variant_count()),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(self.r#honey_level) + self.r#facing.to_index() * 6u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -409796,12 +420000,12 @@ impl BlockProperties for BeeNestLikeProperties {
         matches!(block_id, BlockId::BEE_NEST | BlockId::BEEHIVE)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "BeeNestLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "BeeNestLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -409823,12 +420027,12 @@ impl BlockProperties for BeeNestLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "BeeNestLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "BeeNestLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -409919,16 +420123,9 @@ impl DecoratedPotLikeProperties {
 }
 impl BlockProperties for DecoratedPotLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (!self.r#waterlogged as u16, 2),
-            (self.r#facing.to_index(), HorizontalFacing::variant_count()),
-            (!self.r#cracked as u16, 2),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(!self.r#waterlogged)
+            + self.r#facing.to_index() * 2u16
+            + u16::from(!self.r#cracked) * 8u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -409943,12 +420140,12 @@ impl BlockProperties for DecoratedPotLikeProperties {
         matches!(block_id, BlockId::DECORATED_POT)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "DecoratedPotLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "DecoratedPotLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -409970,12 +420167,12 @@ impl BlockProperties for DecoratedPotLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "DecoratedPotLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "DecoratedPotLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -410094,15 +420291,7 @@ impl LadderLikeProperties {
 }
 impl BlockProperties for LadderLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (!self.r#waterlogged as u16, 2),
-            (self.r#facing.to_index(), HorizontalFacing::variant_count()),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(!self.r#waterlogged) + self.r#facing.to_index() * 2u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -410154,12 +420343,12 @@ impl BlockProperties for LadderLikeProperties {
         )
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "LadderLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "LadderLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -410181,12 +420370,12 @@ impl BlockProperties for LadderLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "LadderLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "LadderLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -410281,20 +420470,10 @@ impl CalibratedSculkSensorLikeProperties {
 }
 impl BlockProperties for CalibratedSculkSensorLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (!self.r#waterlogged as u16, 2),
-            (
-                self.r#sculk_sensor_phase.to_index(),
-                SculkSensorPhase::variant_count(),
-            ),
-            (self.r#power as u16, 16u16),
-            (self.r#facing.to_index(), HorizontalFacing::variant_count()),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(!self.r#waterlogged)
+            + self.r#sculk_sensor_phase.to_index() * 2u16
+            + u16::from(self.r#power) * 6u16
+            + self.r#facing.to_index() * 96u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -410309,12 +420488,12 @@ impl BlockProperties for CalibratedSculkSensorLikeProperties {
         matches!(block_id, BlockId::CALIBRATED_SCULK_SENSOR)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "CalibratedSculkSensorLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "CalibratedSculkSensorLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -410336,12 +420515,12 @@ impl BlockProperties for CalibratedSculkSensorLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "CalibratedSculkSensorLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "CalibratedSculkSensorLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -410436,16 +420615,9 @@ impl BigDripleafLikeProperties {
 }
 impl BlockProperties for BigDripleafLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (!self.r#waterlogged as u16, 2),
-            (self.r#tilt.to_index(), Tilt::variant_count()),
-            (self.r#facing.to_index(), HorizontalFacing::variant_count()),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(!self.r#waterlogged)
+            + self.r#tilt.to_index() * 2u16
+            + self.r#facing.to_index() * 8u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -410460,12 +420632,12 @@ impl BlockProperties for BigDripleafLikeProperties {
         matches!(block_id, BlockId::BIG_DRIPLEAF)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "BigDripleafLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "BigDripleafLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -410487,12 +420659,12 @@ impl BlockProperties for BigDripleafLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "BigDripleafLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "BigDripleafLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -410577,15 +420749,7 @@ impl GrindstoneLikeProperties {
 }
 impl BlockProperties for GrindstoneLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (self.r#facing.to_index(), HorizontalFacing::variant_count()),
-            (self.r#face.to_index(), AttachFace::variant_count()),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        self.r#facing.to_index() + self.r#face.to_index() * 4u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -410600,12 +420764,12 @@ impl BlockProperties for GrindstoneLikeProperties {
         matches!(block_id, BlockId::GRINDSTONE)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "GrindstoneLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "GrindstoneLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -410627,12 +420791,12 @@ impl BlockProperties for GrindstoneLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "GrindstoneLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "GrindstoneLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -410715,15 +420879,7 @@ impl PinkPetalsLikeProperties {
 }
 impl BlockProperties for PinkPetalsLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            ((self.r#flower_amount - 1u8) as u16, 4u16),
-            (self.r#facing.to_index(), HorizontalFacing::variant_count()),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(self.r#flower_amount - 1u8) + self.r#facing.to_index() * 4u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -410738,12 +420894,12 @@ impl BlockProperties for PinkPetalsLikeProperties {
         matches!(block_id, BlockId::PINK_PETALS)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "PinkPetalsLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "PinkPetalsLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -410765,12 +420921,12 @@ impl BlockProperties for PinkPetalsLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "PinkPetalsLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "PinkPetalsLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -410859,15 +421015,7 @@ impl CocoaLikeProperties {
 }
 impl BlockProperties for CocoaLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (self.r#facing.to_index(), HorizontalFacing::variant_count()),
-            (self.r#age as u16, 3u16),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        self.r#facing.to_index() + u16::from(self.r#age) * 4u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -410882,12 +421030,12 @@ impl BlockProperties for CocoaLikeProperties {
         matches!(block_id, BlockId::COCOA)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "CocoaLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "CocoaLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -410909,12 +421057,12 @@ impl BlockProperties for CocoaLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "CocoaLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "CocoaLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -410999,15 +421147,7 @@ impl HopperLikeProperties {
 }
 impl BlockProperties for HopperLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (self.r#facing.to_index(), FacingHopper::variant_count()),
-            (!self.r#enabled as u16, 2),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        self.r#facing.to_index() + u16::from(!self.r#enabled) * 5u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -411022,12 +421162,12 @@ impl BlockProperties for HopperLikeProperties {
         matches!(block_id, BlockId::HOPPER)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "HopperLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "HopperLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -411049,12 +421189,12 @@ impl BlockProperties for HopperLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "HopperLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "HopperLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -411157,18 +421297,11 @@ impl RedstoneWireLikeProperties {
 }
 impl BlockProperties for RedstoneWireLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (self.r#west.to_index(), WestRedstone::variant_count()),
-            (self.r#south.to_index(), SouthRedstone::variant_count()),
-            (self.r#power as u16, 16u16),
-            (self.r#north.to_index(), NorthRedstone::variant_count()),
-            (self.r#east.to_index(), EastRedstone::variant_count()),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        self.r#west.to_index()
+            + self.r#south.to_index() * 3u16
+            + u16::from(self.r#power) * 9u16
+            + self.r#north.to_index() * 144u16
+            + self.r#east.to_index() * 432u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -411183,12 +421316,12 @@ impl BlockProperties for RedstoneWireLikeProperties {
         matches!(block_id, BlockId::REDSTONE_WIRE)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "RedstoneWireLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "RedstoneWireLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -411210,12 +421343,12 @@ impl BlockProperties for RedstoneWireLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "RedstoneWireLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "RedstoneWireLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -411313,16 +421446,9 @@ impl ScaffoldingLikeProperties {
 }
 impl BlockProperties for ScaffoldingLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (!self.r#waterlogged as u16, 2),
-            (self.r#distance as u16, 8u16),
-            (!self.r#bottom as u16, 2),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(!self.r#waterlogged)
+            + u16::from(self.r#distance) * 2u16
+            + u16::from(!self.r#bottom) * 16u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -411337,12 +421463,12 @@ impl BlockProperties for ScaffoldingLikeProperties {
         matches!(block_id, BlockId::SCAFFOLDING)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "ScaffoldingLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "ScaffoldingLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -411364,12 +421490,12 @@ impl BlockProperties for ScaffoldingLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "ScaffoldingLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "ScaffoldingLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -411445,18 +421571,7 @@ impl TrialSpawnerLikeProperties {
 }
 impl BlockProperties for TrialSpawnerLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (
-                self.r#trial_spawner_state.to_index(),
-                TrialSpawnerState::variant_count(),
-            ),
-            (!self.r#ominous as u16, 2),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        self.r#trial_spawner_state.to_index() + u16::from(!self.r#ominous) * 6u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -411471,12 +421586,12 @@ impl BlockProperties for TrialSpawnerLikeProperties {
         matches!(block_id, BlockId::TRIAL_SPAWNER)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "TrialSpawnerLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "TrialSpawnerLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -411498,12 +421613,12 @@ impl BlockProperties for TrialSpawnerLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "TrialSpawnerLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "TrialSpawnerLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -411581,16 +421696,9 @@ impl SculkShriekerLikeProperties {
 }
 impl BlockProperties for SculkShriekerLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (!self.r#waterlogged as u16, 2),
-            (!self.r#shrieking as u16, 2),
-            (!self.r#can_summon as u16, 2),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(!self.r#waterlogged)
+            + u16::from(!self.r#shrieking) * 2u16
+            + u16::from(!self.r#can_summon) * 4u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -411605,12 +421713,12 @@ impl BlockProperties for SculkShriekerLikeProperties {
         matches!(block_id, BlockId::SCULK_SHRIEKER)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "SculkShriekerLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "SculkShriekerLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -411632,12 +421740,12 @@ impl BlockProperties for SculkShriekerLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "SculkShriekerLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "SculkShriekerLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -411705,12 +421813,7 @@ impl NetherPortalLikeProperties {
 }
 impl BlockProperties for NetherPortalLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [(self.r#axis.to_index(), HorizontalAxis::variant_count())]
-            .iter()
-            .fold((0, 1), |(curr, mul), &(val, count)| {
-                (curr + val * mul, mul * count)
-            });
-        index
+        self.r#axis.to_index()
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -411725,12 +421828,12 @@ impl BlockProperties for NetherPortalLikeProperties {
         matches!(block_id, BlockId::NETHER_PORTAL)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "NetherPortalLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "NetherPortalLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -411752,12 +421855,12 @@ impl BlockProperties for NetherPortalLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "NetherPortalLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "NetherPortalLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -411826,12 +421929,7 @@ impl RespawnAnchorLikeProperties {
 }
 impl BlockProperties for RespawnAnchorLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [(self.r#charges as u16, 5u16)]
-            .iter()
-            .fold((0, 1), |(curr, mul), &(val, count)| {
-                (curr + val * mul, mul * count)
-            });
-        index
+        u16::from(self.r#charges)
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -411846,12 +421944,12 @@ impl BlockProperties for RespawnAnchorLikeProperties {
         matches!(block_id, BlockId::RESPAWN_ANCHOR)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "RespawnAnchorLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "RespawnAnchorLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -411873,12 +421971,12 @@ impl BlockProperties for RespawnAnchorLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "RespawnAnchorLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "RespawnAnchorLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -411954,16 +422052,9 @@ impl BrewingStandLikeProperties {
 }
 impl BlockProperties for BrewingStandLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (!self.r#has_bottle_2 as u16, 2),
-            (!self.r#has_bottle_1 as u16, 2),
-            (!self.r#has_bottle_0 as u16, 2),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(!self.r#has_bottle_2)
+            + u16::from(!self.r#has_bottle_1) * 2u16
+            + u16::from(!self.r#has_bottle_0) * 4u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -411978,12 +422069,12 @@ impl BlockProperties for BrewingStandLikeProperties {
         matches!(block_id, BlockId::BREWING_STAND)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "BrewingStandLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "BrewingStandLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -412005,12 +422096,12 @@ impl BlockProperties for BrewingStandLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "BrewingStandLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "BrewingStandLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -412090,16 +422181,7 @@ impl PistonHeadLikeProperties {
 }
 impl BlockProperties for PistonHeadLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (self.r#type.to_index(), PistonType::variant_count()),
-            (!self.r#short as u16, 2),
-            (self.r#facing.to_index(), Facing::variant_count()),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        self.r#type.to_index() + u16::from(!self.r#short) * 2u16 + self.r#facing.to_index() * 4u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -412114,12 +422196,12 @@ impl BlockProperties for PistonHeadLikeProperties {
         matches!(block_id, BlockId::PISTON_HEAD)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "PistonHeadLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "PistonHeadLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -412141,12 +422223,12 @@ impl BlockProperties for PistonHeadLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "PistonHeadLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "PistonHeadLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -412220,15 +422302,7 @@ impl MovingPistonLikeProperties {
 }
 impl BlockProperties for MovingPistonLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (self.r#type.to_index(), PistonType::variant_count()),
-            (self.r#facing.to_index(), Facing::variant_count()),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        self.r#type.to_index() + self.r#facing.to_index() * 2u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -412243,12 +422317,12 @@ impl BlockProperties for MovingPistonLikeProperties {
         matches!(block_id, BlockId::MOVING_PISTON)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "MovingPistonLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "MovingPistonLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -412270,12 +422344,12 @@ impl BlockProperties for MovingPistonLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "MovingPistonLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "MovingPistonLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -412341,12 +422415,7 @@ impl SnowLikeProperties {
 }
 impl BlockProperties for SnowLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [((self.r#layers - 1u8) as u16, 8u16)]
-            .iter()
-            .fold((0, 1), |(curr, mul), &(val, count)| {
-                (curr + val * mul, mul * count)
-            });
-        index
+        u16::from(self.r#layers - 1u8)
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -412361,12 +422430,12 @@ impl BlockProperties for SnowLikeProperties {
         matches!(block_id, BlockId::SNOW)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "SnowLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "SnowLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -412388,12 +422457,12 @@ impl BlockProperties for SnowLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "SnowLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "SnowLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -412473,16 +422542,9 @@ impl CrafterLikeProperties {
 }
 impl BlockProperties for CrafterLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (!self.r#triggered as u16, 2),
-            (self.r#orientation.to_index(), Orientation::variant_count()),
-            (!self.r#crafting as u16, 2),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(!self.r#triggered)
+            + self.r#orientation.to_index() * 2u16
+            + u16::from(!self.r#crafting) * 24u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -412497,12 +422559,12 @@ impl BlockProperties for CrafterLikeProperties {
         matches!(block_id, BlockId::CRAFTER)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "CrafterLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "CrafterLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -412524,12 +422586,12 @@ impl BlockProperties for CrafterLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "CrafterLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "CrafterLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -412604,15 +422666,7 @@ impl DispenserLikeProperties {
 }
 impl BlockProperties for DispenserLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (!self.r#triggered as u16, 2),
-            (self.r#facing.to_index(), Facing::variant_count()),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(!self.r#triggered) + self.r#facing.to_index() * 2u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -412627,12 +422681,12 @@ impl BlockProperties for DispenserLikeProperties {
         matches!(block_id, BlockId::DISPENSER | BlockId::DROPPER)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "DispenserLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "DispenserLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -412654,12 +422708,12 @@ impl BlockProperties for DispenserLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "DispenserLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "DispenserLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -412780,19 +422834,12 @@ impl CobblestoneWallLikeProperties {
 }
 impl BlockProperties for CobblestoneWallLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (self.r#west.to_index(), WestWall::variant_count()),
-            (!self.r#waterlogged as u16, 2),
-            (!self.r#up as u16, 2),
-            (self.r#south.to_index(), SouthWall::variant_count()),
-            (self.r#north.to_index(), NorthWall::variant_count()),
-            (self.r#east.to_index(), EastWall::variant_count()),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        self.r#west.to_index()
+            + u16::from(!self.r#waterlogged) * 3u16
+            + u16::from(!self.r#up) * 6u16
+            + self.r#south.to_index() * 12u16
+            + self.r#north.to_index() * 36u16
+            + self.r#east.to_index() * 108u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -412834,12 +422881,12 @@ impl BlockProperties for CobblestoneWallLikeProperties {
         )
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "CobblestoneWallLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "CobblestoneWallLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -412861,12 +422908,12 @@ impl BlockProperties for CobblestoneWallLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "CobblestoneWallLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "CobblestoneWallLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -412952,12 +422999,7 @@ impl FarmlandLikeProperties {
 }
 impl BlockProperties for FarmlandLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [(self.r#moisture as u16, 8u16)]
-            .iter()
-            .fold((0, 1), |(curr, mul), &(val, count)| {
-                (curr + val * mul, mul * count)
-            });
-        index
+        u16::from(self.r#moisture)
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -412972,12 +423014,12 @@ impl BlockProperties for FarmlandLikeProperties {
         matches!(block_id, BlockId::FARMLAND)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "FarmlandLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "FarmlandLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -412999,12 +423041,12 @@ impl BlockProperties for FarmlandLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "FarmlandLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "FarmlandLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -413074,15 +423116,7 @@ impl RailLikeProperties {
 }
 impl BlockProperties for RailLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (!self.r#waterlogged as u16, 2),
-            (self.r#shape.to_index(), RailShape::variant_count()),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(!self.r#waterlogged) + self.r#shape.to_index() * 2u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -413097,12 +423131,12 @@ impl BlockProperties for RailLikeProperties {
         matches!(block_id, BlockId::RAIL)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "RailLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "RailLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -413124,12 +423158,12 @@ impl BlockProperties for RailLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "RailLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "RailLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -413196,12 +423230,7 @@ impl SuspiciousSandLikeProperties {
 }
 impl BlockProperties for SuspiciousSandLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [(self.r#dusted as u16, 4u16)]
-            .iter()
-            .fold((0, 1), |(curr, mul), &(val, count)| {
-                (curr + val * mul, mul * count)
-            });
-        index
+        u16::from(self.r#dusted)
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -413219,12 +423248,12 @@ impl BlockProperties for SuspiciousSandLikeProperties {
         )
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "SuspiciousSandLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "SuspiciousSandLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -413246,12 +423275,12 @@ impl BlockProperties for SuspiciousSandLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "SuspiciousSandLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "SuspiciousSandLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -413328,12 +423357,7 @@ impl StonePressurePlateLikeProperties {
 }
 impl BlockProperties for StonePressurePlateLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [(!self.r#powered as u16, 2)]
-            .iter()
-            .fold((0, 1), |(curr, mul), &(val, count)| {
-                (curr + val * mul, mul * count)
-            });
-        index
+        u16::from(!self.r#powered)
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -413363,12 +423387,12 @@ impl BlockProperties for StonePressurePlateLikeProperties {
         )
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "StonePressurePlateLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "StonePressurePlateLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -413390,12 +423414,12 @@ impl BlockProperties for StonePressurePlateLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "StonePressurePlateLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "StonePressurePlateLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -413470,12 +423494,7 @@ impl CopperBulbLikeProperties {
 }
 impl BlockProperties for CopperBulbLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [(!self.r#powered as u16, 2), (!self.r#lit as u16, 2)]
-            .iter()
-            .fold((0, 1), |(curr, mul), &(val, count)| {
-                (curr + val * mul, mul * count)
-            });
-        index
+        u16::from(!self.r#powered) + u16::from(!self.r#lit) * 2u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -413500,12 +423519,12 @@ impl BlockProperties for CopperBulbLikeProperties {
         )
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "CopperBulbLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "CopperBulbLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -413527,12 +423546,12 @@ impl BlockProperties for CopperBulbLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "CopperBulbLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "CopperBulbLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -413631,20 +423650,13 @@ impl TripwireLikeProperties {
 }
 impl BlockProperties for TripwireLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (!self.r#west as u16, 2),
-            (!self.r#south as u16, 2),
-            (!self.r#powered as u16, 2),
-            (!self.r#north as u16, 2),
-            (!self.r#east as u16, 2),
-            (!self.r#disarmed as u16, 2),
-            (!self.r#attached as u16, 2),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(!self.r#west)
+            + u16::from(!self.r#south) * 2u16
+            + u16::from(!self.r#powered) * 4u16
+            + u16::from(!self.r#north) * 8u16
+            + u16::from(!self.r#east) * 16u16
+            + u16::from(!self.r#disarmed) * 32u16
+            + u16::from(!self.r#attached) * 64u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -413659,12 +423671,12 @@ impl BlockProperties for TripwireLikeProperties {
         matches!(block_id, BlockId::TRIPWIRE)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "TripwireLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "TripwireLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -413686,12 +423698,12 @@ impl BlockProperties for TripwireLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "TripwireLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "TripwireLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -413773,15 +423785,7 @@ impl ObserverLikeProperties {
 }
 impl BlockProperties for ObserverLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (!self.r#powered as u16, 2),
-            (self.r#facing.to_index(), Facing::variant_count()),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(!self.r#powered) + self.r#facing.to_index() * 2u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -413796,12 +423800,12 @@ impl BlockProperties for ObserverLikeProperties {
         matches!(block_id, BlockId::OBSERVER)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "ObserverLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "ObserverLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -413823,12 +423827,12 @@ impl BlockProperties for ObserverLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "ObserverLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "ObserverLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -413906,16 +423910,9 @@ impl LightningRodLikeProperties {
 }
 impl BlockProperties for LightningRodLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (!self.r#waterlogged as u16, 2),
-            (!self.r#powered as u16, 2),
-            (self.r#facing.to_index(), Facing::variant_count()),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(!self.r#waterlogged)
+            + u16::from(!self.r#powered) * 2u16
+            + self.r#facing.to_index() * 4u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -413930,12 +423927,12 @@ impl BlockProperties for LightningRodLikeProperties {
         matches!(block_id, BlockId::LIGHTNING_ROD)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "LightningRodLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "LightningRodLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -413957,12 +423954,12 @@ impl BlockProperties for LightningRodLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "LightningRodLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "LightningRodLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -414042,19 +424039,9 @@ impl NoteBlockLikeProperties {
 }
 impl BlockProperties for NoteBlockLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (!self.r#powered as u16, 2),
-            (self.r#note as u16, 25u16),
-            (
-                self.r#instrument.to_index(),
-                NoteblockInstrument::variant_count(),
-            ),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(!self.r#powered)
+            + u16::from(self.r#note) * 2u16
+            + self.r#instrument.to_index() * 50u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -414069,12 +424056,12 @@ impl BlockProperties for NoteBlockLikeProperties {
         matches!(block_id, BlockId::NOTE_BLOCK)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "NoteBlockLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "NoteBlockLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -414096,12 +424083,12 @@ impl BlockProperties for NoteBlockLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "NoteBlockLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "NoteBlockLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -414185,16 +424172,9 @@ impl PoweredRailLikeProperties {
 }
 impl BlockProperties for PoweredRailLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (!self.r#waterlogged as u16, 2),
-            (self.r#shape.to_index(), RailShapeStraight::variant_count()),
-            (!self.r#powered as u16, 2),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(!self.r#waterlogged)
+            + self.r#shape.to_index() * 2u16
+            + u16::from(!self.r#powered) * 12u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -414212,12 +424192,12 @@ impl BlockProperties for PoweredRailLikeProperties {
         )
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "PoweredRailLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "PoweredRailLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -414239,12 +424219,12 @@ impl BlockProperties for PoweredRailLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "PoweredRailLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "PoweredRailLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -414347,12 +424327,7 @@ impl SkeletonSkullLikeProperties {
 }
 impl BlockProperties for SkeletonSkullLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [(self.r#rotation as u16, 16u16), (!self.r#powered as u16, 2)]
-            .iter()
-            .fold((0, 1), |(curr, mul), &(val, count)| {
-                (curr + val * mul, mul * count)
-            });
-        index
+        u16::from(self.r#rotation) + u16::from(!self.r#powered) * 16u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -414376,12 +424351,12 @@ impl BlockProperties for SkeletonSkullLikeProperties {
         )
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "SkeletonSkullLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "SkeletonSkullLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -414403,12 +424378,12 @@ impl BlockProperties for SkeletonSkullLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "SkeletonSkullLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "SkeletonSkullLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -414476,12 +424451,7 @@ impl ComposterLikeProperties {
 }
 impl BlockProperties for ComposterLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [(self.r#level as u16, 9u16)]
-            .iter()
-            .fold((0, 1), |(curr, mul), &(val, count)| {
-                (curr + val * mul, mul * count)
-            });
-        index
+        u16::from(self.r#level)
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -414496,12 +424466,12 @@ impl BlockProperties for ComposterLikeProperties {
         matches!(block_id, BlockId::COMPOSTER)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "ComposterLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "ComposterLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -414523,12 +424493,12 @@ impl BlockProperties for ComposterLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "ComposterLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "ComposterLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -414592,12 +424562,7 @@ impl CaveVinesPlantLikeProperties {
 }
 impl BlockProperties for CaveVinesPlantLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [(!self.r#berries as u16, 2)]
-            .iter()
-            .fold((0, 1), |(curr, mul), &(val, count)| {
-                (curr + val * mul, mul * count)
-            });
-        index
+        u16::from(!self.r#berries)
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -414612,12 +424577,12 @@ impl BlockProperties for CaveVinesPlantLikeProperties {
         matches!(block_id, BlockId::CAVE_VINES_PLANT)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "CaveVinesPlantLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "CaveVinesPlantLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -414639,12 +424604,12 @@ impl BlockProperties for CaveVinesPlantLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "CaveVinesPlantLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "CaveVinesPlantLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -414712,12 +424677,7 @@ impl CaveVinesLikeProperties {
 }
 impl BlockProperties for CaveVinesLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [(!self.r#berries as u16, 2), (self.r#age as u16, 26u16)]
-            .iter()
-            .fold((0, 1), |(curr, mul), &(val, count)| {
-                (curr + val * mul, mul * count)
-            });
-        index
+        u16::from(!self.r#berries) + u16::from(self.r#age) * 2u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -414732,12 +424692,12 @@ impl BlockProperties for CaveVinesLikeProperties {
         matches!(block_id, BlockId::CAVE_VINES)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "CaveVinesLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "CaveVinesLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -414759,12 +424719,12 @@ impl BlockProperties for CaveVinesLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "CaveVinesLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "CaveVinesLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -414836,12 +424796,7 @@ impl TallSeagrassLikeProperties {
 }
 impl BlockProperties for TallSeagrassLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [(self.r#half.to_index(), DoubleBlockHalf::variant_count())]
-            .iter()
-            .fold((0, 1), |(curr, mul), &(val, count)| {
-                (curr + val * mul, mul * count)
-            });
-        index
+        self.r#half.to_index()
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -414866,12 +424821,12 @@ impl BlockProperties for TallSeagrassLikeProperties {
         )
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "TallSeagrassLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "TallSeagrassLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -414893,12 +424848,12 @@ impl BlockProperties for TallSeagrassLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "TallSeagrassLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "TallSeagrassLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -414966,15 +424921,7 @@ impl PitcherCropLikeProperties {
 }
 impl BlockProperties for PitcherCropLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (self.r#half.to_index(), DoubleBlockHalf::variant_count()),
-            (self.r#age as u16, 5u16),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        self.r#half.to_index() + u16::from(self.r#age) * 2u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -414989,12 +424936,12 @@ impl BlockProperties for PitcherCropLikeProperties {
         matches!(block_id, BlockId::PITCHER_CROP)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "PitcherCropLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "PitcherCropLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -415016,12 +424963,12 @@ impl BlockProperties for PitcherCropLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "PitcherCropLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "PitcherCropLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -415089,12 +425036,7 @@ impl JigsawLikeProperties {
 }
 impl BlockProperties for JigsawLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [(self.r#orientation.to_index(), Orientation::variant_count())]
-            .iter()
-            .fold((0, 1), |(curr, mul), &(val, count)| {
-                (curr + val * mul, mul * count)
-            });
-        index
+        self.r#orientation.to_index()
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -415109,12 +425051,12 @@ impl BlockProperties for JigsawLikeProperties {
         matches!(block_id, BlockId::JIGSAW)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "JigsawLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "JigsawLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -415136,12 +425078,12 @@ impl BlockProperties for JigsawLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "JigsawLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "JigsawLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -415203,12 +425145,7 @@ impl TntLikeProperties {
 }
 impl BlockProperties for TntLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [(!self.r#unstable as u16, 2)]
-            .iter()
-            .fold((0, 1), |(curr, mul), &(val, count)| {
-                (curr + val * mul, mul * count)
-            });
-        index
+        u16::from(!self.r#unstable)
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -415223,12 +425160,12 @@ impl BlockProperties for TntLikeProperties {
         matches!(block_id, BlockId::TNT)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "TntLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "TntLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -415250,12 +425187,12 @@ impl BlockProperties for TntLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "TntLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "TntLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -415350,19 +425287,12 @@ impl BrownMushroomBlockLikeProperties {
 }
 impl BlockProperties for BrownMushroomBlockLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (!self.r#west as u16, 2),
-            (!self.r#up as u16, 2),
-            (!self.r#south as u16, 2),
-            (!self.r#north as u16, 2),
-            (!self.r#east as u16, 2),
-            (!self.r#down as u16, 2),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(!self.r#west)
+            + u16::from(!self.r#up) * 2u16
+            + u16::from(!self.r#south) * 4u16
+            + u16::from(!self.r#north) * 8u16
+            + u16::from(!self.r#east) * 16u16
+            + u16::from(!self.r#down) * 32u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -415383,12 +425313,12 @@ impl BlockProperties for BrownMushroomBlockLikeProperties {
         )
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "BrownMushroomBlockLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "BrownMushroomBlockLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -415410,12 +425340,12 @@ impl BlockProperties for BrownMushroomBlockLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "BrownMushroomBlockLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "BrownMushroomBlockLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -415526,20 +425456,13 @@ impl GlowLichenLikeProperties {
 }
 impl BlockProperties for GlowLichenLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (!self.r#west as u16, 2),
-            (!self.r#waterlogged as u16, 2),
-            (!self.r#up as u16, 2),
-            (!self.r#south as u16, 2),
-            (!self.r#north as u16, 2),
-            (!self.r#east as u16, 2),
-            (!self.r#down as u16, 2),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(!self.r#west)
+            + u16::from(!self.r#waterlogged) * 2u16
+            + u16::from(!self.r#up) * 4u16
+            + u16::from(!self.r#south) * 8u16
+            + u16::from(!self.r#north) * 16u16
+            + u16::from(!self.r#east) * 32u16
+            + u16::from(!self.r#down) * 64u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -415554,12 +425477,12 @@ impl BlockProperties for GlowLichenLikeProperties {
         matches!(block_id, BlockId::GLOW_LICHEN | BlockId::SCULK_VEIN)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "GlowLichenLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "GlowLichenLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -415581,12 +425504,12 @@ impl BlockProperties for GlowLichenLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "GlowLichenLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "GlowLichenLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -415686,18 +425609,11 @@ impl VineLikeProperties {
 }
 impl BlockProperties for VineLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (!self.r#west as u16, 2),
-            (!self.r#up as u16, 2),
-            (!self.r#south as u16, 2),
-            (!self.r#north as u16, 2),
-            (!self.r#east as u16, 2),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(!self.r#west)
+            + u16::from(!self.r#up) * 2u16
+            + u16::from(!self.r#south) * 4u16
+            + u16::from(!self.r#north) * 8u16
+            + u16::from(!self.r#east) * 16u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -415712,12 +425628,12 @@ impl BlockProperties for VineLikeProperties {
         matches!(block_id, BlockId::VINE)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "VineLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "VineLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -415739,12 +425655,12 @@ impl BlockProperties for VineLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "VineLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "VineLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -415836,12 +425752,7 @@ impl RedstoneOreLikeProperties {
 }
 impl BlockProperties for RedstoneOreLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [(!self.r#lit as u16, 2)]
-            .iter()
-            .fold((0, 1), |(curr, mul), &(val, count)| {
-                (curr + val * mul, mul * count)
-            });
-        index
+        u16::from(!self.r#lit)
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -415879,12 +425790,12 @@ impl BlockProperties for RedstoneOreLikeProperties {
         )
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "RedstoneOreLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "RedstoneOreLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -415906,12 +425817,12 @@ impl BlockProperties for RedstoneOreLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "RedstoneOreLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "RedstoneOreLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -416001,16 +425912,9 @@ impl CandleLikeProperties {
 }
 impl BlockProperties for CandleLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (!self.r#waterlogged as u16, 2),
-            (!self.r#lit as u16, 2),
-            ((self.r#candles - 1u8) as u16, 4u16),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(!self.r#waterlogged)
+            + u16::from(!self.r#lit) * 2u16
+            + u16::from(self.r#candles - 1u8) * 4u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -416044,12 +425948,12 @@ impl BlockProperties for CandleLikeProperties {
         )
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "CandleLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "CandleLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -416071,12 +425975,12 @@ impl BlockProperties for CandleLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "CandleLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "CandleLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -416150,12 +426054,7 @@ impl BubbleColumnLikeProperties {
 }
 impl BlockProperties for BubbleColumnLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [(!self.r#drag as u16, 2)]
-            .iter()
-            .fold((0, 1), |(curr, mul), &(val, count)| {
-                (curr + val * mul, mul * count)
-            });
-        index
+        u16::from(!self.r#drag)
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -416170,12 +426069,12 @@ impl BlockProperties for BubbleColumnLikeProperties {
         matches!(block_id, BlockId::BUBBLE_COLUMN)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "BubbleColumnLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "BubbleColumnLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -416197,12 +426096,12 @@ impl BlockProperties for BubbleColumnLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "BubbleColumnLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "BubbleColumnLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -416317,18 +426216,11 @@ impl OakFenceLikeProperties {
 }
 impl BlockProperties for OakFenceLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (!self.r#west as u16, 2),
-            (!self.r#waterlogged as u16, 2),
-            (!self.r#south as u16, 2),
-            (!self.r#north as u16, 2),
-            (!self.r#east as u16, 2),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(!self.r#west)
+            + u16::from(!self.r#waterlogged) * 2u16
+            + u16::from(!self.r#south) * 4u16
+            + u16::from(!self.r#north) * 8u16
+            + u16::from(!self.r#east) * 16u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -416375,12 +426267,12 @@ impl BlockProperties for OakFenceLikeProperties {
         )
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "OakFenceLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "OakFenceLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -416402,12 +426294,12 @@ impl BlockProperties for OakFenceLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "OakFenceLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "OakFenceLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -416485,15 +426377,7 @@ impl BarrelLikeProperties {
 }
 impl BlockProperties for BarrelLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (!self.r#open as u16, 2),
-            (self.r#facing.to_index(), Facing::variant_count()),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(!self.r#open) + self.r#facing.to_index() * 2u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -416508,12 +426392,12 @@ impl BlockProperties for BarrelLikeProperties {
         matches!(block_id, BlockId::BARREL)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "BarrelLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "BarrelLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -416535,12 +426419,12 @@ impl BlockProperties for BarrelLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "BarrelLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "BarrelLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -416603,12 +426487,7 @@ impl SculkCatalystLikeProperties {
 }
 impl BlockProperties for SculkCatalystLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [(!self.r#bloom as u16, 2)]
-            .iter()
-            .fold((0, 1), |(curr, mul), &(val, count)| {
-                (curr + val * mul, mul * count)
-            });
-        index
+        u16::from(!self.r#bloom)
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -416623,12 +426502,12 @@ impl BlockProperties for SculkCatalystLikeProperties {
         matches!(block_id, BlockId::SCULK_CATALYST)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "SculkCatalystLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "SculkCatalystLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -416650,12 +426529,12 @@ impl BlockProperties for SculkCatalystLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "SculkCatalystLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "SculkCatalystLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -416719,12 +426598,7 @@ impl GrassBlockLikeProperties {
 }
 impl BlockProperties for GrassBlockLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [(!self.r#snowy as u16, 2)]
-            .iter()
-            .fold((0, 1), |(curr, mul), &(val, count)| {
-                (curr + val * mul, mul * count)
-            });
-        index
+        u16::from(!self.r#snowy)
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -416742,12 +426616,12 @@ impl BlockProperties for GrassBlockLikeProperties {
         )
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "GrassBlockLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "GrassBlockLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -416769,12 +426643,12 @@ impl BlockProperties for GrassBlockLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "GrassBlockLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "GrassBlockLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -416853,12 +426727,7 @@ impl EndRodLikeProperties {
 }
 impl BlockProperties for EndRodLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [(self.r#facing.to_index(), Facing::variant_count())]
-            .iter()
-            .fold((0, 1), |(curr, mul), &(val, count)| {
-                (curr + val * mul, mul * count)
-            });
-        index
+        self.r#facing.to_index()
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -416893,12 +426762,12 @@ impl BlockProperties for EndRodLikeProperties {
         )
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "EndRodLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "EndRodLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -416920,12 +426789,12 @@ impl BlockProperties for EndRodLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "EndRodLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "EndRodLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -416996,15 +426865,7 @@ impl AmethystClusterLikeProperties {
 }
 impl BlockProperties for AmethystClusterLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (!self.r#waterlogged as u16, 2),
-            (self.r#facing.to_index(), Facing::variant_count()),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(!self.r#waterlogged) + self.r#facing.to_index() * 2u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -417025,12 +426886,12 @@ impl BlockProperties for AmethystClusterLikeProperties {
         )
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "AmethystClusterLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "AmethystClusterLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -417052,12 +426913,12 @@ impl BlockProperties for AmethystClusterLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "AmethystClusterLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "AmethystClusterLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -417131,15 +426992,7 @@ impl CommandBlockLikeProperties {
 }
 impl BlockProperties for CommandBlockLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (self.r#facing.to_index(), Facing::variant_count()),
-            (!self.r#conditional as u16, 2),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        self.r#facing.to_index() + u16::from(!self.r#conditional) * 6u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -417159,12 +427012,12 @@ impl BlockProperties for CommandBlockLikeProperties {
         )
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "CommandBlockLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "CommandBlockLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -417186,12 +427039,12 @@ impl BlockProperties for CommandBlockLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "CommandBlockLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "CommandBlockLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -417264,15 +427117,7 @@ impl StickyPistonLikeProperties {
 }
 impl BlockProperties for StickyPistonLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (self.r#facing.to_index(), Facing::variant_count()),
-            (!self.r#extended as u16, 2),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        self.r#facing.to_index() + u16::from(!self.r#extended) * 6u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -417287,12 +427132,12 @@ impl BlockProperties for StickyPistonLikeProperties {
         matches!(block_id, BlockId::STICKY_PISTON | BlockId::PISTON)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "StickyPistonLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "StickyPistonLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -417314,12 +427159,12 @@ impl BlockProperties for StickyPistonLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "StickyPistonLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "StickyPistonLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -417385,12 +427230,7 @@ impl StructureBlockLikeProperties {
 }
 impl BlockProperties for StructureBlockLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [(self.r#mode.to_index(), StructureblockMode::variant_count())]
-            .iter()
-            .fold((0, 1), |(curr, mul), &(val, count)| {
-                (curr + val * mul, mul * count)
-            });
-        index
+        self.r#mode.to_index()
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -417405,12 +427245,12 @@ impl BlockProperties for StructureBlockLikeProperties {
         matches!(block_id, BlockId::STRUCTURE_BLOCK)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "StructureBlockLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "StructureBlockLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -417432,12 +427272,12 @@ impl BlockProperties for StructureBlockLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "StructureBlockLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "StructureBlockLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -417521,16 +427361,9 @@ impl OakLeavesLikeProperties {
 }
 impl BlockProperties for OakLeavesLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (!self.r#waterlogged as u16, 2),
-            (!self.r#persistent as u16, 2),
-            ((self.r#distance - 1u8) as u16, 7u16),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(!self.r#waterlogged)
+            + u16::from(!self.r#persistent) * 2u16
+            + u16::from(self.r#distance - 1u8) * 4u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -417557,12 +427390,12 @@ impl BlockProperties for OakLeavesLikeProperties {
         )
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "OakLeavesLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "OakLeavesLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -417584,12 +427417,12 @@ impl BlockProperties for OakLeavesLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "OakLeavesLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "OakLeavesLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -417663,12 +427496,7 @@ impl SnifferEggLikeProperties {
 }
 impl BlockProperties for SnifferEggLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [(self.r#hatch as u16, 3u16)]
-            .iter()
-            .fold((0, 1), |(curr, mul), &(val, count)| {
-                (curr + val * mul, mul * count)
-            });
-        index
+        u16::from(self.r#hatch)
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -417683,12 +427511,12 @@ impl BlockProperties for SnifferEggLikeProperties {
         matches!(block_id, BlockId::SNIFFER_EGG)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "SnifferEggLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "SnifferEggLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -417710,12 +427538,12 @@ impl BlockProperties for SnifferEggLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "SnifferEggLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "SnifferEggLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -417785,15 +427613,7 @@ impl TurtleEggLikeProperties {
 }
 impl BlockProperties for TurtleEggLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (self.r#hatch as u16, 3u16),
-            ((self.r#eggs - 1u8) as u16, 4u16),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(self.r#hatch) + u16::from(self.r#eggs - 1u8) * 3u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -417808,12 +427628,12 @@ impl BlockProperties for TurtleEggLikeProperties {
         matches!(block_id, BlockId::TURTLE_EGG)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "TurtleEggLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "TurtleEggLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -417835,12 +427655,12 @@ impl BlockProperties for TurtleEggLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "TurtleEggLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "TurtleEggLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -417934,16 +427754,9 @@ impl OakHangingSignLikeProperties {
 }
 impl BlockProperties for OakHangingSignLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (!self.r#waterlogged as u16, 2),
-            (self.r#rotation as u16, 16u16),
-            (!self.r#attached as u16, 2),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(!self.r#waterlogged)
+            + u16::from(self.r#rotation) * 2u16
+            + u16::from(!self.r#attached) * 32u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -417971,12 +427784,12 @@ impl BlockProperties for OakHangingSignLikeProperties {
         )
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "OakHangingSignLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "OakHangingSignLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -417998,12 +427811,12 @@ impl BlockProperties for OakHangingSignLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "OakHangingSignLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "OakHangingSignLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -418079,12 +427892,7 @@ impl DaylightDetectorLikeProperties {
 }
 impl BlockProperties for DaylightDetectorLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [(self.r#power as u16, 16u16), (!self.r#inverted as u16, 2)]
-            .iter()
-            .fold((0, 1), |(curr, mul), &(val, count)| {
-                (curr + val * mul, mul * count)
-            });
-        index
+        u16::from(self.r#power) + u16::from(!self.r#inverted) * 16u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -418099,12 +427907,12 @@ impl BlockProperties for DaylightDetectorLikeProperties {
         matches!(block_id, BlockId::DAYLIGHT_DETECTOR)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "DaylightDetectorLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "DaylightDetectorLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -418126,12 +427934,12 @@ impl BlockProperties for DaylightDetectorLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "DaylightDetectorLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "DaylightDetectorLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -418201,12 +428009,7 @@ impl WaterCauldronLikeProperties {
 }
 impl BlockProperties for WaterCauldronLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [((self.r#level - 1u8) as u16, 3u16)]
-            .iter()
-            .fold((0, 1), |(curr, mul), &(val, count)| {
-                (curr + val * mul, mul * count)
-            });
-        index
+        u16::from(self.r#level - 1u8)
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -418224,12 +428027,12 @@ impl BlockProperties for WaterCauldronLikeProperties {
         )
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "WaterCauldronLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "WaterCauldronLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -418251,12 +428054,12 @@ impl BlockProperties for WaterCauldronLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "WaterCauldronLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "WaterCauldronLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -418342,17 +428145,10 @@ impl MangrovePropaguleLikeProperties {
 }
 impl BlockProperties for MangrovePropaguleLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (!self.r#waterlogged as u16, 2),
-            (self.r#stage as u16, 2u16),
-            (!self.r#hanging as u16, 2),
-            (self.r#age as u16, 5u16),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(!self.r#waterlogged)
+            + u16::from(self.r#stage) * 2u16
+            + u16::from(!self.r#hanging) * 4u16
+            + u16::from(self.r#age) * 8u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -418367,12 +428163,12 @@ impl BlockProperties for MangrovePropaguleLikeProperties {
         matches!(block_id, BlockId::MANGROVE_PROPAGULE)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "MangrovePropaguleLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "MangrovePropaguleLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -418394,12 +428190,12 @@ impl BlockProperties for MangrovePropaguleLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "MangrovePropaguleLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "MangrovePropaguleLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -418480,12 +428276,7 @@ impl LanternLikeProperties {
 }
 impl BlockProperties for LanternLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [(!self.r#waterlogged as u16, 2), (!self.r#hanging as u16, 2)]
-            .iter()
-            .fold((0, 1), |(curr, mul), &(val, count)| {
-                (curr + val * mul, mul * count)
-            });
-        index
+        u16::from(!self.r#waterlogged) + u16::from(!self.r#hanging) * 2u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -418500,12 +428291,12 @@ impl BlockProperties for LanternLikeProperties {
         matches!(block_id, BlockId::LANTERN | BlockId::SOUL_LANTERN)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "LanternLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "LanternLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -418527,12 +428318,12 @@ impl BlockProperties for LanternLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "LanternLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "LanternLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -418605,12 +428396,7 @@ impl OakSaplingLikeProperties {
 }
 impl BlockProperties for OakSaplingLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [(self.r#stage as u16, 2u16)]
-            .iter()
-            .fold((0, 1), |(curr, mul), &(val, count)| {
-                (curr + val * mul, mul * count)
-            });
-        index
+        u16::from(self.r#stage)
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -418634,12 +428420,12 @@ impl BlockProperties for OakSaplingLikeProperties {
         )
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "OakSaplingLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "OakSaplingLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -418661,12 +428447,12 @@ impl BlockProperties for OakSaplingLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "OakSaplingLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "OakSaplingLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -418742,16 +428528,7 @@ impl BambooLikeProperties {
 }
 impl BlockProperties for BambooLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (self.r#stage as u16, 2u16),
-            (self.r#leaves.to_index(), BambooLeaves::variant_count()),
-            (self.r#age as u16, 2u16),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(self.r#stage) + self.r#leaves.to_index() * 2u16 + u16::from(self.r#age) * 6u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -418766,12 +428543,12 @@ impl BlockProperties for BambooLikeProperties {
         matches!(block_id, BlockId::BAMBOO)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "BambooLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "BambooLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -418793,12 +428570,12 @@ impl BlockProperties for BambooLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "BambooLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "BambooLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -418882,22 +428659,9 @@ impl PointedDripstoneLikeProperties {
 }
 impl BlockProperties for PointedDripstoneLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (!self.r#waterlogged as u16, 2),
-            (
-                self.r#vertical_direction.to_index(),
-                VerticalDirection::variant_count(),
-            ),
-            (
-                self.r#thickness.to_index(),
-                SpeleothemThickness::variant_count(),
-            ),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(!self.r#waterlogged)
+            + self.r#vertical_direction.to_index() * 2u16
+            + self.r#thickness.to_index() * 4u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -418912,12 +428676,12 @@ impl BlockProperties for PointedDripstoneLikeProperties {
         matches!(block_id, BlockId::POINTED_DRIPSTONE)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "PointedDripstoneLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "PointedDripstoneLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -418939,12 +428703,12 @@ impl BlockProperties for PointedDripstoneLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "PointedDripstoneLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "PointedDripstoneLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -419016,12 +428780,7 @@ impl WheatLikeProperties {
 }
 impl BlockProperties for WheatLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [(self.r#age as u16, 8u16)]
-            .iter()
-            .fold((0, 1), |(curr, mul), &(val, count)| {
-                (curr + val * mul, mul * count)
-            });
-        index
+        u16::from(self.r#age)
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -419043,12 +428802,12 @@ impl BlockProperties for WheatLikeProperties {
         )
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "WheatLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "WheatLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -419070,12 +428829,12 @@ impl BlockProperties for WheatLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "WheatLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "WheatLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -419145,15 +428904,7 @@ impl SeaPickleLikeProperties {
 }
 impl BlockProperties for SeaPickleLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (!self.r#waterlogged as u16, 2),
-            ((self.r#pickles - 1u8) as u16, 4u16),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(!self.r#waterlogged) + u16::from(self.r#pickles - 1u8) * 2u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -419168,12 +428919,12 @@ impl BlockProperties for SeaPickleLikeProperties {
         matches!(block_id, BlockId::SEA_PICKLE)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "SeaPickleLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "SeaPickleLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -419195,12 +428946,12 @@ impl BlockProperties for SeaPickleLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "SeaPickleLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "SeaPickleLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -419304,12 +429055,7 @@ impl MangroveRootsLikeProperties {
 }
 impl BlockProperties for MangroveRootsLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [(!self.r#waterlogged as u16, 2)]
-            .iter()
-            .fold((0, 1), |(curr, mul), &(val, count)| {
-                (curr + val * mul, mul * count)
-            });
-        index
+        u16::from(!self.r#waterlogged)
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -419359,12 +429105,12 @@ impl BlockProperties for MangroveRootsLikeProperties {
         )
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "MangroveRootsLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "MangroveRootsLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -419386,12 +429132,12 @@ impl BlockProperties for MangroveRootsLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "MangroveRootsLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "MangroveRootsLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -419465,19 +429211,9 @@ impl SculkSensorLikeProperties {
 }
 impl BlockProperties for SculkSensorLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (!self.r#waterlogged as u16, 2),
-            (
-                self.r#sculk_sensor_phase.to_index(),
-                SculkSensorPhase::variant_count(),
-            ),
-            (self.r#power as u16, 16u16),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(!self.r#waterlogged)
+            + self.r#sculk_sensor_phase.to_index() * 2u16
+            + u16::from(self.r#power) * 6u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -419492,12 +429228,12 @@ impl BlockProperties for SculkSensorLikeProperties {
         matches!(block_id, BlockId::SCULK_SENSOR)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "SculkSensorLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "SculkSensorLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -419519,12 +429255,12 @@ impl BlockProperties for SculkSensorLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "SculkSensorLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "SculkSensorLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -419611,15 +429347,7 @@ impl OakSignLikeProperties {
 }
 impl BlockProperties for OakSignLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (!self.r#waterlogged as u16, 2),
-            (self.r#rotation as u16, 16u16),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(!self.r#waterlogged) + u16::from(self.r#rotation) * 2u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -419647,12 +429375,12 @@ impl BlockProperties for OakSignLikeProperties {
         )
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "OakSignLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "OakSignLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -419674,12 +429402,12 @@ impl BlockProperties for OakSignLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "OakSignLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "OakSignLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -419753,15 +429481,7 @@ impl LightLikeProperties {
 }
 impl BlockProperties for LightLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (!self.r#waterlogged as u16, 2),
-            (self.r#level as u16, 16u16),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(!self.r#waterlogged) + u16::from(self.r#level) * 2u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -419776,12 +429496,12 @@ impl BlockProperties for LightLikeProperties {
         matches!(block_id, BlockId::LIGHT)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "LightLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "LightLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -419803,12 +429523,12 @@ impl BlockProperties for LightLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "LightLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "LightLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -419942,15 +429662,7 @@ impl PrismarineSlabLikeProperties {
 }
 impl BlockProperties for PrismarineSlabLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (!self.r#waterlogged as u16, 2),
-            (self.r#type.to_index(), SlabType::variant_count()),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(!self.r#waterlogged) + self.r#type.to_index() * 2u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -420027,12 +429739,12 @@ impl BlockProperties for PrismarineSlabLikeProperties {
         )
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "PrismarineSlabLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "PrismarineSlabLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -420054,12 +429766,12 @@ impl BlockProperties for PrismarineSlabLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "PrismarineSlabLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "PrismarineSlabLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -420131,15 +429843,7 @@ impl ChainLikeProperties {
 }
 impl BlockProperties for ChainLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [
-            (!self.r#waterlogged as u16, 2),
-            (self.r#axis.to_index(), Axis::variant_count()),
-        ]
-        .iter()
-        .fold((0, 1), |(curr, mul), &(val, count)| {
-            (curr + val * mul, mul * count)
-        });
-        index
+        u16::from(!self.r#waterlogged) + self.r#axis.to_index() * 2u16
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -420154,12 +429858,12 @@ impl BlockProperties for ChainLikeProperties {
         matches!(block_id, BlockId::CHAIN)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "ChainLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "ChainLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -420181,12 +429885,12 @@ impl BlockProperties for ChainLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "ChainLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "ChainLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -420268,12 +429972,7 @@ impl WhiteBannerLikeProperties {
 }
 impl BlockProperties for WhiteBannerLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [(self.r#rotation as u16, 16u16)]
-            .iter()
-            .fold((0, 1), |(curr, mul), &(val, count)| {
-                (curr + val * mul, mul * count)
-            });
-        index
+        u16::from(self.r#rotation)
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -420306,12 +430005,12 @@ impl BlockProperties for WhiteBannerLikeProperties {
         )
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "WhiteBannerLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "WhiteBannerLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -420333,12 +430032,12 @@ impl BlockProperties for WhiteBannerLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "WhiteBannerLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "WhiteBannerLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -420403,12 +430102,7 @@ impl WaterLikeProperties {
 }
 impl BlockProperties for WaterLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [(self.r#level as u16, 16u16)]
-            .iter()
-            .fold((0, 1), |(curr, mul), &(val, count)| {
-                (curr + val * mul, mul * count)
-            });
-        index
+        u16::from(self.r#level)
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -420423,12 +430117,12 @@ impl BlockProperties for WaterLikeProperties {
         matches!(block_id, BlockId::WATER | BlockId::LAVA)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "WaterLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "WaterLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -420450,12 +430144,12 @@ impl BlockProperties for WaterLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "WaterLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "WaterLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -420521,12 +430215,7 @@ impl KelpLikeProperties {
 }
 impl BlockProperties for KelpLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [(self.r#age as u16, 26u16)]
-            .iter()
-            .fold((0, 1), |(curr, mul), &(val, count)| {
-                (curr + val * mul, mul * count)
-            });
-        index
+        u16::from(self.r#age)
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -420544,12 +430233,12 @@ impl BlockProperties for KelpLikeProperties {
         )
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "KelpLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "KelpLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -420571,12 +430260,12 @@ impl BlockProperties for KelpLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "KelpLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "KelpLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -420642,12 +430331,7 @@ impl LightWeightedPressurePlateLikeProperties {
 }
 impl BlockProperties for LightWeightedPressurePlateLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [(self.r#power as u16, 16u16)]
-            .iter()
-            .fold((0, 1), |(curr, mul), &(val, count)| {
-                (curr + val * mul, mul * count)
-            });
-        index
+        u16::from(self.r#power)
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -420667,12 +430351,12 @@ impl BlockProperties for LightWeightedPressurePlateLikeProperties {
         )
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "LightWeightedPressurePlateLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "LightWeightedPressurePlateLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -420694,12 +430378,12 @@ impl BlockProperties for LightWeightedPressurePlateLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "LightWeightedPressurePlateLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "LightWeightedPressurePlateLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -420763,12 +430447,7 @@ impl TorchflowerCropLikeProperties {
 }
 impl BlockProperties for TorchflowerCropLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [(self.r#age as u16, 2u16)]
-            .iter()
-            .fold((0, 1), |(curr, mul), &(val, count)| {
-                (curr + val * mul, mul * count)
-            });
-        index
+        u16::from(self.r#age)
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -420783,12 +430462,12 @@ impl BlockProperties for TorchflowerCropLikeProperties {
         matches!(block_id, BlockId::TORCHFLOWER_CROP)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "TorchflowerCropLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "TorchflowerCropLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -420810,12 +430489,12 @@ impl BlockProperties for TorchflowerCropLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "TorchflowerCropLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "TorchflowerCropLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -420882,12 +430561,7 @@ impl NetherWartLikeProperties {
 }
 impl BlockProperties for NetherWartLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [(self.r#age as u16, 4u16)]
-            .iter()
-            .fold((0, 1), |(curr, mul), &(val, count)| {
-                (curr + val * mul, mul * count)
-            });
-        index
+        u16::from(self.r#age)
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -420908,12 +430582,12 @@ impl BlockProperties for NetherWartLikeProperties {
         )
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "NetherWartLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "NetherWartLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -420935,12 +430609,12 @@ impl BlockProperties for NetherWartLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "NetherWartLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "NetherWartLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -421004,12 +430678,7 @@ impl CakeLikeProperties {
 }
 impl BlockProperties for CakeLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [(self.r#bites as u16, 7u16)]
-            .iter()
-            .fold((0, 1), |(curr, mul), &(val, count)| {
-                (curr + val * mul, mul * count)
-            });
-        index
+        u16::from(self.r#bites)
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -421024,12 +430693,12 @@ impl BlockProperties for CakeLikeProperties {
         matches!(block_id, BlockId::CAKE)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "CakeLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "CakeLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -421051,12 +430720,12 @@ impl BlockProperties for CakeLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "CakeLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "CakeLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -421120,12 +430789,7 @@ impl JukeboxLikeProperties {
 }
 impl BlockProperties for JukeboxLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [(!self.r#has_record as u16, 2)]
-            .iter()
-            .fold((0, 1), |(curr, mul), &(val, count)| {
-                (curr + val * mul, mul * count)
-            });
-        index
+        u16::from(!self.r#has_record)
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -421140,12 +430804,12 @@ impl BlockProperties for JukeboxLikeProperties {
         matches!(block_id, BlockId::JUKEBOX)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "JukeboxLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "JukeboxLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -421167,12 +430831,12 @@ impl BlockProperties for JukeboxLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "JukeboxLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "JukeboxLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -421287,12 +430951,7 @@ impl OakLogLikeProperties {
 }
 impl BlockProperties for OakLogLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [(self.r#axis.to_index(), Axis::variant_count())]
-            .iter()
-            .fold((0, 1), |(curr, mul), &(val, count)| {
-                (curr + val * mul, mul * count)
-            });
-        index
+        self.r#axis.to_index()
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -421363,12 +431022,12 @@ impl BlockProperties for OakLogLikeProperties {
         )
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "OakLogLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "OakLogLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -421390,12 +431049,12 @@ impl BlockProperties for OakLogLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "OakLogLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "OakLogLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {
@@ -421457,12 +431116,7 @@ impl ChorusFlowerLikeProperties {
 }
 impl BlockProperties for ChorusFlowerLikeProperties {
     fn to_index(&self) -> u16 {
-        let (index, _) = [(self.r#age as u16, 6u16)]
-            .iter()
-            .fold((0, 1), |(curr, mul), &(val, count)| {
-                (curr + val * mul, mul * count)
-            });
-        index
+        u16::from(self.r#age)
     }
     #[allow(unused_assignments)]
     fn from_index(index: u16) -> Self {
@@ -421477,12 +431131,12 @@ impl BlockProperties for ChorusFlowerLikeProperties {
         matches!(block_id, BlockId::CHORUS_FLOWER)
     }
     fn to_state_id(&self, block: &Block) -> BlockStateId {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "ChorusFlowerLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "ChorusFlowerLikeProperties"
+        );
         block.states[self.to_index() as usize].id
     }
     fn from_state_id(id: BlockStateId, block: &Block) -> Self {
@@ -421504,12 +431158,12 @@ impl BlockProperties for ChorusFlowerLikeProperties {
         }
     }
     fn default(block: &Block) -> Self {
-        if !Self::handles_block_id(block.id) {
-            panic!(
-                "{} is not a valid block for {}",
-                block.name, "ChorusFlowerLikeProperties"
-            );
-        }
+        debug_assert!(
+            Self::handles_block_id(block.id),
+            "{} is not a valid block for {}",
+            block.name,
+            "ChorusFlowerLikeProperties"
+        );
         Self::from_state_id(block.default_state.id)
     }
     fn to_props(&self) -> Vec<Property> {

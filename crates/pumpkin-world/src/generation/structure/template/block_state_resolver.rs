@@ -50,6 +50,7 @@ pub fn install_test_profile() {
             item_id: u16::MAX,
             default_state: &states[0],
             states,
+            property_slots: &[],
             flammable: None,
             experience: None,
         }));

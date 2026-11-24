@@ -118,15 +118,12 @@ fn palette_entry(id: BlockStateId) -> pumpkin_nbt::tag::NbtTag {
     // A mod's states are the profile's to read; vanilla's the block's.
     let modded = pumpkin_data::mods::state_props(id);
     if modded.is_empty() {
-        if let Some(props) = block.properties(id) {
-            let prop_vec = props.to_props();
-            if !prop_vec.is_empty() {
-                let mut props_comp = NbtCompound::new();
-                for p in prop_vec {
-                    props_comp.put_string(p.key_str(), p.value_str().to_owned());
-                }
-                comp.put_compound("Properties", props_comp);
+        if !block.property_slots.is_empty() {
+            let mut props_comp = NbtCompound::new();
+            for p in block.property_values(id) {
+                props_comp.put_string(p.key_str(), p.value_str().to_owned());
             }
+            comp.put_compound("Properties", props_comp);
         }
     } else {
         let mut props_comp = NbtCompound::new();

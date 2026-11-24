@@ -559,6 +559,7 @@ fn blocks(
                 .unwrap_or(u16::MAX),
             default_state: default,
             states: states_of,
+            property_slots: &[],
             flammable: (first.ignite > 0 || first.burn > 0).then_some(Flammable {
                 spread_chance: first.ignite.min(u8::MAX as u16) as u8,
                 burn_chance: first.burn.min(u8::MAX as u16) as u8,

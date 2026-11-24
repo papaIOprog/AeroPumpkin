@@ -726,6 +726,7 @@ fn unknown_block(id: u16) -> &'static Block {
             item_id: u16::MAX,
             default_state: first,
             states: &[],
+            property_slots: &[],
             flammable: None,
             experience: None,
         }))
@@ -735,14 +736,18 @@ fn unknown_block(id: u16) -> &'static Block {
 #[cfg(all(test, feature = "block"))]
 mod tests {
     use super::*;
-    use crate::block_state::REPLACEABLE;
+    use crate::block_state::{IS_WATERLOGGED, REPLACEABLE};
 
     #[test]
     fn ids_past_the_vanilla_tables_resolve() {
         let first = BlockStateId::COUNT;
         let state = |offset: u16| BlockState {
             id: BlockStateId::from_raw(first + offset),
-            state_flags: REPLACEABLE,
+            state_flags: if offset == 1 {
+                REPLACEABLE | IS_WATERLOGGED
+            } else {
+                REPLACEABLE
+            },
             side_flags: 0,
             instrument: crate::block_properties::NoteblockInstrument::Harp,
             luminance: offset as u8,
@@ -767,6 +772,7 @@ mod tests {
             item_id: 1400,
             default_state: &states[0],
             states,
+            property_slots: &[],
             flammable: None,
             experience: None,
         }));

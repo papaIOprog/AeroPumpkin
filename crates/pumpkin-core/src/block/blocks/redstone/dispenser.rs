@@ -510,7 +510,7 @@ impl DispenserBlock {
 
     fn dispense_boat(ctx: &DispenseContext<'_>, item: &mut ItemStack) -> bool {
         let target = Self::target_position(ctx);
-        let is_water = |id: u16| id == Fluid::WATER.id || id == Fluid::FLOWING_WATER.id;
+        let is_water = |id: u16| Fluid::same_fluid_type(id, Fluid::WATER.id);
 
         let spawn_pos = if is_water(ctx.world.get_fluid(&target).id) {
             target.to_f64()
@@ -834,7 +834,7 @@ impl DispenserBlock {
         let front = Self::target_position(ctx);
 
         // TODO: Spawn the stored entity for axolotl/fish/tadpole buckets, like the player path.
-        let emptied = if should_evaporate_in_nether(item.item, ctx.world) {
+        let emptied = if should_evaporate_in_nether(item.item, ctx.world, &front) {
             play_bucket_evaporation(ctx.world, &front.to_f64());
             true
         } else {
@@ -1044,7 +1044,7 @@ impl DispenserBlock {
         }
 
         let fluid = ctx.world.get_fluid(&target);
-        if fluid.id == Fluid::WATER.id || fluid.id == Fluid::FLOWING_WATER.id {
+        if fluid.matches_type(&Fluid::WATER) {
             Self::consume_with_remainder(ctx, dispenser, item, water_bottle());
             Self::play_dispense_effects(ctx, WorldEvent::SoundDispenserDispense);
             return true;

@@ -202,10 +202,10 @@ fn try_pickup_bucket_item(
     Some(&Item::WATER_BUCKET)
 }
 
-pub(crate) const fn should_evaporate_in_nether(item: &Item, world: &World) -> bool {
+pub(crate) fn should_evaporate_in_nether(item: &Item, world: &World, pos: &BlockPos) -> bool {
     item.id != Item::LAVA_BUCKET.id
         && item.id != Item::POWDER_SNOW_BUCKET.id
-        && world.dimension.water_evaporates
+        && world.water_evaporates(pos)
 }
 
 pub(crate) fn play_bucket_evaporation(world: &Arc<World>, position: &Vector3<f64>) {
@@ -262,7 +262,7 @@ fn empty_contents(
     if !state.is_air() && !state.replaceable() && !waterloggable {
         return beyond.is_some_and(|beyond| empty_contents(world, item, beyond, None));
     }
-    if should_evaporate_in_nether(item, world) {
+    if should_evaporate_in_nether(item, world, &pos) {
         return true;
     }
     if waterloggable {
@@ -405,7 +405,7 @@ impl ItemBehaviour for FilledBucketItem {
             return;
         };
 
-        if should_evaporate_in_nether(item, &world) {
+        if should_evaporate_in_nether(item, &world, &pos) {
             play_bucket_evaporation(&world, &player.position());
             return;
         }
