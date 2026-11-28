@@ -154,6 +154,9 @@ pub struct Step {
     /// Sub-levels whose blocks left the heights Sable lets sub-levels exist
     /// at.
     pub gone: Vec<u32>,
+    /// Every spring's [`Spring::snapping_time`] after the tick, in the
+    /// order they were set.
+    pub snapping: Vec<f32>,
 }
 
 /// Beyond this, in blocks or blocks per second, a body's place or motion is
@@ -242,6 +245,80 @@ const PULL_ANGULAR_DAMPING: f32 = 4.5;
 /// Simulated's `handleMaxForce`: the most any of a handle's motors pulls
 /// with, whatever the sub-level weighs.
 const PULL_MAX_FORCE: f32 = 120.0;
+
+/// Simulated's spring, as `SpringBlockEntity.sable$physicsTick` acts on
+/// it every physics step: it draws its two ends together.
+///
+/// `centre` is the middle of its block a quarter of a block back towards
+/// what it is fastened to, and `facing` the way out of that, in the
+/// sub-level's own coordinates.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Spring {
+    pub sublevel: u32,
+    pub centre: [f32; 3],
+    pub facing: [f32; 3],
+    pub size: SpringSize,
+    /// `DesiredLength`, which the spring falls short of by
+    /// `SPRING_REST_OFFSET`.
+    pub desired_length: f32,
+    /// `snappingTime`: for how long the spring has been stretched past its
+    /// snapping distance.
+    pub snapping_time: f32,
+    pub other: SpringEnd,
+}
+
+/// `SpringBlock.Size`.
+///
+/// A large spring works eight times as hard as a medium one, a small one
+/// half as hard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SpringSize {
+    Small,
+    Medium,
+    Large,
+}
+
+impl SpringSize {
+    const fn scale(self) -> f32 {
+        match self {
+            Self::Small => 0.5,
+            Self::Medium => 1.0,
+            Self::Large => 8.0,
+        }
+    }
+}
+
+/// The other end of a [`Spring`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum SpringEnd {
+    /// A spring on another sub-level: `centre` and `facing` as its own,
+    /// and `block` the middle of the block it is in.
+    SubLevel {
+        sublevel: u32,
+        centre: [f32; 3],
+        block: [f32; 3],
+        facing: [f32; 3],
+    },
+    /// A spring in the world: the middle of its block, and the way it
+    /// points.
+    World { block: [f32; 3], facing: [f32; 3] },
+}
+
+/// How a spring damps the speed its ends close at, how hard it pulls
+/// towards the length it rests at, how hard it turns the ends to face each
+/// other over a step, and how it damps spinning about itself: each a
+/// literal in `SpringBlockEntity.sable$physicsTick`.
+const SPRING_DAMPING: f32 = 4.5;
+const SPRING_STIFFNESS: f32 = 145.0;
+const SPRING_ALIGNMENT: f32 = 20.0;
+const SPRING_SPIN_DAMPING: f32 = 2.0;
+/// What the spring takes off `DesiredLength` to find the length it rests
+/// at.
+const SPRING_REST_OFFSET: f32 = 0.75;
+/// `getSnappingDistance`: stretched past `DesiredLength` times four, and
+/// two blocks more, a spring is on its way to snapping.
+const SNAP_FACTOR: f32 = 4.0;
+const SNAP_MARGIN: f32 = 2.0;
 
 /// What a collider is: a box of a sub-level's content, or of the static
 /// surroundings sampled for one. Encoded in rapier's `user_data`.
@@ -414,6 +491,10 @@ pub struct SubLevelSystem {
     ground: RigidBodyHandle,
     /// The joints of the handles' pulls, which the host replaces every tick.
     pulls: Vec<ImpulseJointHandle>,
+    /// The springs between sub-levels and the world, which the host
+    /// replaces every tick, and how long each has been stretched.
+    springs: Vec<Spring>,
+    snapping: Vec<f32>,
     sublevels: Vec<SubLevel>,
     next_id: u32,
     impacts: ImpactCollector,
@@ -451,6 +532,8 @@ impl SubLevelSystem {
             sublevels: Vec::new(),
             ground: RigidBodyHandle::invalid(),
             pulls: Vec::new(),
+            springs: Vec::new(),
+            snapping: Vec::new(),
             next_id: 1,
             impacts: ImpactCollector::default(),
         };
@@ -859,16 +942,11 @@ impl SubLevelSystem {
         let body = self.bodies.get(sublevel.body)?;
         let normal = Vector3::from(direction).try_normalize(1.0e-6)?;
         let lever = (Point::from(point) - body.center_of_mass()).cross(&normal);
-        let properties = &body.mass_properties().local_mprops;
-        let frame = *properties
-            .principal_inertia_local_frame
-            .to_rotation_matrix()
-            .matrix();
-        let inverses = Vector3::from_fn(|axis, _| 1.0 / properties.principal_inertia()[axis]);
-        let inverse = frame * Matrix3::from_diagonal(&inverses) * frame.transpose();
+        let mprops = &body.mass_properties().local_mprops;
+        let inverse = local_inverse_inertia(mprops);
         let rotation = *body.rotation().to_rotation_matrix().matrix();
         let inverse_world = rotation * inverse * rotation.transpose();
-        Some(lever.dot(&(inverse_world * lever)) + properties.inv_mass)
+        Some(lever.dot(&(inverse_world * lever)) + mprops.inv_mass)
     }
 
     /// Locks sub-level `id` in place where it stands, or lets it go when
@@ -1042,6 +1120,90 @@ impl SubLevelSystem {
         }
     }
 
+    /// Replaces the springs between sub-levels, and between a sub-level and
+    /// the world, which last until the next call. Each one's
+    /// [`Spring::snapping_time`] grows by the step while it is stretched
+    /// past its snapping distance and starts over otherwise; the step
+    /// reports them all.
+    pub fn set_springs(&mut self, springs: &[Spring]) {
+        self.springs.clear();
+        self.snapping.clear();
+        for spring in springs {
+            self.springs.push(*spring);
+            self.snapping.push(spring.snapping_time);
+        }
+    }
+
+    /// One physics step of every spring, as `sable$physicsTick` runs them,
+    /// in the order the host gave them.
+    fn apply_springs(&mut self) {
+        for index in 0..self.springs.len() {
+            let spring = self.springs[index];
+            let Some((forces, stretched)) = self.spring_forces(spring) else {
+                continue;
+            };
+            self.snapping[index] = if stretched {
+                self.snapping[index] + SUBSTEP_DT
+            } else {
+                0.0
+            };
+            self.apply_spring_side(spring.sublevel, forces.own);
+            if let (SpringEnd::SubLevel { sublevel, .. }, Some(other)) =
+                (spring.other, forces.other)
+            {
+                self.apply_spring_side(sublevel, other);
+            }
+        }
+    }
+
+    /// Gives sub-level `id` an impulse and an angular impulse, each in its
+    /// own frame.
+    fn apply_spring_side(&mut self, id: u32, (impulse, torque): (Vector3<f32>, Vector3<f32>)) {
+        let Some(body) = self.body_of(id).and_then(|body| self.bodies.get_mut(body)) else {
+            return;
+        };
+        let rotation = *body.rotation();
+        body.apply_impulse(rotation.transform_vector(&impulse), true);
+        body.apply_torque_impulse(rotation.transform_vector(&torque), true);
+    }
+
+    /// What the spring's step does to each end, and whether the spring is
+    /// stretched past its snapping distance; `None` when a sub-level of
+    /// either end is not carrying anything yet.
+    fn spring_forces(&self, spring: Spring) -> Option<(SpringForces, bool)> {
+        if !self.is_active(spring.sublevel) {
+            return None;
+        }
+        let own = SpringBody::of(self.bodies.get(self.body_of(spring.sublevel)?)?);
+        let other = match spring.other {
+            SpringEnd::SubLevel {
+                sublevel, centre, ..
+            } => {
+                if !self.is_active(sublevel) {
+                    return None;
+                }
+                Some((
+                    SpringBody::of(self.bodies.get(self.body_of(sublevel)?)?),
+                    Point::from(centre),
+                ))
+            }
+            SpringEnd::World { .. } => None,
+        };
+        Some(spring_forces(
+            &own,
+            other.as_ref().map(|(body, lever)| (body, *lever)),
+            spring,
+        ))
+    }
+
+    /// Whether sub-level `id` is carrying anything and has a world to
+    /// stand on, so that it is simulated.
+    fn is_active(&self, id: u32) -> bool {
+        self.sublevels
+            .iter()
+            .any(|sublevel| sublevel.id == id && sublevel.active)
+    }
+
     /// Re-ties every dragged sub-level for this substep.
     fn retie_dragged(&mut self) {
         for index in 0..self.sublevels.len() {
@@ -1207,18 +1369,8 @@ impl SubLevelSystem {
                     steer_to_alignment(body, alignment);
                 }
             }
-            // What the bodies bring to the substep, for gauging the hits in it.
-            self.impacts.before.clear();
-            for sublevel in &self.sublevels {
-                if !sublevel.active {
-                    continue;
-                }
-                if let Some(body) = self.bodies.get(sublevel.body) {
-                    self.impacts
-                        .before
-                        .insert(sublevel.body, (*body.linvel(), *body.angvel()));
-                }
-            }
+            self.apply_springs();
+            self.note_entering_velocities();
             self.pipeline.step(
                 &self.gravity,
                 &self.integration,
@@ -1261,6 +1413,22 @@ impl SubLevelSystem {
             impacts: self.collect_impacts(),
             recovered,
             gone: self.past_height_limits(),
+            snapping: self.snapping.clone(),
+        }
+    }
+
+    /// What the bodies bring to the substep, for gauging the hits in it.
+    fn note_entering_velocities(&mut self) {
+        self.impacts.before.clear();
+        for sublevel in &self.sublevels {
+            if !sublevel.active {
+                continue;
+            }
+            if let Some(body) = self.bodies.get(sublevel.body) {
+                self.impacts
+                    .before
+                    .insert(sublevel.body, (*body.linvel(), *body.angvel()));
+            }
         }
     }
 
@@ -1615,6 +1783,179 @@ fn steer_to_alignment(body: &mut RigidBody, alignment: Alignment) {
     body.add_force(acceleration * body.mass(), true);
 }
 
+/// A body's inverse inertia about its centre of mass, in its own frame.
+fn local_inverse_inertia(mprops: &MassProperties) -> Matrix3<f32> {
+    let frame = *mprops
+        .principal_inertia_local_frame
+        .to_rotation_matrix()
+        .matrix();
+    let inverses = Vector3::from_fn(|axis, _| 1.0 / mprops.principal_inertia()[axis]);
+    frame * Matrix3::from_diagonal(&inverses) * frame.transpose()
+}
+
+/// What a body brings to a spring at the start of a step.
+struct SpringBody {
+    pose: Isometry<f32>,
+    linvel: Vector3<f32>,
+    angvel: Vector3<f32>,
+    inverse_mass: f32,
+    inverse_inertia: Matrix3<f32>,
+    /// In the body's own frame.
+    centre_of_mass: Vector3<f32>,
+}
+
+impl SpringBody {
+    fn of(body: &RigidBody) -> Self {
+        let mprops = &body.mass_properties().local_mprops;
+        Self {
+            pose: *body.position(),
+            linvel: *body.linvel(),
+            angvel: *body.angvel(),
+            inverse_mass: mprops.inv_mass,
+            inverse_inertia: local_inverse_inertia(mprops),
+            centre_of_mass: mprops.local_com.coords,
+        }
+    }
+
+    /// `Sable.HELPER.getVelocity`: how fast the point of the body that
+    /// lies at the world `point` moves.
+    fn velocity_at(&self, point: &Point<f32>) -> Vector3<f32> {
+        self.angvel
+            .cross(&(point.coords - self.pose.translation.vector))
+            + self.linvel
+    }
+}
+
+/// What a spring's step does to each end: an impulse and an angular
+/// impulse, in the end's own frame.
+struct SpringForces {
+    own: (Vector3<f32>, Vector3<f32>),
+    other: Option<(Vector3<f32>, Vector3<f32>)>,
+}
+
+/// `SpringBlockEntity.sable$physicsTick`: the step's impulses the `spring`
+/// gives its own end and the other, when that is a sub-level too (its
+/// body, and the point on it the spring works at); and whether the spring
+/// is stretched past its snapping distance.
+fn spring_forces(
+    own: &SpringBody,
+    other: Option<(&SpringBody, Point<f32>)>,
+    spring: Spring,
+) -> (SpringForces, bool) {
+    let rotation = *own.pose.rotation.to_rotation_matrix().matrix();
+    let centre = Point::from(spring.centre);
+    let position_a = own.pose * centre;
+    let normal_a = rotation * Vector3::from(spring.facing);
+    let (block, facing) = match spring.other {
+        SpringEnd::SubLevel { block, facing, .. } | SpringEnd::World { block, facing } => {
+            (block, facing)
+        }
+    };
+    // The spring spans to the other block's middle; its lever on the other
+    // end is a quarter off that, where the spring itself sits.
+    let (position_b, normal_b, velocity_b) = match other {
+        Some((other, lever)) => (
+            other.pose * Point::from(block),
+            *other.pose.rotation.to_rotation_matrix().matrix() * Vector3::from(facing),
+            other.velocity_at(&(other.pose * lever)),
+        ),
+        None => (Point::from(block), Vector3::from(facing), Vector3::zeros()),
+    };
+    let mut damping_point_force = (own.velocity_at(&position_a) - velocity_b) * -SPRING_DAMPING;
+
+    let desired_length = spring.desired_length - SPRING_REST_OFFSET;
+    let snapping = spring.desired_length * SNAP_FACTOR + SNAP_MARGIN;
+    let apart = position_a.coords - position_b.coords;
+    let stretched = apart.magnitude_squared() > snapping * snapping;
+
+    let mut torque = normal_a.cross(&-normal_b) * (SPRING_ALIGNMENT * SUBSTEP_DT);
+
+    // Both ends are drawn to the middle, less half the length the spring
+    // rests at along the way they face. Two springs set to meet face each
+    // other, so the way is from the other spring back towards this one.
+    let medium_normal = normal_a.lerp(&-normal_b, 0.5);
+    let middle = position_a.lerp(&position_b, 0.5);
+    let desire_a = middle.coords - medium_normal * (desired_length / 2.0);
+    let mut hookes_point_force = (desire_a - position_a.coords) * SPRING_STIFFNESS;
+
+    let angvel_b = other.map_or(Vector3::zeros(), |(other, _)| other.angvel);
+    let mut damping_torque = if medium_normal.magnitude_squared() > 0.0 {
+        let along = medium_normal.normalize() * medium_normal.dot(&(own.angvel - angvel_b));
+        along * -SPRING_SPIN_DAMPING
+    } else {
+        Vector3::zeros()
+    };
+
+    let scale = spring.size.scale();
+    damping_point_force *= scale;
+    hookes_point_force *= scale;
+    torque *= scale;
+    damping_torque *= scale;
+
+    let side = |body: &SpringBody, at: &Point<f32>, sign: f32| {
+        let inverse = body.pose.rotation.inverse();
+        let hooke = inverse.transform_vector(&(hookes_point_force * sign)) * SUBSTEP_DT;
+        let (friction, friction_torque) =
+            local_damping(body, at, damping_point_force * sign, damping_torque * sign);
+        (
+            friction + hooke,
+            friction_torque
+                + (at.coords - body.centre_of_mass).cross(&hooke)
+                + inverse.transform_vector(&(torque * sign)),
+        )
+    };
+    (
+        SpringForces {
+            own: side(own, &centre, 1.0),
+            other: other.map(|(other, lever)| side(other, &lever, -1.0)),
+        },
+        stretched,
+    )
+}
+
+/// `SpringBlockEntity.applyLocalDamping`: what damps the body over the
+/// step, as an impulse and an angular impulse in its own frame. Each is
+/// scaled so that it does not carry the body past standing still against
+/// it.
+fn local_damping(
+    body: &SpringBody,
+    at: &Point<f32>,
+    force: Vector3<f32>,
+    torque: Vector3<f32>,
+) -> (Vector3<f32>, Vector3<f32>) {
+    let inverse = body.pose.rotation.inverse();
+    let force = inverse.transform_vector(&force);
+    let angular =
+        inverse.transform_vector(&torque) + (at.coords - body.centre_of_mass).cross(&force);
+    let expected = force * (body.inverse_mass * SUBSTEP_DT);
+    let force_scale = clamping_factor(&inverse.transform_vector(&body.linvel), &expected);
+    let expected = body.inverse_inertia * angular * SUBSTEP_DT;
+    let torque_scale = clamping_factor(&inverse.transform_vector(&body.angvel), &expected);
+    (
+        force * (force_scale * SUBSTEP_DT),
+        angular * (torque_scale * SUBSTEP_DT),
+    )
+}
+
+/// `SpringBlockEntity.getClampingFactor`: how much of an impulse a body
+/// moving at `current` may take, when the whole of it would change the
+/// velocity by `expected`.
+fn clamping_factor(current: &Vector3<f32>, expected: &Vector3<f32>) -> f32 {
+    let k = -current.dot(expected);
+    let v = current.magnitude_squared();
+    if k < 0.0 {
+        // Never speed the body up.
+        0.0
+    } else if 10.0 * k < v {
+        // Too small to matter.
+        1.0
+    } else if v < 1.0e-10 {
+        v / (k + 1.0e-10)
+    } else {
+        v * (1.0 - (-k / v).exp()) / k
+    }
+}
+
 /// The sub-level's blocks in world coordinates: the lowest and highest
 /// points its grid bounds reach once the body has turned.
 fn world_bounds(
@@ -1938,6 +2279,84 @@ mod tests {
             system.step();
         }
         assert!(system.snapshots()[0].position[1] < light_at[1] - 5.0);
+    }
+
+    /// A medium spring in the one block of the `first` slab, facing the
+    /// one block of the `second` slab, whose spring faces back: each
+    /// spring's seat is a quarter of a block short of its block's middle,
+    /// towards its own support.
+    fn spring(first: u32, second: u32, desired_length: f32, snapping_time: f32) -> Spring {
+        Spring {
+            sublevel: first,
+            centre: [-0.25, 0.0, 0.0],
+            facing: [1.0, 0.0, 0.0],
+            size: SpringSize::Medium,
+            desired_length,
+            snapping_time,
+            other: SpringEnd::SubLevel {
+                sublevel: second,
+                centre: [0.25, 0.0, 0.0],
+                block: [0.0, 0.0, 0.0],
+                facing: [-1.0, 0.0, 0.0],
+            },
+        }
+    }
+
+    /// The second slab's distance east of the first.
+    fn apart(system: &SubLevelSystem) -> f32 {
+        let bodies = system.snapshots();
+        bodies[1].position[0] - bodies[0].position[0]
+    }
+
+    #[test]
+    fn a_spring_holds_two_sub_levels_at_the_length_it_rests_at_and_times_its_stretching() {
+        // A spring of desired length 3.75 rests at three blocks from its
+        // seat to the other block's middle, the slabs 2.75 apart. Left
+        // there, it does nothing.
+        let mut system = SubLevelSystem::new(Air::default());
+        let first = airborne(&mut system, slab(1, 1), [0.0, 64.0, 0.0]);
+        let second = airborne(&mut system, slab(1, 1), [2.75, 64.0, 0.0]);
+        for _ in 0..60 {
+            system.set_springs(&[spring(first, second, 3.75, 0.0)]);
+            system.step();
+        }
+        assert_close(apart(&system), 2.75);
+
+        // Stretched half a block, it draws the slabs back and they bounce
+        // about that length, which is their average place.
+        let mut system = SubLevelSystem::new(Air::default());
+        let first = airborne(&mut system, slab(1, 1), [0.0, 64.0, 0.0]);
+        let second = airborne(&mut system, slab(1, 1), [3.25, 64.0, 0.0]);
+        let mut mean = 0.0;
+        for tick in 0..60 {
+            system.set_springs(&[spring(first, second, 3.75, 0.0)]);
+            system.step();
+            if tick == 0 {
+                assert!(apart(&system) < 3.25, "{:?}", apart(&system));
+            }
+            if tick >= 40 {
+                mean += apart(&system);
+            }
+        }
+        assert_close(mean / 20.0, 2.75);
+
+        // Stretched far past what it takes to snap, six blocks for a short
+        // spring, it counts every step until the slabs have closed in.
+        let mut system = SubLevelSystem::new(Air::default());
+        let first = airborne(&mut system, slab(1, 1), [0.0, 64.0, 0.0]);
+        let second = airborne(&mut system, slab(1, 1), [40.25, 64.0, 0.0]);
+        system.set_springs(&[spring(first, second, 1.0, 0.0)]);
+        let step = system.step();
+        assert_close(step.snapping[0], TICK_DT);
+        let mut snapping_time = step.snapping[0];
+        let mut longest = snapping_time;
+        for _ in 0..60 {
+            system.set_springs(&[spring(first, second, 1.0, snapping_time)]);
+            snapping_time = system.step().snapping[0];
+            longest = longest.max(snapping_time);
+        }
+        assert!(longest > TICK_DT, "{longest}");
+        assert_eq!(snapping_time, 0.0);
     }
 
     #[test]
