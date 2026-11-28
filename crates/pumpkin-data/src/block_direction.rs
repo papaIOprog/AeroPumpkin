@@ -277,6 +277,33 @@ impl BlockDirection {
         }
     }
 
+    /// `Direction.getClockWise(axis)`: a quarter turn about `axis`, the way
+    /// vanilla calls clockwise. A direction along the axis stays.
+    #[must_use]
+    pub const fn clockwise_around(&self, axis: Axis) -> Self {
+        match axis {
+            Axis::X => match self {
+                Self::West | Self::East => *self,
+                Self::Down => Self::South,
+                Self::Up => Self::North,
+                Self::North => Self::Down,
+                Self::South => Self::Up,
+            },
+            // `rotate_clockwise` would turn the vertical ones too.
+            Axis::Y => match self {
+                Self::Up | Self::Down => *self,
+                _ => self.rotate_clockwise(),
+            },
+            Axis::Z => match self {
+                Self::North | Self::South => *self,
+                Self::Down => Self::West,
+                Self::Up => Self::East,
+                Self::West => Self::Up,
+                Self::East => Self::Down,
+            },
+        }
+    }
+
     #[must_use]
     pub const fn rotate_counter_clockwise(&self) -> Self {
         match self {
@@ -409,6 +436,45 @@ mod tests {
                 H::North,
                 H::South
             ]
+        );
+    }
+
+    #[test]
+    fn a_quarter_turn_goes_the_way_vanilla_says_clockwise_about_each_axis() {
+        // About Y, north turns to east; a wrench on the top face cycles a
+        // horizontal axis or facing that way. About X and Z the turn is
+        // seen from the axis's positive end.
+        assert_eq!(
+            BlockDirection::North.clockwise_around(Axis::Y),
+            BlockDirection::East
+        );
+        assert_eq!(
+            BlockDirection::Up.clockwise_around(Axis::Y),
+            BlockDirection::Up
+        );
+        assert_eq!(
+            BlockDirection::Up.clockwise_around(Axis::X),
+            BlockDirection::North
+        );
+        assert_eq!(
+            BlockDirection::South.clockwise_around(Axis::X),
+            BlockDirection::Up
+        );
+        assert_eq!(
+            BlockDirection::East.clockwise_around(Axis::X),
+            BlockDirection::East
+        );
+        assert_eq!(
+            BlockDirection::Up.clockwise_around(Axis::Z),
+            BlockDirection::East
+        );
+        assert_eq!(
+            BlockDirection::West.clockwise_around(Axis::Z),
+            BlockDirection::Up
+        );
+        assert_eq!(
+            BlockDirection::North.clockwise_around(Axis::Z),
+            BlockDirection::North
         );
     }
 
