@@ -728,9 +728,14 @@ pub fn spawn_mobs_for_chunk_generation(
                         entity
                             .get_entity()
                             .set_rotation(random.next_f32() * 360.0, 0.0);
-                        group_data = finalize_spawn(&entity, world, group_data);
-                        world.spawn_entity_non_save(entity);
-                        success = true;
+                        if entity
+                            .get_mob()
+                            .is_none_or(|mob| mob.check_spawn_obstruction(world))
+                        {
+                            group_data = finalize_spawn(&entity, world, group_data);
+                            world.spawn_entity_non_save(entity);
+                            success = true;
+                        }
                     }
                 }
 
@@ -940,6 +945,7 @@ pub fn spawn_category_for_position(
                         let despawn_dist = f64::from(entity_type.category.despawn_distance);
                         !(player_distance_sq > despawn_dist * despawn_dist
                             && mob.remove_when_far_away(player_distance_sq))
+                            && mob.check_spawn_obstruction(world)
                     });
 
                     if is_valid_for_mob {

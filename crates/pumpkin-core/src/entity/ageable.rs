@@ -6,6 +6,7 @@ use crate::entity::mob::Mob;
 pub const BABY_START_AGE: i32 = -24000;
 pub const DEFAULT_BABY_SPAWN_CHANCE: f32 = 0.05;
 pub const ABSTRACT_HORSE_BABY_SPAWN_CHANCE: f32 = 0.2;
+pub const OCELOT_BABY_SPAWN_CHANCE: f32 = 1.0;
 pub const PANDA_BABY_SPAWN_CHANCE: f32 = 0.2;
 pub const POLAR_BEAR_BABY_SPAWN_CHANCE: f32 = 1.0;
 pub const STRIDER_BABY_SPAWN_CHANCE: f32 = 0.5;
