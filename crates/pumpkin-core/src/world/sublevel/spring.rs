@@ -15,6 +15,7 @@ use uuid::Uuid;
 
 use super::{SubLevelManager, World, find_player, send_packet};
 use crate::block::entities::BlockEntity;
+use crate::mods::simulated::directional_axis::facing;
 use crate::mods::simulated::spring::{self, Size, SpringBlockEntity};
 
 /// The springs of one tick: those on sub-levels, as the physics takes
@@ -175,9 +176,9 @@ impl World {
                 let state = self.get_block_state_id(&position);
                 let partner_state = self.get_block_state_id(&partner_position);
                 let (Some(points), Some(size), Some(partner_points)) = (
-                    spring::facing(state),
+                    facing(state),
                     Size::of(state),
-                    spring::facing(partner_state),
+                    facing(partner_state),
                 ) else {
                     continue;
                 };

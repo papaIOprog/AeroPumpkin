@@ -199,7 +199,7 @@ use super::{
     BrokenArgs, CanPlaceAtArgs, CanUpdateAtArgs, EmitsRedstonePowerArgs, ExplodeArgs,
     GetRedstonePowerArgs, GetStateForNeighborUpdateArgs, NormalUseArgs, OnNeighborUpdateArgs,
     OnPlaceArgs, OnStateReplacedArgs, OnSyncedBlockEventArgs, PlacedArgs, PlayerPlacedArgs,
-    PrepareArgs, UseWithItemArgs,
+    PrepareArgs, SetValueSettingsArgs, UseWithItemArgs,
 };
 use crate::block::blocks::blast_furnace::BlastFurnaceBlock;
 use crate::block::blocks::chain::ChainBlock;
@@ -1007,6 +1007,37 @@ impl BlockRegistry {
             });
         }
         BlockActionResult::Pass
+    }
+
+    /// Carries Create's `ValueSettingsPacket` to the block, whose behaviour
+    /// may keep the setting in its block entity.
+    #[expect(clippy::too_many_arguments)]
+    pub fn set_value_settings(
+        &self,
+        block: &Block,
+        state: BlockStateId,
+        position: &BlockPos,
+        player: &Arc<Player>,
+        settings: crate::mods::create::value_settings::ValueSettings,
+        side: BlockDirection,
+        ctrl_down: bool,
+        behaviour: i32,
+        world: &Arc<World>,
+    ) {
+        let pumpkin_block = self.get_pumpkin_block(block.id);
+        if let Some(pumpkin_block) = pumpkin_block {
+            pumpkin_block.set_value_settings(SetValueSettingsArgs {
+                world,
+                block,
+                state,
+                position,
+                player,
+                settings,
+                side,
+                ctrl_down,
+                behaviour,
+            });
+        }
     }
 
     pub fn use_with_item_fluid(

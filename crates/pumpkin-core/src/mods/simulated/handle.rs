@@ -7,11 +7,8 @@
 
 use std::sync::Arc;
 
-use pumpkin_data::block_properties::Axis;
 use pumpkin_data::tag::Taggable;
-use pumpkin_data::{
-    Block, BlockDirection, BlockId, BlockState, BlockStateId, HorizontalFacingExt, mods,
-};
+use pumpkin_data::{Block, BlockDirection, BlockId, BlockStateId, mods};
 use pumpkin_protocol::codec::var_int::VarInt;
 use pumpkin_protocol::ser::NetworkWriteExt;
 use pumpkin_util::math::position::BlockPos;
@@ -26,6 +23,7 @@ use crate::entity::EntityBase;
 use crate::entity::player::Player;
 use crate::mods::is_item;
 use crate::mods::packets::{read_block_pos, write_uuid};
+use crate::mods::simulated::directional_axis::{facing, placed};
 use pumpkin_world::world::BlockAccessor;
 
 /// Simulated's handles, `#simulated:handles`: iron, copper, and one of
@@ -81,8 +79,14 @@ impl BlockBehaviour for HandleBlock {
 
     /// `AbstractDirectionalAxisBlock.getStateForPlacement`.
     fn on_place(&self, args: OnPlaceArgs<'_>) -> BlockStateId {
-        placed(args.block, args.direction, args.player)
-            .map_or(args.block.default_state.id, |state| state.id)
+        let entity = args.player.get_entity();
+        placed(
+            args.block,
+            args.direction,
+            entity.get_horizontal_facing(),
+            entity.is_sneaking(),
+        )
+        .map_or(args.block.default_state.id, |state| state.id)
     }
 
     /// `canSurvive`: the block the handle points away from has a collision
@@ -118,15 +122,6 @@ impl BlockBehaviour for HandleBlock {
 #[must_use]
 pub fn is_handle(block: &Block) -> bool {
     mods::block_has_tag(block, "simulated:handles")
-}
-
-/// The way a handle points, out of the block it is fastened to.
-#[must_use]
-pub fn facing(state: BlockStateId) -> Option<BlockDirection> {
-    let name = mods::state_prop(state, "facing")?;
-    BlockDirection::all()
-        .into_iter()
-        .find(|direction| direction_name(*direction) == name)
 }
 
 /// `S:HandleBlock.canInteractWithHandle`: the main hand is empty, or
@@ -229,34 +224,6 @@ pub fn holding(players: &[uuid::Uuid]) -> Vec<u8> {
     data
 }
 
-/// `AbstractDirectionalAxisBlock.getStateForPlacement`: the handle points
-/// out of the clicked face. `axis_along_first` says which way its bar
-/// runs, by which way the face or the player faces, and sneaking swaps
-/// that.
-fn placed(block: &Block, points: BlockDirection, player: &Player) -> Option<&'static BlockState> {
-    let along_first = if points.is_horizontal() {
-        points.to_axis() == Axis::Z
-    } else {
-        player
-            .get_entity()
-            .get_horizontal_facing()
-            .to_block_direction()
-            .to_axis()
-            == Axis::Z
-    };
-    let along_first = player.get_entity().is_sneaking() != along_first;
-    mods::state_with(
-        block,
-        &[
-            ("facing", direction_name(points)),
-            (
-                "axis_along_first",
-                if along_first { "true" } else { "false" },
-            ),
-        ],
-    )
-}
-
 /// `canSurvive`: what lies behind the handle has a collision shape.
 fn supported(world: &dyn BlockAccessor, handle: &BlockPos, points: BlockDirection) -> bool {
     let behind = handle.offset(points.opposite().to_offset());
@@ -267,19 +234,10 @@ fn supported(world: &dyn BlockAccessor, handle: &BlockPos, points: BlockDirectio
         .is_some()
 }
 
-const fn direction_name(direction: BlockDirection) -> &'static str {
-    match direction {
-        BlockDirection::Up => "up",
-        BlockDirection::Down => "down",
-        BlockDirection::North => "north",
-        BlockDirection::South => "south",
-        BlockDirection::West => "west",
-        BlockDirection::East => "east",
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use pumpkin_data::BlockState;
+
     use super::*;
 
     /// A handle of the test profile with the properties `props`.

@@ -817,6 +817,35 @@ pub(crate) mod tests {
                 &[("facing", "up"), ("size", "small")],
             ],
         ),
+        (
+            "simulated:velocity_sensor",
+            &[
+                &[
+                    ("facing", "north"),
+                    ("axis_along_first", "false"),
+                    ("powered", "0"),
+                ],
+                &[
+                    ("facing", "east"),
+                    ("axis_along_first", "false"),
+                    ("powered", "0"),
+                ],
+                &[
+                    ("facing", "down"),
+                    ("axis_along_first", "false"),
+                    ("powered", "0"),
+                ],
+                &[
+                    ("facing", "north"),
+                    ("axis_along_first", "true"),
+                    ("powered", "0"),
+                ],
+            ],
+        ),
+        (
+            "simulated:gimbal_sensor",
+            &[&[("axis", "x")], &[("axis", "z")]],
+        ),
     ];
 
     /// A dump of one modded block, item and entity type over a stub of

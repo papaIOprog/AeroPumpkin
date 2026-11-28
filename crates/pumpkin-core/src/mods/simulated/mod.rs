@@ -5,6 +5,7 @@
 //! content is what the profile makes of it: real to the clients, inert
 //! here.
 
+pub mod directional_axis;
 pub mod handle;
 pub mod honey_glue;
 pub mod physics_assembler;

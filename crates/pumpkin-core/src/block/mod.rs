@@ -97,6 +97,11 @@ pub trait BlockBehaviour: Send + Sync {
         BlockActionResult::PassToDefaultBlockAction
     }
 
+    /// Create's `ValueSettingsBehaviour.setValueSettings`: the player set
+    /// `settings` on the block entity's `behaviour`th value, from its value
+    /// box on the `side` face.
+    fn set_value_settings(&self, _args: SetValueSettingsArgs<'_>) {}
+
     fn on_entity_collision(&self, _args: OnEntityCollisionArgs<'_>) {}
 
     fn on_projectile_hit(&self, _args: OnProjectileHitArgs<'_>) {}
@@ -250,6 +255,20 @@ pub struct UseWithItemArgs<'a> {
     pub hit: &'a BlockHitResult<'a>,
     pub item_stack: &'a mut ItemStack,
     pub equipment_slot: &'a EquipmentSlot,
+}
+
+pub struct SetValueSettingsArgs<'a> {
+    pub world: &'a Arc<World>,
+    pub block: &'a Block,
+    pub state: BlockStateId,
+    pub position: &'a BlockPos,
+    pub player: &'a Arc<Player>,
+    /// The row of the value board and the value on it.
+    pub settings: crate::mods::create::value_settings::ValueSettings,
+    pub side: BlockDirection,
+    pub ctrl_down: bool,
+    /// Which of the block entity's values, counted from zero.
+    pub behaviour: i32,
 }
 
 pub struct BlockHitResult<'a> {

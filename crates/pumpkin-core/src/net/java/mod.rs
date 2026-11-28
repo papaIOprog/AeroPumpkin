@@ -1098,6 +1098,8 @@ impl JavaClient {
                     crate::mods::create::super_glue::glue_in_area(player, payload.data);
                 } else if channel_str == crate::mods::create::GLUE_REMOVED {
                     crate::mods::create::super_glue::glue_removed(player, payload.data);
+                } else if channel_str == crate::mods::create::VALUE_SETTINGS {
+                    crate::mods::create::value_settings::set(player, payload.data);
                 } else if channel_str == crate::mods::simulated::HONEY_GLUE_SPAWN {
                     crate::mods::simulated::honey_glue::spawn(player, payload.data);
                 } else if channel_str == crate::mods::simulated::HONEY_GLUE_CHANGE_BOUNDS {

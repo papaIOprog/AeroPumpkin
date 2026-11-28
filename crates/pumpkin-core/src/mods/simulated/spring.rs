@@ -12,8 +12,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::statistic::StatisticCategory;
-use pumpkin_data::{Block, BlockDirection, BlockId, BlockState, BlockStateId, mods};
-use pumpkin_inventory::screen_handler::offer_or_drop_stack;
+use pumpkin_data::{Block, BlockDirection, BlockId, BlockStateId, mods};
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_protocol::codec::var_int::VarInt;
 use pumpkin_util::Hand;
@@ -28,17 +27,15 @@ use crate::block::entities::BlockEntity;
 use crate::block::registry::BlockActionResult;
 use crate::block::{
     BlockBehaviour, BlockMetadata, CanPlaceAtArgs, GetStateForNeighborUpdateArgs, UseWithItemArgs,
-    block_drops,
 };
 use crate::entity::EntityBase;
 use crate::entity::player::Player;
 use crate::item::{ItemBehaviour, ItemMetadata};
-use crate::mods::glue::play_named_sound;
+use crate::mods::create::wrench;
 use crate::mods::is_item;
 use crate::mods::packets::read_block_pos;
+use crate::mods::simulated::directional_axis::{direction_name, facing, with};
 use crate::world::World;
-use crate::world::loot::LootContextParameters;
-use pumpkin_data::sound::SoundCategory;
 
 /// The block, as the clients name it.
 const BLOCK: &str = "simulated:spring";
@@ -122,13 +119,12 @@ impl BlockBehaviour for SpringBlock {
     /// Create's `WrenchItem.useOn`, which comes before the block, and
     /// Simulated's `rightClickBlock` for the adjuster.
     fn use_with_item(&self, args: UseWithItemArgs<'_>) -> BlockActionResult {
-        if is_item(args.item_stack, "create:wrench") {
+        if wrench::is_wrench(args.item_stack) {
             if !args.player.may_build() {
                 return BlockActionResult::PassToDefaultBlockAction;
             }
-            let state = args.world.get_block_state_id(args.position);
             return if args.player.get_entity().is_sneaking() {
-                wrenched_off(
+                wrench::sneaked(
                     args.world,
                     args.player,
                     args.block,
@@ -136,6 +132,7 @@ impl BlockBehaviour for SpringBlock {
                     args.item_stack,
                 )
             } else {
+                let state = args.world.get_block_state_id(args.position);
                 wrenched(args.world, args.position, state)
             };
         }
@@ -360,10 +357,6 @@ impl BlockEntity for SpringBlockEntity {
         self.position
     }
 
-    fn get_id(&self) -> u32 {
-        u32::from(pumpkin_data::mods::block_entity_type_id(ENTITY).unwrap_or(0))
-    }
-
     /// `getUpdateTag`.
     fn chunk_data_nbt(&self) -> Option<NbtCompound> {
         let mut nbt = NbtCompound::new();
@@ -387,15 +380,6 @@ impl BlockEntity for SpringBlockEntity {
     fn as_any(&self) -> &dyn Any {
         self
     }
-}
-
-/// The way a spring points, out of what it is fastened to.
-#[must_use]
-pub fn facing(state: BlockStateId) -> Option<BlockDirection> {
-    let name = mods::state_prop(state, "facing")?;
-    BlockDirection::all()
-        .into_iter()
-        .find(|direction| direction_name(*direction) == name)
 }
 
 /// `SpringBlock.Size`.
@@ -436,14 +420,6 @@ impl Size {
     }
 }
 
-/// The spring's state that points `facing` and is of `size`.
-fn state_of(block: &Block, facing: BlockDirection, size: Size) -> Option<&'static BlockState> {
-    mods::state_with(
-        block,
-        &[("facing", direction_name(facing)), ("size", size.name())],
-    )
-}
-
 /// `SpringBlock.canAttach`: the block behind the spring, the way it points
 /// away from, has a sturdy face.
 fn attached(
@@ -471,76 +447,20 @@ fn wrenched(world: &Arc<World>, position: &BlockPos, state: BlockStateId) -> Blo
         return BlockActionResult::SuccessServer;
     }
     let partner_state = world.get_block_state_id(&partner_position);
-    let Some((points, size)) = facing(state).zip(Size::of(state)) else {
+    let Some((size, _)) = Size::of(state).zip(Size::of(partner_state)) else {
         return BlockActionResult::SuccessServer;
     };
-    let Some((partner_points, _)) = facing(partner_state).zip(Size::of(partner_state)) else {
-        return BlockActionResult::SuccessServer;
-    };
+    let block = Block::from_state_id(state);
     let size = size.cycle();
     let (Some(now), Some(partner_now)) = (
-        state_of(Block::from_state_id(state), points, size),
-        state_of(Block::from_state_id(partner_state), partner_points, size),
+        with(block, state, "size", size.name()),
+        with(block, partner_state, "size", size.name()),
     ) else {
         return BlockActionResult::SuccessServer;
     };
-    world.set_block_state(position, now.id, BlockFlags::NOTIFY_ALL);
-    world.set_block_state(&partner_position, partner_now.id, BlockFlags::NOTIFY_ALL);
-    play_named_sound(
-        world,
-        "create:wrench_rotate",
-        SoundCategory::Blocks,
-        &position.to_centered_f64(),
-        1.0,
-        rand::random::<f32>() + 0.5,
-        None,
-    );
-    BlockActionResult::SuccessServer
-}
-
-/// `IWrenchable.onSneakWrenched`: the wrench takes the spring off into the
-/// player's inventory.
-fn wrenched_off(
-    world: &Arc<World>,
-    player: &Arc<Player>,
-    block: &Block,
-    position: &BlockPos,
-    tool: &ItemStack,
-) -> BlockActionResult {
-    let state = world.get_block_state_id(position);
-    // `break_block` asks the plugins as the `BreakEvent` does, and takes
-    // the other spring with this one.
-    if world
-        .break_block(
-            position,
-            Some(player),
-            BlockFlags::NOTIFY_ALL | BlockFlags::SKIP_DROPS,
-        )
-        .is_none()
-    {
-        return BlockActionResult::SuccessServer;
-    }
-    if !player.is_creative() {
-        let params = LootContextParameters {
-            tool: Some(tool.clone()),
-            block_state: Some(state.to_state()),
-            position: Some(position.to_f64()),
-            killed_by_player: Some(true),
-            ..Default::default()
-        };
-        for stack in block_drops(world, block, &params) {
-            offer_or_drop_stack(player.as_ref(), stack);
-        }
-    }
-    play_named_sound(
-        world,
-        "create:wrench_remove",
-        SoundCategory::Blocks,
-        &position.to_centered_f64(),
-        1.0,
-        rand::random::<f32>() * 0.5 + 0.5,
-        None,
-    );
+    world.set_block_state(position, now, BlockFlags::NOTIFY_ALL);
+    world.set_block_state(&partner_position, partner_now, BlockFlags::NOTIFY_ALL);
+    wrench::rotate_sound(world, position);
     BlockActionResult::SuccessServer
 }
 
@@ -749,10 +669,15 @@ fn add_spring(
     controller: bool,
 ) -> Option<Arc<dyn BlockEntity>> {
     let block = Block::from_registry_key(BLOCK)?;
-    let state = state_of(block, facing, Size::of(block.default_state.id)?)?;
+    let state = with(
+        block,
+        block.default_state.id,
+        "facing",
+        direction_name(facing),
+    )?;
     // `setBlockAndUpdate` is refused where no chunk is loaded.
-    world.set_block_state(placed, state.id, BlockFlags::NOTIFY_ALL);
-    if world.get_block_state_id(placed) != state.id {
+    world.set_block_state(placed, state, BlockFlags::NOTIFY_ALL);
+    if world.get_block_state_id(placed) != state {
         return None;
     }
     let entity = world.get_block_entity(placed)?;
@@ -763,19 +688,10 @@ fn add_spring(
     Some(entity)
 }
 
-const fn direction_name(direction: BlockDirection) -> &'static str {
-    match direction {
-        BlockDirection::Up => "up",
-        BlockDirection::Down => "down",
-        BlockDirection::North => "north",
-        BlockDirection::South => "south",
-        BlockDirection::West => "west",
-        BlockDirection::East => "east",
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use pumpkin_data::BlockState;
+
     use super::*;
 
     /// A spring of the test profile with `props`.
