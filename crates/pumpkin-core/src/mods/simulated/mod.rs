@@ -1,17 +1,21 @@
 //! Pumpkin's port of Simulated, the physics half of Create: Aeronautics.
 //!
 //! Its physics assembler, its two ways of holding blocks together, its
-//! handles, its springs and its creative physics staff. Simulated's other
-//! content is what the profile makes of it: real to the clients, inert
-//! here.
+//! handles, its springs, its sensors and its creative physics staff.
+//! Simulated's other content is what the profile makes of it: real to the
+//! clients, inert here.
 
 pub mod directional_axis;
 pub mod handle;
 pub mod honey_glue;
 pub mod physics_assembler;
 pub mod physics_staff;
+pub mod sensor;
 pub mod spring;
 
+use std::sync::Arc;
+
+use crate::block::entities::BlockEntity;
 use crate::item::registry::ItemRegistry;
 
 /// The channel ids of Simulated's packets, `VeilPacketManager.create("simulated", "0.1")`.
@@ -43,11 +47,16 @@ pub const UPDATE_PLAYER_HANDLE: &str = "simulated:update_player_handle";
 pub const PLAYERS_HOLDING_HANDLES: &str = "simulated:players_holding_handles";
 /// `S:PlaceSpringPacket`: the player linked two blocks with a spring.
 pub const PLACE_SPRING: &str = "simulated:place_spring";
+/// `S:ConfigureAltitudeSensorPacket`: the sensor's range, from its screen.
+pub const CONFIGURE_ALTITUDE_SENSOR: &str = "simulated:configure_altitude_sensor";
 
 /// Registers the behaviours of Simulated's blocks.
 pub fn register_blocks(blocks: &mut crate::block::registry::BlockRegistry) {
     blocks.register(physics_assembler::PhysicsAssemblerBlock);
     blocks.register(handle::HandleBlock);
+    blocks.register(sensor::AltitudeSensorBlock);
+    blocks.register(sensor::GimbalSensorBlock);
+    blocks.register(sensor::VelocitySensorBlock);
     blocks.register(spring::SpringBlock);
 }
 
@@ -63,11 +72,12 @@ pub fn register_items(items: &mut ItemRegistry) {
 pub(crate) fn create_block_entity(
     kind: &str,
     position: pumpkin_util::math::position::BlockPos,
-) -> Option<std::sync::Arc<dyn crate::block::entities::BlockEntity>> {
+) -> Option<Arc<dyn BlockEntity>> {
     match kind {
-        spring::ENTITY => Some(std::sync::Arc::new(spring::SpringBlockEntity::new(
-            position,
-        ))),
+        spring::ENTITY => Some(Arc::new(spring::SpringBlockEntity::new(position))),
+        sensor::ALTITUDE => Some(Arc::new(sensor::AltitudeSensorBlockEntity::new(position))),
+        sensor::VELOCITY => Some(Arc::new(sensor::VelocitySensorBlockEntity::new(position))),
+        sensor::GIMBAL => Some(Arc::new(sensor::GimbalSensorBlockEntity::new(position))),
         _ => None,
     }
 }
@@ -77,12 +87,19 @@ pub(crate) fn block_entity_from_nbt(
     kind: &str,
     nbt: &pumpkin_nbt::compound::NbtCompound,
     position: pumpkin_util::math::position::BlockPos,
-) -> Option<std::sync::Arc<dyn crate::block::entities::BlockEntity>> {
+) -> Option<Arc<dyn BlockEntity>> {
     match kind {
-        spring::ENTITY => Some(std::sync::Arc::new(
-            <spring::SpringBlockEntity as crate::block::entities::BlockEntity>::from_nbt(
-                nbt, position,
-            ),
+        spring::ENTITY => Some(Arc::new(
+            <spring::SpringBlockEntity as BlockEntity>::from_nbt(nbt, position),
+        )),
+        sensor::ALTITUDE => Some(Arc::new(
+            <sensor::AltitudeSensorBlockEntity as BlockEntity>::from_nbt(nbt, position),
+        )),
+        sensor::VELOCITY => Some(Arc::new(
+            <sensor::VelocitySensorBlockEntity as BlockEntity>::from_nbt(nbt, position),
+        )),
+        sensor::GIMBAL => Some(Arc::new(
+            <sensor::GimbalSensorBlockEntity as BlockEntity>::from_nbt(nbt, position),
         )),
         _ => None,
     }

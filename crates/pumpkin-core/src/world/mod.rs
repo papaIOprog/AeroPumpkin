@@ -1978,6 +1978,17 @@ impl World {
         }
     }
 
+    /// The heights blocks can be built at, lowest first: the dimension's
+    /// `minBuildHeight` and `maxBuildHeight`.
+    #[must_use]
+    pub const fn build_limits(&self) -> (f32, f32) {
+        let dimension = &self.dimension;
+        (
+            dimension.min_y as f32,
+            (dimension.min_y + dimension.height) as f32,
+        )
+    }
+
     /// The chunks whose blocks and block entities tick: those around the
     /// players, and those the sub-levels park their blocks in, so that what
     /// a contraption carries keeps working.

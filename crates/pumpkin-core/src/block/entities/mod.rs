@@ -100,15 +100,9 @@ pub trait BlockEntity: Any + Send + Sync {
         self.write_nbt(nbt);
     }
     fn get_id(&self) -> u32 {
-        let name = self
-            .resource_location()
-            .split(':')
-            .next_back()
-            .unwrap_or("");
-        pumpkin_data::block_properties::BLOCK_ENTITY_TYPES
-            .iter()
-            .position(|block_entity_name| *block_entity_name == name)
-            .unwrap_or(0) as u32
+        // Vanilla's types are known by their path alone, a mod's by its
+        // whole id.
+        u32::from(pumpkin_data::mods::block_entity_type_id(self.resource_location()).unwrap_or(0))
     }
 
     /// Obtain NBT data for sending to the client in `ChunkData`

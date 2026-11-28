@@ -4312,6 +4312,24 @@ impl World {
             )
     }
 
+    /// `S:SimBlockEntityConfigurationPacket.handle`: whether the player's
+    /// eyes are within `range`² of the bottom middle of the block at
+    /// `position`, as they see it.
+    #[must_use]
+    pub fn block_within_squared_range(
+        &self,
+        player: &Player,
+        position: &BlockPos,
+        range: f64,
+    ) -> bool {
+        let bottom_middle = position.0.to_f64() + Vector3::new(0.5, 0.0, 0.5);
+        let shown = self
+            .lock_sublevels()
+            .parked_to_world(bottom_middle)
+            .unwrap_or(bottom_middle);
+        player.eye_position().squared_distance_to_vec(&shown) <= range
+    }
+
     /// Sable's `ServerboundPunchSubLevelPacket`: the player punched the block
     /// `data` names, at `local` from a sub-level's place and towards
     /// `direction`. A sub-level is shoved; the one the player stands on is
