@@ -2,12 +2,12 @@
 
 A profile of a modded client for the Pumpkin server: every built-in registry
 with its numeric ids, every block state with its properties, shapes and
-light, the items, the entity types, the block and entity tags, and the
-server config files of the pack. Pumpkin reads it as its picture of the
+light, the items, the entity types, the block, entity and item tags, and
+the server config files of the pack. Pumpkin reads it as its picture of the
 clients that join (`[mods] profile = "..."` in `pumpkin.toml`), so it can
 name the mods' blocks and items by the ids the clients use.
 
-Block tags only exist once a world's data packs are loaded, so both ways
+Tags only exist once a world's data packs are loaded, so both ways
 run inside a world. Dump with exactly the mods the players join with; a
 client with other mods has different ids.
 

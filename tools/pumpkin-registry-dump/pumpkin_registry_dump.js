@@ -3,7 +3,7 @@
 // Writes <game directory>/local/kubejs/export/pumpkin-registry.json with every
 // built-in registry's entries and numeric ids, every block state with its
 // properties, shapes and light, every item's basics, every entity type's
-// dimensions, the block and entity tags, and the server config files the mods
+// dimensions, the block, entity and item tags, and the server config files the mods
 // expect. The Pumpkin server loads it as its picture of this client: dump it
 // with exactly the mods the players join with.
 //
@@ -196,8 +196,8 @@ ClientEvents.loggedIn(event => {
     }
     console.info('[pumpkin-dump] ' + Object.keys(dump.entities).length + ' entity types listed')
 
-    // The tags of blocks and entity types, without vanilla's own (the server
-    // has those): the tag's id and the ids of its entries.
+    // The tags of blocks, entity types and items, without vanilla's own
+    // (the server has those): the tag's id and the ids of its entries.
     const tagsOf = registry => {
       const out = []
       for (const pair of Java.from(registry.getTags())) {
@@ -214,7 +214,8 @@ ClientEvents.loggedIn(event => {
     }
     dump.tags.block = tagsOf(BuiltInRegistries.BLOCK)
     dump.tags.entity_type = tagsOf(BuiltInRegistries.ENTITY_TYPE)
-    console.info('[pumpkin-dump] ' + (dump.tags.block.length + dump.tags.entity_type.length) + ' tags listed')
+    dump.tags.item = tagsOf(BuiltInRegistries.ITEM)
+    console.info('[pumpkin-dump] ' + (dump.tags.block.length + dump.tags.entity_type.length + dump.tags.item.length) + ' tags listed')
 
     // The SERVER config files of this pack, by file name: a modded client
     // keeps a server config unloaded until the server sends its file.

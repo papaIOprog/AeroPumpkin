@@ -55,8 +55,8 @@ import java.util.Map;
 /**
  * Writes the registry dump a Pumpkin server reads as its picture of this
  * client's mods: {@code pumpkin-registry.json} next to the game directory,
- * once the first world has started (block tags only exist once a world's
- * data packs are loaded). Registers nothing on the network, so it changes
+ * once the first world has started (tags only exist once a world's data
+ * packs are loaded). Registers nothing on the network, so it changes
  * nothing about which servers the client can join.
  */
 @Mod(PumpkinRegistryDump.MODID)
@@ -164,11 +164,12 @@ public final class PumpkinRegistryDump {
         dump.add("items", items);
         dump.add("entities", entities);
 
-        // The tags of blocks and entity types, without vanilla's own (the
-        // server has those): the tag's id and the ids of its entries.
+        // The tags of blocks, entity types and items, without vanilla's own
+        // (the server has those): the tag's id and the ids of its entries.
         JsonObject tags = new JsonObject();
         tags.add("block", tags(BuiltInRegistries.BLOCK));
         tags.add("entity_type", tags(BuiltInRegistries.ENTITY_TYPE));
+        tags.add("item", tags(BuiltInRegistries.ITEM));
         dump.add("tags", tags);
 
         // The SERVER config files of this pack: a modded client keeps a

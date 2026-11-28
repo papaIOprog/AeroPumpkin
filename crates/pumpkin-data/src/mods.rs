@@ -43,6 +43,9 @@ pub struct Modded {
     /// The tags the mods put entity types in, by tag id; the types in each.
     #[cfg(feature = "entity_type")]
     pub entity_tags: HashMap<&'static str, Box<[u16]>>,
+    /// The tags the mods put items in, by tag id; the items in each.
+    #[cfg(feature = "item")]
+    pub item_tags: HashMap<&'static str, Box<[u16]>>,
 }
 
 /// Blocks and block states, by ids past the vanilla ones.
@@ -334,6 +337,19 @@ pub fn block_has_tag(block: &Block, tag: &str) -> bool {
     })
 }
 
+/// Whether the installed profile puts `item` in the tag `tag`
+/// (`namespace:path`). Vanilla's own tags are the generated ones.
+#[cfg(feature = "item")]
+#[must_use]
+pub fn item_has_tag(item: &Item, tag: &str) -> bool {
+    MODDED.get().is_some_and(|modded| {
+        modded
+            .item_tags
+            .get(tag)
+            .is_some_and(|items| items.contains(&item.id))
+    })
+}
+
 /// Whether the installed profile puts the entity type in the tag `tag`.
 #[cfg(feature = "entity_type")]
 #[must_use]
@@ -476,6 +492,7 @@ mod tests {
                 props: vec![&[], &[("half", "bottom")]],
             },
             block_tags: HashMap::from([("test:sticky".into(), vec![id].into_boxed_slice())]),
+            item_tags: HashMap::from([("test:brush".into(), vec![1400].into_boxed_slice())]),
             ..Modded::default()
         })
         .ok();
@@ -524,5 +541,12 @@ mod tests {
         assert!(block_has_tag(slab, "test:sticky"));
         assert!(!block_has_tag(slab, "test:none"));
         assert!(!block_has_tag(&Block::STONE, "test:sticky"));
+        let sheet = &Item {
+            id: 1400,
+            registry_key: "test:sheet",
+            components: &[],
+        };
+        assert!(item_has_tag(sheet, "test:brush"));
+        assert!(!item_has_tag(sheet, "test:none"));
     }
 }

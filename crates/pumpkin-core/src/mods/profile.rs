@@ -38,8 +38,8 @@ struct Dump {
     items: HashMap<String, DumpItem>,
     #[serde(default)]
     entities: HashMap<String, DumpEntity>,
-    /// The tags of blocks and entity types, by registry: each tag's id and
-    /// the ids of its entries. Vanilla's own tags are left out.
+    /// The tags of blocks, entity types and items, by registry: each
+    /// tag's id and the ids of its entries. Vanilla's own tags are left out.
     #[serde(default)]
     tags: HashMap<String, Vec<(String, Vec<u32>)>>,
     /// The SERVER config files of the pack, by file name.
@@ -216,6 +216,7 @@ pub(crate) fn load(path: &Path) -> Result<Profile, String> {
         entities: entities(&dump)?,
         block_tags: tags(&dump, "block", BlockId::new_or_air, BlockId::COUNT)?,
         entity_tags: tags(&dump, "entity_type", |id| id, EntityType::ALL.len() as u16)?,
+        item_tags: tags(&dump, "item", |id| id, Item::COUNT)?,
     };
     Ok(Profile {
         modded,
@@ -473,8 +474,8 @@ fn blocks(
     })
 }
 
-/// The dump's tags of the registry `registry` (`block` or `entity_type`):
-/// each tag's id and the entries in it, each id through `of`. Vanilla's own
+/// The dump's tags of the registry `registry`: each tag's id and the
+/// entries in it, each id through `of`. Vanilla's own
 /// tags are the server's already, except for the mods' entries in them:
 /// those are kept, with the vanilla ids `vanilla` and below left out.
 fn tags<T>(
@@ -897,7 +898,8 @@ pub(crate) mod tests {
             "entities": { "test:glue": { "width": 0.5, "height": 0.5, "eye": 0.25, "tracking": 10, "interval": 2147483647u32, "summon": true } },
             "tags": {
                 "block": block_tags,
-                "entity_type": [["test:keeps", [entity]]]
+                "entity_type": [["test:keeps", [entity]]],
+                "item": [["test:brush", [0, item]]]
             },
             "serverConfigs": ["test-server.toml", "sable-server.toml"]
         })
@@ -1094,6 +1096,8 @@ pub(crate) mod tests {
         let item = modded.items.by_id[0].ok_or("item")?;
         assert_eq!(item.registry_key, "test:slab");
         assert_eq!(item.components.len(), 2);
+        assert!(pumpkin_data::mods::item_has_tag(item, "test:brush"));
+        assert!(!pumpkin_data::mods::item_has_tag(item, "test:none"));
         let glue = modded.entities.by_id[0].ok_or("entity")?;
         assert_eq!(
             (glue.width(), glue.height(), glue.eye_height),
