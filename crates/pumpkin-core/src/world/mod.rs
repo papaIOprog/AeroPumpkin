@@ -6720,21 +6720,19 @@ impl World {
         Self::clip_outline_shapes(self.get_block_state(block_pos), block_pos, from, to)
     }
 
-    fn ray_outline_check(
-        &self,
+    fn ray_outline_check_blocks<A: pumpkin_world::world::BlockAccessor + ?Sized>(
+        blocks: &A,
         block_pos: &BlockPos,
         from: Vector3<f64>,
         to: Vector3<f64>,
     ) -> (bool, Option<BlockDirection>) {
-        if let Some((dir, _)) = self.ray_outline_check_detailed(block_pos, from, to) {
+        let state = blocks.get_block_state(block_pos);
+        if let Some((dir, _)) = Self::clip_outline_shapes(state, block_pos, from, to) {
             (true, Some(dir))
+        } else if state.outline_shapes.is_empty() {
+            (true, None)
         } else {
-            let state = self.get_block_state(block_pos);
-            if state.outline_shapes.is_empty() {
-                (true, None)
-            } else {
-                (false, None)
-            }
+            (false, None)
         }
     }
 
@@ -6940,6 +6938,17 @@ impl World {
         end_pos: Vector3<f64>,
         hit_check: impl Fn(&BlockPos, &Arc<Self>) -> bool,
     ) -> Option<(BlockPos, BlockDirection)> {
+        Self::raycast_blocks(self.as_ref(), start_pos, end_pos, |pos, _| {
+            hit_check(pos, self)
+        })
+    }
+
+    pub(crate) fn raycast_blocks<A: pumpkin_world::world::BlockAccessor + ?Sized>(
+        blocks: &A,
+        start_pos: Vector3<f64>,
+        end_pos: Vector3<f64>,
+        hit_check: impl Fn(&BlockPos, &A) -> bool,
+    ) -> Option<(BlockPos, BlockDirection)> {
         if start_pos == end_pos {
             return None;
         }
@@ -6950,8 +6959,8 @@ impl World {
 
         let mut block = BlockPos::floored(from.x, from.y, from.z);
 
-        if hit_check(&block, self) {
-            let (collision, direction) = self.ray_outline_check(&block, from, to);
+        if hit_check(&block, blocks) {
+            let (collision, direction) = Self::ray_outline_check_blocks(blocks, &block, from, to);
             if let Some(dir) = direction
                 && collision
             {
@@ -7033,8 +7042,9 @@ impl World {
                 }
             };
 
-            if hit_check(&block, self) {
-                let (collision, direction) = self.ray_outline_check(&block, from, to);
+            if hit_check(&block, blocks) {
+                let (collision, direction) =
+                    Self::ray_outline_check_blocks(blocks, &block, from, to);
                 if collision {
                     if let Some(dir) = direction {
                         return Some((block, dir));
