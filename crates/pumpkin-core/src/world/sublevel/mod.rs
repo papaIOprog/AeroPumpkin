@@ -13,6 +13,7 @@
 
 pub mod aero;
 pub mod attachment;
+mod magnet;
 pub mod sable;
 mod spring;
 
@@ -2358,6 +2359,7 @@ impl World {
     /// [`World::handle_impacts`].
     pub fn tick_sublevels(self: &Arc<Self>) {
         let springs = self.spring_links();
+        let magnets = self.magnet_pairs();
         let (dirty, requests, step, news) = {
             let mut manager = self.lock_sublevels();
             self.has_sublevels
@@ -2374,6 +2376,7 @@ impl World {
                 });
             }
             manager.set_springs(&springs.links);
+            manager.physics.set_magnets(&magnets);
             let (requests, step) = manager.step_physics();
             (
                 manager.take_dirty(),

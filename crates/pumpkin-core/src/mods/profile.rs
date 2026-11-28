@@ -846,6 +846,14 @@ pub(crate) mod tests {
             "simulated:gimbal_sensor",
             &[&[("axis", "x")], &[("axis", "z")]],
         ),
+        (
+            "simulated:redstone_magnet",
+            &[
+                &[("facing", "east"), ("powered", "true")],
+                &[("facing", "west"), ("powered", "false")],
+                &[("facing", "up"), ("powered", "true")],
+            ],
+        ),
     ];
 
     /// A dump of one modded block, item and entity type over a stub of

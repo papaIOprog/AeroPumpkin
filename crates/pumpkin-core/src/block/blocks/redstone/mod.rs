@@ -140,6 +140,19 @@ fn get_strong_power(
         .get_strong_redstone_power(block, world, pos, state, side)
 }
 
+/// `Level.getBestNeighborSignal`: the strongest signal the blocks beside
+/// `pos` give it.
+#[must_use]
+pub fn best_neighbor_signal(world: &World, pos: &BlockPos) -> u8 {
+    let mut best = 0;
+    for side in BlockDirection::all() {
+        let at = pos.offset(side.to_offset());
+        let (block, state) = world.get_block_and_state(&at);
+        best = best.max(get_redstone_power(block, state, world, &at, side));
+    }
+    best
+}
+
 pub fn block_receives_redstone_power(world: &World, pos: &BlockPos) -> bool {
     for facing in BlockDirection::all() {
         let neighbor_pos = pos.offset(facing.to_offset());
