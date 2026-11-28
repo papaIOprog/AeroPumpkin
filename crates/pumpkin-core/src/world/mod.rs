@@ -6353,10 +6353,17 @@ impl World {
             // Drop the chunk's map once its last block entity is gone.
             self.block_entities
                 .remove_if(&chunk_pos, |_, entities| entities.is_empty());
-            self.level.read_chunk_sync(&chunk_pos, |chunk| {
-                chunk.mark_dirty(true);
-            });
         }
+        // What the chunk kept of it goes too: left there, the next lookup
+        // would bring the entity back under whatever block comes next.
+        self.level.read_chunk_sync(&chunk_pos, |chunk| {
+            chunk
+                .pending_block_entities
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .remove(block_pos);
+            chunk.mark_dirty(true);
+        });
     }
 
     fn migrate_pending_block_entities(&self, chunk_pos: Vector2<i32>) {
