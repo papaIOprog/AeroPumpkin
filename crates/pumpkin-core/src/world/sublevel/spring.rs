@@ -19,14 +19,24 @@ use crate::mods::simulated::directional_axis::facing;
 use crate::mods::simulated::spring::{self, Size, SpringBlockEntity};
 
 /// The springs of one tick: those on sub-levels, as the physics takes
-/// them, and all in the plotyard, whose tick nobody else runs.
+/// them, and the springs they were made from.
 #[derive(Default)]
 pub(super) struct Springs {
     pub links: Vec<Spring>,
     /// The springs `links` were made from, in that order.
     fed: Vec<Arc<dyn BlockEntity>>,
-    /// Every spring parked in the plotyard, `fed` included.
-    parked: Vec<Arc<dyn BlockEntity>>,
+}
+
+impl Springs {
+    /// What the physics came to of the springs: how long each has been
+    /// stretched past what takes to snap.
+    pub(super) fn stepped(&self, snapping: &[f32]) {
+        for (entity, time) in self.fed.iter().zip(snapping) {
+            if let Some(spring) = SpringBlockEntity::of(entity) {
+                spring.set_snapping_time(f64::from(*time));
+            }
+        }
+    }
 }
 
 impl World {
@@ -139,7 +149,6 @@ impl World {
                 if !SubLevelManager::is_plot_chunk(position.chunk_position()) {
                     continue;
                 }
-                springs.parked.push(Arc::clone(entity));
                 let Some(sublevel) = manager.containing(&position) else {
                     continue;
                 };
@@ -175,11 +184,9 @@ impl World {
                 }
                 let state = self.get_block_state_id(&position);
                 let partner_state = self.get_block_state_id(&partner_position);
-                let (Some(points), Some(size), Some(partner_points)) = (
-                    facing(state),
-                    Size::of(state),
-                    facing(partner_state),
-                ) else {
+                let (Some(points), Some(size), Some(partner_points)) =
+                    (facing(state), Size::of(state), facing(partner_state))
+                else {
                     continue;
                 };
                 let Some(pivot) = manager.pivot_of(sublevel) else {
@@ -221,19 +228,6 @@ impl World {
             }
         }
         springs
-    }
-
-    /// What the physics came to of the springs, and `SpringBlockEntity.tick`
-    /// for those in the plotyard, where no chunk ticks them.
-    pub(super) fn springs_stepped(self: &Arc<Self>, springs: &Springs, snapping: &[f32]) {
-        for (entity, time) in springs.fed.iter().zip(snapping) {
-            if let Some(spring) = SpringBlockEntity::of(entity) {
-                spring.set_snapping_time(f64::from(*time));
-            }
-        }
-        for entity in &springs.parked {
-            entity.tick(self);
-        }
     }
 }
 

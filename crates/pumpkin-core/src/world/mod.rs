@@ -1565,8 +1565,9 @@ impl World {
             *guard = raids;
         };
 
+        let ticking_chunks = self.ticking_chunks();
         let t_chunks = std::time::Instant::now();
-        self.tick_chunks(server);
+        self.tick_chunks(server, &ticking_chunks);
         let chunk_elapsed = t_chunks.elapsed();
 
         let handle = server.runtime.clone();
@@ -1662,14 +1663,14 @@ impl World {
         self.entity_tracker.update_all(self);
 
         let mut block_entities: Vec<Arc<dyn BlockEntity>> = Vec::new();
-        if self.block_entities.len() < active_chunks.len() {
+        if self.block_entities.len() < ticking_chunks.len() {
             for chunk_block_entities in &self.block_entities {
-                if active_chunks.contains(chunk_block_entities.key()) {
+                if ticking_chunks.contains(chunk_block_entities.key()) {
                     block_entities.extend(chunk_block_entities.values().cloned());
                 }
             }
         } else {
-            for chunk_pos in active_chunks.iter() {
+            for chunk_pos in &ticking_chunks {
                 if let Some(chunk_block_entities) = self.block_entities.get(chunk_pos) {
                     block_entities.extend(chunk_block_entities.values().cloned());
                 }
@@ -1977,8 +1978,24 @@ impl World {
         }
     }
 
+    /// The chunks whose blocks and block entities tick: those around the
+    /// players, and those the sub-levels park their blocks in, so that what
+    /// a contraption carries keeps working.
+    fn ticking_chunks(&self) -> FxHashSet<Vector2<i32>> {
+        let active = self
+            .active_chunks
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut chunks = active.clone();
+        self.sublevels
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .add_plot_chunks(&mut chunks);
+        chunks
+    }
+
     #[expect(clippy::too_many_lines)]
-    pub fn tick_chunks(self: &Arc<Self>, server: &Arc<Server>) {
+    pub fn tick_chunks(self: &Arc<Self>, server: &Arc<Server>, ticking: &FxHashSet<Vector2<i32>>) {
         const BATCH_SIZE: usize = 32;
         const INHABITED_TIME_BATCH_SIZE: usize = 1024;
         let random_tick_speed = self.level_info.load().game_rules.random_tick_speed;
@@ -1987,7 +2004,7 @@ impl World {
             .active_chunks
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let tick_data = self.level.get_tick_data(&active_chunks, random_tick_speed);
+        let tick_data = self.level.get_tick_data(ticking, random_tick_speed);
         let handle = server.runtime.clone();
 
         // 1. Parallel Block Ticks via Rayon

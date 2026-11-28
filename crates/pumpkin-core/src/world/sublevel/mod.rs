@@ -113,6 +113,8 @@ struct SubLevel {
     /// Set once the parked chunks hold the content and can be sent.
     ready: bool,
     last_pose: sable::Pose,
+    /// Where it was a tick before `last_pose`, for what reads its motion.
+    previous_pose: sable::Pose,
     networked_pose: sable::Pose,
     stop_sent: bool,
     tracking: FxHashSet<Uuid>,
@@ -785,7 +787,16 @@ impl SubLevelManager {
                 pivot.z - half + width - 1,
             ],
             ready: false,
-            last_pose: sable::Pose::default(),
+            last_pose: sable::Pose {
+                position: [pose.x, pose.y, pose.z],
+                orientation: [0.0, 0.0, 0.0, 1.0],
+                rotation_point: [f64::from(pivot.x), f64::from(pivot.y), f64::from(pivot.z)],
+            },
+            previous_pose: sable::Pose {
+                position: [pose.x, pose.y, pose.z],
+                orientation: [0.0, 0.0, 0.0, 1.0],
+                rotation_point: [f64::from(pivot.x), f64::from(pivot.y), f64::from(pivot.z)],
+            },
             networked_pose: sable::Pose::default(),
             stop_sent: false,
             tracking: FxHashSet::default(),
@@ -827,6 +838,15 @@ impl SubLevelManager {
         let pivot = plot_center_block(center).to_f64() + pivot_offset;
         let pose_f32 = pose.to_f32_lossy();
         let id = self.physics.spawn([pose_f32.x, pose_f32.y, pose_f32.z]);
+        let pose = sable::Pose {
+            position: [
+                f64::from(pose_f32.x),
+                f64::from(pose_f32.y),
+                f64::from(pose_f32.z),
+            ],
+            orientation: [0.0, 0.0, 0.0, 1.0],
+            rotation_point: [pivot.x, pivot.y, pivot.z],
+        };
         self.levels.push(SubLevel {
             id,
             uuid: Uuid::new_v4(),
@@ -837,7 +857,8 @@ impl SubLevelManager {
             from_anchor: pivot_offset,
             bounds: parked,
             ready: false,
-            last_pose: sable::Pose::default(),
+            last_pose: pose,
+            previous_pose: pose,
             networked_pose: sable::Pose::default(),
             stop_sent: false,
             tracking: FxHashSet::default(),
@@ -1488,13 +1509,9 @@ impl SubLevelManager {
     /// The sub-level whose parked content holds `block`, if any.
     #[must_use]
     pub fn containing(&self, block: &BlockPos) -> Option<u32> {
-        let [x, y, z] = [block.0.x, block.0.y, block.0.z];
         self.levels
             .iter()
-            .find(|level| {
-                let [x0, y0, z0, x1, y1, z1] = level.bounds;
-                x >= x0 && x <= x1 && y >= y0 && y <= y1 && z >= z0 && z <= z1
-            })
+            .find(|level| holds(level.bounds, block))
             .map(|level| level.id)
     }
 
@@ -1552,16 +1569,35 @@ impl SubLevelManager {
         );
         let plot = Self::plot_of_chunk(chunk)?;
         let level = self.levels.iter().find(|level| level.plot == plot)?;
-        let pivot = level.pivot;
-        let pose = &level.last_pose;
-        // The same mapping the client renders with: the pivot's world
-        // position plus the offset from it, turned by the pose.
-        let offset = rotate(pose.orientation, position - pivot);
-        Some(Vector3::new(
-            pose.position[0] + offset.x,
-            pose.position[1] + offset.y,
-            pose.position[2] + offset.z,
-        ))
+        Some(place(&level.last_pose, level.pivot, position))
+    }
+
+    /// Where the block `block` of a sub-level's parked content is in the
+    /// world now and where it was a tick ago, the middle of the block each
+    /// time, and which way the sub-level is turned now: Sable's
+    /// `logicalPose` and `lastPose`, for what reads a sub-level's motion.
+    #[must_use]
+    pub fn motion_of(&self, block: &BlockPos) -> Option<Motion> {
+        let level = self
+            .levels
+            .iter()
+            .find(|level| level.ready && holds(level.bounds, block))?;
+        let now = self.pose_of(level.id)?;
+        let middle = block.to_centered_f64();
+        Some(Motion {
+            now: place(&now, level.pivot, middle),
+            before: place(&level.previous_pose, level.pivot, middle),
+            orientation: now.orientation,
+        })
+    }
+
+    /// Adds the chunks sub-levels park their blocks in to `chunks`: what a
+    /// contraption carries keeps ticking there, blocks and block entities
+    /// both, as it would standing in the world.
+    pub fn add_plot_chunks(&self, chunks: &mut FxHashSet<Vector2<i32>>) {
+        for level in self.levels.iter().filter(|level| level.ready) {
+            chunks.extend(level.chunks.iter().copied());
+        }
     }
 
     /// Hands sub-level `id` its content once its blocks are parked; the
@@ -1785,6 +1821,7 @@ impl SubLevelManager {
                 continue;
             };
             let pose = pose_from_body(body, &level.pivot);
+            level.previous_pose = level.last_pose;
             level.last_pose = pose;
             if !level.ready {
                 continue;
@@ -2016,6 +2053,33 @@ fn ground_chunks([[x0, _, z0], [x1, _, z1]]: [[f64; 3]; 2]) -> impl Iterator<Ite
     x_chunks.flat_map(move |x| z_chunks.clone().map(move |z| Vector2::new(x, z)))
 }
 
+/// Whether the parked `bounds` hold `block`.
+const fn holds([x0, y0, z0, x1, y1, z1]: [i32; 6], block: &BlockPos) -> bool {
+    let [x, y, z] = [block.0.x, block.0.y, block.0.z];
+    x >= x0 && x <= x1 && y >= y0 && y <= y1 && z >= z0 && z <= z1
+}
+
+/// Where a point of a sub-level's plot is in the world under `pose`: the
+/// same mapping the client renders with, the pivot's world position plus
+/// the offset from it, turned by the pose.
+fn place(pose: &sable::Pose, pivot: Vector3<f64>, position: Vector3<f64>) -> Vector3<f64> {
+    let offset = rotate(pose.orientation, position - pivot);
+    Vector3::new(
+        pose.position[0] + offset.x,
+        pose.position[1] + offset.y,
+        pose.position[2] + offset.z,
+    )
+}
+
+/// A block of a sub-level in the world, now and a tick ago, with the
+/// sub-level's orientation as a quaternion `(x, y, z, w)`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Motion {
+    pub now: Vector3<f64>,
+    pub before: Vector3<f64>,
+    pub orientation: [f32; 4],
+}
+
 fn find_player(players: &[Arc<Player>], uuid: Uuid) -> Option<&Arc<Player>> {
     players.iter().find(|player| player.gameprofile.id == uuid)
 }
@@ -2211,7 +2275,7 @@ fn pose_from_body(body: &BodySnapshot, pivot: &Vector3<f64>) -> sable::Pose {
 }
 
 /// Turns `vector` by the quaternion `(x, y, z, w)`.
-fn rotate(quaternion: [f32; 4], vector: Vector3<f64>) -> Vector3<f64> {
+pub(crate) fn rotate(quaternion: [f32; 4], vector: Vector3<f64>) -> Vector3<f64> {
     let [x, y, z, w] = quaternion.map(f64::from);
     let axis = Vector3::new(x, y, z);
     let twice = axis.cross(&vector) * 2.0;
@@ -2333,7 +2397,7 @@ impl World {
             self.remove_sublevel(*id);
         }
         self.handle_impacts(&step.impacts);
-        self.springs_stepped(&springs, &step.snapping);
+        springs.stepped(&step.snapping);
         self.lock_sublevels().sync(self, &step.bodies);
         self.step_disassemblies();
         self.tell_staff_news(news);
@@ -4206,6 +4270,14 @@ impl World {
     /// Whether `player` tracks the sub-level whose plot contains `chunk`.
     pub fn player_tracks_sublevel_chunk(&self, player: Uuid, chunk: Vector2<i32>) -> bool {
         self.lock_sublevels().player_tracks_chunk(player, chunk)
+    }
+
+    /// Where the sub-level parked over `block` is now and a tick ago, and
+    /// which way it is turned: Sable's `logicalPose` and `lastPose`, for
+    /// what reads a sub-level's motion.
+    #[must_use]
+    pub fn sublevel_motion(&self, block: &BlockPos) -> Option<Motion> {
+        self.lock_sublevels().motion_of(block)
     }
 
     /// Converts a player-reported position in sub-level-local (parked)
