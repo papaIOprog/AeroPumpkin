@@ -314,10 +314,10 @@ pub fn block_entity_from_nbt(nbt: &NbtCompound) -> Option<Arc<dyn BlockEntity>> 
         potent_sulfur::PotentSulfurBlockEntity::ID => Some(Arc::new(
             potent_sulfur::PotentSulfurBlockEntity::from_nbt(nbt, pos),
         )),
-        // A mod's block entity: nothing of it is run, nothing of it lost.
-        id if !id.starts_with("minecraft:") => {
-            Some(Arc::new(foreign::ForeignBlockEntity::from_nbt(nbt, pos)))
-        }
+        // A mod's block entity: what Pumpkin ports of it runs; of the
+        // rest nothing is run and nothing lost.
+        id if !id.starts_with("minecraft:") => crate::mods::block_entity_from_nbt(id, nbt, pos)
+            .or_else(|| Some(Arc::new(foreign::ForeignBlockEntity::from_nbt(nbt, pos)))),
         _ => None,
     }
 }
@@ -349,12 +349,14 @@ pub fn create_block_entity(
     if let Some(kind) = pumpkin_data::mods::block_entity_type(block_entity_type_id)
         && !BLOCK_ENTITY_TYPES.contains(&kind)
     {
-        return Some(Arc::new(foreign::ForeignBlockEntity::new(
-            kind,
-            block_entity_type_id,
-            NbtCompound::new(),
-            position,
-        )));
+        return crate::mods::create_block_entity(kind, position).or_else(|| {
+            Some(Arc::new(foreign::ForeignBlockEntity::new(
+                kind,
+                block_entity_type_id,
+                NbtCompound::new(),
+                position,
+            )))
+        });
     }
     let name = BLOCK_ENTITY_TYPES.get(block_entity_type_id as usize)?;
     match *name {

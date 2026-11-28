@@ -459,16 +459,7 @@ pub fn drop_loot(
     experience: bool,
     params: &LootContextParameters,
 ) {
-    let key = format!("minecraft:blocks/{}", block.name);
-    // Vanilla's tables end where the mods' blocks begin: with no table of
-    // its own, a mod's block drops itself, as nearly all of them do.
-    let items = world.get_loot_table(&key).map_or_else(
-        || own_item_drop(block, params),
-        |loot_table| {
-            let seed: i64 = rand::random();
-            crate::world::loot::generate_loot_from_handle(&loot_table, seed, params)
-        },
-    );
+    let items = block_drops(world, block, params);
     if !items.is_empty() {
         let mut event = crate::plugin::block::block_drop_item::BlockDropItemEvent {
             block_pos: *pos,
@@ -518,6 +509,21 @@ pub fn drop_loot(
             }
         }
     }
+}
+
+/// What breaking `block` leaves under `params`: what its loot table
+/// gives, and for a mod's block with no table of its own, the block itself.
+pub fn block_drops(world: &World, block: &Block, params: &LootContextParameters) -> Vec<ItemStack> {
+    let key = format!("minecraft:blocks/{}", block.name);
+    // Vanilla's tables end where the mods' blocks begin: with no table of
+    // its own, a mod's block drops itself, as nearly all of them do.
+    world.get_loot_table(&key).map_or_else(
+        || own_item_drop(block, params),
+        |loot_table| {
+            let seed: i64 = rand::random();
+            crate::world::loot::generate_loot_from_handle(&loot_table, seed, params)
+        },
+    )
 }
 
 /// The block's own item, for a mod's block Pumpkin has no loot table for:

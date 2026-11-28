@@ -1106,6 +1106,8 @@ impl JavaClient {
                     crate::mods::simulated::handle::update_holding(player, payload.data);
                 } else if channel_str == crate::mods::simulated::ASSEMBLE {
                     crate::mods::simulated::physics_assembler::assemble(player, payload.data);
+                } else if channel_str == crate::mods::simulated::PLACE_SPRING {
+                    crate::mods::simulated::spring::place(player, payload.data);
                 } else if channel_str == crate::mods::simulated::PHYSICS_STAFF_DRAG
                     && let Some(drag) =
                         crate::mods::simulated::physics_staff::read_drag(payload.data)

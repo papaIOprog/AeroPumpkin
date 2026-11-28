@@ -1,13 +1,15 @@
 //! Pumpkin's port of Simulated, the physics half of Create: Aeronautics.
 //!
 //! Its physics assembler, its two ways of holding blocks together, its
-//! handles and its creative physics staff. Simulated's other content is
-//! what the profile makes of it: real to the clients, inert here.
+//! handles, its springs and its creative physics staff. Simulated's other
+//! content is what the profile makes of it: real to the clients, inert
+//! here.
 
 pub mod handle;
 pub mod honey_glue;
 pub mod physics_assembler;
 pub mod physics_staff;
+pub mod spring;
 
 use crate::item::registry::ItemRegistry;
 
@@ -38,15 +40,49 @@ pub const HONEY_GLUE_SYNC: &str = "simulated:honey_glue_sync";
 pub const UPDATE_PLAYER_HANDLE: &str = "simulated:update_player_handle";
 /// `S:ClientboundPlayersHoldingHandlePacket`: who holds a handle.
 pub const PLAYERS_HOLDING_HANDLES: &str = "simulated:players_holding_handles";
+/// `S:PlaceSpringPacket`: the player linked two blocks with a spring.
+pub const PLACE_SPRING: &str = "simulated:place_spring";
 
 /// Registers the behaviours of Simulated's blocks.
 pub fn register_blocks(blocks: &mut crate::block::registry::BlockRegistry) {
     blocks.register(physics_assembler::PhysicsAssemblerBlock);
     blocks.register(handle::HandleBlock);
+    blocks.register(spring::SpringBlock);
 }
 
 /// Registers the behaviours of Simulated's items.
 pub fn register_items(items: &mut ItemRegistry) {
     items.register(honey_glue::HoneyGlueItem);
     items.register(physics_staff::PhysicsStaffItem);
+    items.register(spring::SpringItem);
+}
+
+/// The block entity of the mod's type `kind` (`namespace:path`) whose
+/// logic Pumpkin runs, as a new one at `position`; `None` for any other.
+pub(crate) fn create_block_entity(
+    kind: &str,
+    position: pumpkin_util::math::position::BlockPos,
+) -> Option<std::sync::Arc<dyn crate::block::entities::BlockEntity>> {
+    match kind {
+        spring::ENTITY => Some(std::sync::Arc::new(spring::SpringBlockEntity::new(
+            position,
+        ))),
+        _ => None,
+    }
+}
+
+/// The same from the NBT a chunk or a move kept of it.
+pub(crate) fn block_entity_from_nbt(
+    kind: &str,
+    nbt: &pumpkin_nbt::compound::NbtCompound,
+    position: pumpkin_util::math::position::BlockPos,
+) -> Option<std::sync::Arc<dyn crate::block::entities::BlockEntity>> {
+    match kind {
+        spring::ENTITY => Some(std::sync::Arc::new(
+            <spring::SpringBlockEntity as crate::block::entities::BlockEntity>::from_nbt(
+                nbt, position,
+            ),
+        )),
+        _ => None,
+    }
 }

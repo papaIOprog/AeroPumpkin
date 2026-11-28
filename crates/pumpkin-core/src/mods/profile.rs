@@ -809,6 +809,14 @@ pub(crate) mod tests {
                 &[("facing", "down"), ("axis_along_first", "false")],
             ],
         ),
+        (
+            "simulated:spring",
+            &[
+                &[("facing", "north"), ("size", "medium")],
+                &[("facing", "east"), ("size", "large")],
+                &[("facing", "up"), ("size", "small")],
+            ],
+        ),
     ];
 
     /// A dump of one modded block, item and entity type over a stub of

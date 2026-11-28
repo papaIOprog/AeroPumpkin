@@ -14,6 +14,7 @@
 pub mod aero;
 pub mod attachment;
 pub mod sable;
+mod spring;
 
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -28,7 +29,7 @@ use pumpkin_protocol::java::client::play::{
 use pumpkin_protocol::ser::NetworkWriteExt;
 use pumpkin_protocol::{ClientPacket, MultiVersionJavaPacket};
 use pumpkin_sublevel::{
-    AeroInfo, Air, Alignment, BodySnapshot, Content, Impact, ImpactTarget, Pull, Step,
+    AeroInfo, Air, Alignment, BodySnapshot, Content, Impact, ImpactTarget, Pull, Spring, Step,
     SurroundingsRequest, Voxel,
 };
 use pumpkin_util::math::vector2::Vector2;
@@ -1002,6 +1003,12 @@ impl SubLevelManager {
         self.physics.set_pulls(pulls);
     }
 
+    /// Sets the springs of the sub-levels for this tick: what
+    /// [`pumpkin_sublevel::SubLevelSystem::set_springs`] takes.
+    pub fn set_springs(&mut self, springs: &[Spring]) {
+        self.physics.set_springs(springs);
+    }
+
     /// Steers sub-level `id` to `alignment` until told otherwise.
     pub fn set_alignment(&mut self, id: u32, alignment: Option<Alignment>) -> bool {
         self.physics.set_alignment(id, alignment)
@@ -1060,6 +1067,19 @@ impl SubLevelManager {
         if let Some(level) = self.levels.iter_mut().find(|level| level.id == id) {
             level.ready = true;
         }
+    }
+
+    /// Whether a sub-level of this id exists.
+    #[must_use]
+    pub fn has(&self, id: u32) -> bool {
+        self.levels.iter().any(|level| level.id == id)
+    }
+
+    /// The uuid the clients know the sub-level parked over `block` by.
+    #[must_use]
+    pub fn uuid_at(&self, block: &BlockPos) -> Option<Uuid> {
+        let id = self.containing(block)?;
+        Some(self.levels.iter().find(|level| level.id == id)?.uuid)
     }
 
     /// Players still tracking sub-level `id`, for telling them it is gone.
@@ -2269,9 +2289,11 @@ impl World {
 
     /// Steps sub-levels and syncs every client: sub-levels whose blocks were
     /// edited are read again, world that has gone missing around a body is
-    /// sampled by [`World::load_sublevel_surroundings`], and what the bodies
-    /// hit is dealt with by [`World::handle_impacts`].
+    /// sampled by [`World::load_sublevel_surroundings`], the springs on the
+    /// sub-levels pull on them, and what the bodies hit is dealt with by
+    /// [`World::handle_impacts`].
     pub fn tick_sublevels(self: &Arc<Self>) {
+        let springs = self.spring_links();
         let (dirty, requests, step, news) = {
             let mut manager = self.lock_sublevels();
             self.has_sublevels
@@ -2287,6 +2309,7 @@ impl World {
                         .map(|player| player.eye_position())
                 });
             }
+            manager.set_springs(&springs.links);
             let (requests, step) = manager.step_physics();
             (
                 manager.take_dirty(),
@@ -2310,6 +2333,7 @@ impl World {
             self.remove_sublevel(*id);
         }
         self.handle_impacts(&step.impacts);
+        self.springs_stepped(&springs, &step.snapping);
         self.lock_sublevels().sync(self, &step.bodies);
         self.step_disassemblies();
         self.tell_staff_news(news);
@@ -3533,8 +3557,9 @@ impl World {
         nbt.put_int("y", position.0.y);
         nbt.put_int("z", position.0.z);
         if let Some(restored) = block_entity_from_nbt(&nbt) {
-            self.add_block_entity(restored);
+            self.add_block_entity(Arc::clone(&restored));
             self.add_block_entity_nbt(position, &nbt);
+            self.spring_moved(&restored, &position);
         }
     }
 

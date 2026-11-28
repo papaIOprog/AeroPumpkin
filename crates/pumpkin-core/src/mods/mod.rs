@@ -16,7 +16,10 @@ use std::path::Path;
 use std::sync::OnceLock;
 
 use pumpkin_config::ModsConfig;
+use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::{Block, BlockId, item::Item};
+use pumpkin_nbt::compound::NbtCompound;
+use pumpkin_util::math::position::BlockPos;
 use tracing::{error, info, warn};
 
 /// The installed profile, with what was installed with it.
@@ -102,6 +105,31 @@ pub fn register_blocks(blocks: &mut crate::block::registry::BlockRegistry) {
 pub fn register_items(items: &mut crate::item::registry::ItemRegistry) {
     create::register_items(items);
     simulated::register_items(items);
+}
+
+/// Whether `stack` holds the item `name` (`namespace:path`) the profile
+/// knows.
+#[must_use]
+pub(crate) fn is_item(stack: &ItemStack, name: &str) -> bool {
+    Item::from_registry_key(name).is_some_and(|item| item.id == stack.item.id)
+}
+
+/// The block entity of a mod's type `kind` whose logic Pumpkin runs, as a
+/// new one at `position`; `None` for any other type.
+pub(crate) fn create_block_entity(
+    kind: &str,
+    position: BlockPos,
+) -> Option<std::sync::Arc<dyn crate::block::entities::BlockEntity>> {
+    simulated::create_block_entity(kind, position)
+}
+
+/// The same from the NBT a chunk or a move kept of it.
+pub(crate) fn block_entity_from_nbt(
+    kind: &str,
+    nbt: &NbtCompound,
+    position: BlockPos,
+) -> Option<std::sync::Arc<dyn crate::block::entities::BlockEntity>> {
+    simulated::block_entity_from_nbt(kind, nbt, position)
 }
 
 /// Whether the installed profile shows content of the mod `namespace`.

@@ -9,7 +9,6 @@
 use std::sync::Arc;
 
 use pumpkin_data::block_properties::{Axis, HorizontalFacing};
-use pumpkin_data::item::Item;
 use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_data::{Block, BlockDirection, BlockId, BlockState, BlockStateId, FacingExt, mods};
 use pumpkin_util::math::position::BlockPos;
@@ -23,6 +22,7 @@ use crate::block::{
     UpdateEntityMovementAfterFallOnArgs, UseWithItemArgs, bounce_entity_after_fall,
 };
 use crate::entity::EntityBase;
+use crate::mods::is_item;
 use crate::world::World;
 
 /// The sixteen dye colours sails come in.
@@ -352,10 +352,6 @@ fn dye_colour(stack: &pumpkin_data::item_stack::ItemStack) -> Option<&'static st
 
 fn is_shears(stack: &pumpkin_data::item_stack::ItemStack) -> bool {
     is_item(stack, "minecraft:shears")
-}
-
-fn is_item(stack: &pumpkin_data::item_stack::ItemStack, name: &str) -> bool {
-    Item::from_registry_key(name).is_some_and(|item| item.id == stack.item.id)
 }
 
 /// The family's blocks by colour.

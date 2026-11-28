@@ -8,7 +8,6 @@
 use std::sync::Arc;
 
 use pumpkin_data::block_properties::Axis;
-use pumpkin_data::item::Item;
 use pumpkin_data::tag::Taggable;
 use pumpkin_data::{
     Block, BlockDirection, BlockId, BlockState, BlockStateId, HorizontalFacingExt, mods,
@@ -25,6 +24,7 @@ use crate::block::{
 };
 use crate::entity::EntityBase;
 use crate::entity::player::Player;
+use crate::mods::is_item;
 use crate::mods::packets::{read_block_pos, write_uuid};
 use pumpkin_world::world::BlockAccessor;
 
@@ -265,10 +265,6 @@ fn supported(world: &dyn BlockAccessor, handle: &BlockPos, points: BlockDirectio
         .get_block_collision_shapes()
         .next()
         .is_some()
-}
-
-fn is_item(stack: &pumpkin_data::item_stack::ItemStack, name: &str) -> bool {
-    Item::from_registry_key(name).is_some_and(|item| item.id == stack.item.id)
 }
 
 const fn direction_name(direction: BlockDirection) -> &'static str {
