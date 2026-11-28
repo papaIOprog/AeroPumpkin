@@ -1685,7 +1685,12 @@ impl LivingEntity {
             .get_mob()
             .is_none_or(|mob| !mob.get_mob_entity().is_no_ai());
 
-        // Strider is the only entity that has canWalkOnFluid = false
+        let can_stand_on_fluid = || {
+            caller.get_mob().is_some_and(|mob| {
+                let world = self.entity.world.load();
+                mob.can_stand_on_fluid(world.get_fluid(&self.entity.block_pos.load()))
+            })
+        };
 
         if !effective_ai
             || caller
@@ -1694,7 +1699,7 @@ impl LivingEntity {
         {
         } else if (touching_water || self.entity.touching_lava.load(SeqCst))
             && should_swim_in_fluids
-            && self.entity.entity_type != &EntityType::STRIDER
+            && !can_stand_on_fluid()
         {
             self.travel_in_fluid(caller, touching_water);
         } else {

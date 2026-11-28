@@ -246,6 +246,10 @@ pub trait EntityBase: Send + Sync + std::any::Any {
     }
 
     fn remove_custom_nbt(&self, _removed: &[Box<str>]) {}
+
+    fn can_add_passenger(&self, _passenger: &dyn EntityBase) -> bool {
+        !self.get_entity().has_passengers()
+    }
     /// Called every tick for this entity.
     ///
     /// The `caller` parameter is a reference to the entity that initiated the tick.
@@ -2926,16 +2930,26 @@ impl Entity {
     }
 
     #[must_use]
-    pub fn is_submerged_in_water(&self) -> bool {
+    pub fn is_submerged_in(&self, fluid_to_match: &Fluid) -> bool {
         let pos = self.pos.load();
         let eye_y = pos.y + f64::from(self.entity_dimension.load().eye_height);
         let eye_pos = BlockPos::floored(pos.x, eye_y, pos.z);
         let world = self.world.load();
         let (fluid, state) = world.get_fluid_and_fluid_state(&eye_pos);
-        fluid.matches_type(&Fluid::WATER)
+        fluid.matches_type(fluid_to_match)
             && eye_y
                 <= f64::from(eye_pos.0.y)
                     + f64::from(world.get_fluid_height(&eye_pos, fluid, &state))
+    }
+
+    #[must_use]
+    pub fn is_above_shape(&self, shape: &BoundingBox, pos: &BlockPos) -> bool {
+        self.bounding_box.load().min.y > f64::from(pos.0.y) + shape.max.y - f64::from(1.0e-5f32)
+    }
+
+    #[must_use]
+    pub fn is_submerged_in_water(&self) -> bool {
+        self.is_submerged_in(&Fluid::WATER)
     }
 
     #[must_use]
@@ -2997,7 +3011,9 @@ impl Entity {
 
     #[must_use]
     pub fn is_on_fire(&self) -> bool {
-        self.fire_ticks.load(Ordering::Relaxed) > 0 || self.has_visual_fire.load(Ordering::Relaxed)
+        !self.is_fire_immune()
+            && (self.fire_ticks.load(Ordering::Relaxed) > 0
+                || self.has_visual_fire.load(Ordering::Relaxed))
     }
 
     pub fn get_horizontal_facing(&self) -> HorizontalFacing {
@@ -3913,6 +3929,12 @@ impl Entity {
             .and_then(Weak::upgrade)
     }
 
+    pub fn try_add_passenger(&self, vehicle: Arc<dyn EntityBase>, passenger: Arc<dyn EntityBase>) {
+        if vehicle.can_add_passenger(passenger.as_ref()) {
+            self.add_passenger(vehicle, passenger);
+        }
+    }
+
     #[expect(
         clippy::needless_pass_by_value,
         reason = "callers pass owned Arc for vehicle and passenger"
@@ -4203,7 +4225,11 @@ impl Entity {
             let fallback_pos =
                 Vector3::new(self.pos.load().x, vehicle_box.max.y, self.pos.load().z);
 
-            let searched = if is_water {
+            let dismount_pos = if let Some(pos) =
+                dyn_self.dismount_location_for_passenger(passenger_entity)
+            {
+                pos
+            } else if is_water {
                 fallback_pos
             } else {
                 // Vanilla checks Standing, Crouching, Swimming poses and their respective height checks
@@ -4294,9 +4320,6 @@ impl Entity {
                     }
                 }
             };
-            let dismount_pos = dyn_self
-                .dismount_location_for_passenger(passenger_entity)
-                .unwrap_or(searched);
 
             // Clean up any remaining reference to the dismounted passenger.
             passenger_entity.set_pos(dismount_pos);
