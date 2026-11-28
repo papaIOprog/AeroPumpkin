@@ -2,6 +2,7 @@
 //! content is what the profile makes of it: real to the clients, inert
 //! here.
 
+pub mod kinetics;
 pub mod super_glue;
 pub mod value_settings;
 pub mod wrench;
@@ -19,4 +20,15 @@ pub const VALUE_SETTINGS: &str = "create:value_settings";
 /// Registers the behaviours of Create's items.
 pub fn register_items(items: &mut ItemRegistry) {
     items.register(super_glue::SuperGlueItem);
+}
+
+/// Registers the behaviours of Create's blocks.
+pub fn register_blocks(blocks: &mut crate::block::registry::BlockRegistry) {
+    blocks.register(kinetics::blocks::ShaftBlock);
+    blocks.register(kinetics::blocks::CogWheelBlock);
+    blocks.register(kinetics::blocks::LargeCogWheelBlock);
+    blocks.register(kinetics::blocks::ClutchBlock);
+    blocks.register(kinetics::blocks::GearshiftBlock);
+    blocks.register(kinetics::blocks::GearboxBlock);
+    blocks.register(kinetics::blocks::CreativeMotorBlock);
 }

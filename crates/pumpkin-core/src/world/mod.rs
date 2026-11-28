@@ -282,6 +282,9 @@ pub struct World {
     /// Native sub-levels: rigid bodies carrying blocks and entities.
     /// Simulated sequentially on the tick thread, never on rayon.
     pub sublevels: std::sync::Mutex<sublevel::SubLevelManager>,
+    /// Create's kinetic networks, by the place of the generator that
+    /// started each.
+    pub kinetics: std::sync::Mutex<crate::mods::create::kinetics::Kinetics>,
     /// Whether any sub-level exists, refreshed each tick, so that block
     /// sets can skip the manager while none do.
     has_sublevels: std::sync::atomic::AtomicBool,
@@ -435,6 +438,7 @@ impl World {
             villager_poi: std::sync::Mutex::new(villager_poi::VillagerPoiStorage::default()),
             raids: std::sync::Mutex::new(raid::Raids::default()),
             sublevels: std::sync::Mutex::new(sublevel::SubLevelManager::with_air(sublevel_air)),
+            kinetics: std::sync::Mutex::new(crate::mods::create::kinetics::Kinetics::default()),
             has_sublevels: std::sync::atomic::AtomicBool::new(false),
             has_handles: std::sync::atomic::AtomicBool::new(false),
             dragon_fight,
@@ -1568,6 +1572,7 @@ impl World {
         let ticking_chunks = self.ticking_chunks();
         let t_chunks = std::time::Instant::now();
         self.tick_chunks(server, &ticking_chunks);
+        crate::mods::create::kinetics::tick(self);
         let chunk_elapsed = t_chunks.elapsed();
 
         let handle = server.runtime.clone();

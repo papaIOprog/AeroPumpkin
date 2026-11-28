@@ -82,9 +82,8 @@ pub fn turned(
         return BlockActionResult::Pass;
     }
     let turned = world.update_from_neighbor_shapes(rotated, position);
-    if turned != state {
-        world.set_block_state(position, turned, BlockFlags::NOTIFY_ALL);
-    }
+    // `KineticBlockEntity.switchToBlockState`, which any block takes.
+    super::kinetics::switch_to_block_state(world, position, turned);
     if world.get_block_state_id(position) != state {
         rotate_sound(world, position);
     }

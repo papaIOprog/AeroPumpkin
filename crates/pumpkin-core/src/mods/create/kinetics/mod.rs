@@ -1,0 +1,875 @@
+//! Create's kinetics: shafts, cogwheels and relays that turn together at
+//! one speed, driven by generators and held back by stress.
+//!
+//! Every kinetic block entity keeps its [`KineticData`]; the networks the
+//! blocks form are a world's [`Kinetics`]. The block side of the kinetics
+//! and the propagation of speed are in [`rotation`]. `C:` is
+//! `com.simibubi.create.content.kinetics`.
+
+pub mod blocks;
+pub mod rotation;
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use pumpkin_data::BlockDirection;
+use pumpkin_nbt::compound::NbtCompound;
+use pumpkin_nbt::tag::NbtTag;
+use pumpkin_util::math::position::BlockPos;
+use pumpkin_world::tick::TickPriority;
+use pumpkin_world::world::BlockFlags;
+
+use crate::block::entities::BlockEntity;
+use crate::world::World;
+
+/// `CKinetics.maxRotationSpeed`: the fastest anything may turn, in RPM;
+/// a block that would be turned faster breaks.
+pub const MAX_ROTATION_SPEED: f32 = 256.0;
+/// `CKinetics.kineticValidationFrequency`: ticks between a block's
+/// checking that what turns it is still there.
+pub(crate) const VALIDATION_FREQUENCY: i32 = 60;
+/// `RotationPropagator.MAX_FLICKER_SCORE`: a block whose speed changed
+/// this often of late breaks rather than flip once more.
+const MAX_FLICKER_SCORE: u32 = 128;
+/// `GearshiftBlock.tick`'s re-attachment: a tick later, before all.
+const REATTACH_DELAY: u8 = 1;
+
+/// What a `KineticBlockEntity` remembers: how fast it turns and where it
+/// gets that from, and what its network gives and costs.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct KineticData {
+    /// `speed`, in RPM; negative the other way round.
+    pub speed: f32,
+    /// `source`: the neighbour it gets its speed from.
+    pub source: Option<BlockPos>,
+    /// `network`: the id of the network it is in, the place of the
+    /// generator that started it.
+    pub network: Option<i64>,
+    pub over_stressed: bool,
+    pub capacity: f32,
+    pub stress: f32,
+    pub network_size: i32,
+    pub last_stress: f32,
+    pub last_capacity: f32,
+    /// `updateSpeed`: the block has yet to look for what turns it.
+    pub update_speed: bool,
+    pub network_dirty: bool,
+    pub flicker_tally: u32,
+    pub validation_countdown: i32,
+    /// `validateKinetics` is due on the next pass.
+    pub validate: bool,
+    /// `initialize` has yet to join the block to its saved network.
+    pub unjoined: bool,
+}
+
+impl Default for KineticData {
+    fn default() -> Self {
+        Self {
+            speed: 0.0,
+            source: None,
+            network: None,
+            over_stressed: false,
+            capacity: 0.0,
+            stress: 0.0,
+            network_size: 0,
+            last_stress: 0.0,
+            last_capacity: 0.0,
+            update_speed: true,
+            network_dirty: false,
+            flicker_tally: 0,
+            validation_countdown: 0,
+            validate: false,
+            unjoined: true,
+        }
+    }
+}
+
+/// A block entity's [`KineticData`].
+pub type KineticCell = Mutex<KineticData>;
+
+/// What a block entity brings to the kinetics: `KineticBlockEntity`, and
+/// for a generator `GeneratingKineticBlockEntity`.
+pub trait KineticEntity: BlockEntity {
+    fn kinetic(&self) -> &KineticCell;
+    /// `getGeneratedSpeed`: the RPM the block makes itself, 0 for a plain
+    /// shaft.
+    fn generated_speed(&self, _world: &Arc<World>, _entity: &Arc<dyn BlockEntity>) -> f32 {
+        0.0
+    }
+    /// Whether the block is a `DirectionalShaftHalvesBlockEntity`, whose
+    /// shafts may turn at different speeds.
+    fn halves(&self) -> bool {
+        false
+    }
+    /// `getAxisModifier`: the factor the shaft on `face` turns at, for a
+    /// block with halves that has, or is, a source.
+    fn shaft_modifier(
+        &self,
+        _world: &Arc<World>,
+        _entity: &Arc<dyn BlockEntity>,
+        _face: BlockDirection,
+    ) -> f32 {
+        1.0
+    }
+    /// `calculateStressApplied`.
+    fn stress_impact(&self, _world: &Arc<World>, _entity: &Arc<dyn BlockEntity>) -> f32 {
+        0.0
+    }
+    /// `calculateAddedStressCapacity`.
+    fn stress_capacity(&self, _world: &Arc<World>, _entity: &Arc<dyn BlockEntity>) -> f32 {
+        0.0
+    }
+    /// `GeneratingKineticBlockEntity.removeSource` on a generator: the
+    /// block makes its own speed again.
+    fn request_reactivation(&self) {}
+    /// Whether `reActivateSource` is set, clearing it.
+    fn take_reactivation(&self) -> bool {
+        false
+    }
+    /// `onSpeedChanged`, for a block that acts on its speed.
+    fn speed_changed(&self, _world: &Arc<World>, _previous: f32) {}
+}
+
+/// The kinetic block entity behind `entity`, if it is one.
+pub fn of(entity: &Arc<dyn BlockEntity>) -> Option<&dyn KineticEntity> {
+    if let Some(relay) = entity.as_any().downcast_ref::<blocks::KineticBlockEntity>() {
+        return Some(relay);
+    }
+    entity
+        .as_any()
+        .downcast_ref::<blocks::CreativeMotorBlockEntity>()
+        .map(|motor| motor as &dyn KineticEntity)
+}
+
+/// The kinetic block entity at `position`, if any.
+#[must_use]
+pub fn at(world: &Arc<World>, position: &BlockPos) -> Option<Arc<dyn BlockEntity>> {
+    world
+        .get_block_entity(position)
+        .filter(|entity| of(entity).is_some())
+}
+
+/// The kinetics of a block entity known to be one of theirs.
+#[expect(clippy::unreachable, reason = "only kinetic block entities reach here")]
+fn kinetic(entity: &Arc<dyn BlockEntity>) -> &dyn KineticEntity {
+    of(entity).unwrap_or_else(|| unreachable!("kinetic block entity"))
+}
+
+fn lock(entity: &Arc<dyn BlockEntity>) -> MutexGuard<'_, KineticData> {
+    kinetic(entity)
+        .kinetic()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// What the block remembers.
+#[must_use]
+pub fn data(entity: &Arc<dyn BlockEntity>) -> KineticData {
+    *lock(entity)
+}
+
+fn edit(entity: &Arc<dyn BlockEntity>, change: impl FnOnce(&mut KineticData)) {
+    change(&mut lock(entity));
+}
+
+/// `getSpeed`: 0 while over-stressed, else the speed.
+#[must_use]
+pub fn speed(entity: &Arc<dyn BlockEntity>) -> Option<f32> {
+    of(entity).map(|_| {
+        let data = data(entity);
+        if data.over_stressed { 0.0 } else { data.speed }
+    })
+}
+
+/// `getTheoreticalSpeed`.
+#[must_use]
+pub fn theoretical_speed(entity: &Arc<dyn BlockEntity>) -> Option<f32> {
+    of(entity).map(|_| data(entity).speed)
+}
+
+/// `isSource`.
+#[must_use]
+pub fn is_source(entity: &Arc<dyn BlockEntity>, world: &Arc<World>) -> bool {
+    of(entity).is_some_and(|kinetic| kinetic.generated_speed(world, entity) != 0.0)
+}
+
+/// `updateFromNetwork`: what the network gives and costs, and whether the
+/// block is over-stressed by it; the clients hear of a change.
+fn update_from_network(
+    world: &Arc<World>,
+    entity: &Arc<dyn BlockEntity>,
+    capacity: f32,
+    stress: f32,
+    size: i32,
+) {
+    if of(entity).is_none() {
+        return;
+    }
+    let previous = speed(entity).unwrap_or(0.0);
+    let changed = {
+        let mut data = lock(entity);
+        data.network_dirty = false;
+        data.capacity = capacity;
+        data.stress = stress;
+        data.network_size = size;
+        let over_stressed = capacity < stress;
+        let changed = over_stressed != data.over_stressed;
+        data.over_stressed = over_stressed;
+        changed
+    };
+    if changed {
+        on_speed_changed(world, entity, previous);
+        world.update_block_entity(entity);
+    }
+}
+
+/// `onSpeedChanged`: from or to a stop, or the other way round, counts
+/// towards the flicker score.
+pub(crate) fn on_speed_changed(world: &Arc<World>, entity: &Arc<dyn BlockEntity>, previous: f32) {
+    let now = speed(entity).unwrap_or(0.0);
+    let from_or_to_zero = (previous == 0.0) != (now == 0.0);
+    let swap = !from_or_to_zero && previous.signum() != now.signum();
+    if from_or_to_zero || swap {
+        edit(entity, |data| data.flicker_tally += 5);
+    }
+    if let Some(kinetic) = of(entity) {
+        kinetic.speed_changed(world, previous);
+    }
+}
+
+/// `setSpeed`.
+pub(crate) fn set_speed(entity: &Arc<dyn BlockEntity>, speed: f32) {
+    edit(entity, |data| data.speed = speed);
+}
+
+/// `setSource`: the block takes `source` as what turns it, and with it a
+/// network.
+pub(crate) fn set_source(world: &Arc<World>, entity: &Arc<dyn BlockEntity>, source: &BlockPos) {
+    let Some(kinetic) = of(entity) else {
+        return;
+    };
+    let source_network = world.get_block_entity(source).and_then(|source| {
+        of(&source).map(|_| {
+            let data = data(&source);
+            (data.network, speed(&source).unwrap_or(0.0))
+        })
+    });
+    let Some((network, source_speed)) = source_network else {
+        remove_source(world, entity);
+        return;
+    };
+    edit(entity, |data| data.source = Some(*source));
+    set_network(world, entity, network);
+    // `GeneratingKineticBlockEntity.setSource`: driven by a generator at
+    // least as fast as itself, a generator stops asking to make its own
+    // speed.
+    if source_speed.abs() >= kinetic.generated_speed(world, entity).abs() {
+        kinetic.take_reactivation();
+    }
+}
+
+/// `removeSource`.
+pub(crate) fn remove_source(world: &Arc<World>, entity: &Arc<dyn BlockEntity>) {
+    let Some(kinetic) = of(entity) else {
+        return;
+    };
+    let previous = speed(entity).unwrap_or(0.0);
+    let had_source = data(entity).source.is_some();
+    if had_source && is_source(entity, world) {
+        kinetic.request_reactivation();
+    }
+    edit(entity, |data| {
+        data.speed = 0.0;
+        data.source = None;
+    });
+    set_network(world, entity, None);
+    on_speed_changed(world, entity, previous);
+}
+
+/// `setNetwork`: the block leaves its old network and joins the new.
+fn set_network(world: &Arc<World>, entity: &Arc<dyn BlockEntity>, network: Option<i64>) {
+    if of(entity).is_none() {
+        return;
+    }
+    let old = data(entity).network;
+    if old == network {
+        return;
+    }
+    edit(entity, |data| data.network = network);
+    world
+        .kinetics
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .moved(world, entity, old, network);
+}
+
+/// `attachKinetics`: `RotationPropagator.handleAdded`.
+pub fn attach(world: &Arc<World>, position: &BlockPos) {
+    if world.level.is_chunk_loaded(&position.chunk_position()) {
+        rotation::propagate_new_source(world, position);
+    }
+}
+
+/// `detachKinetics`: `RotationPropagator.handleRemoved`. The block at
+/// `position` is about to stop turning, as far as its neighbours are
+/// concerned: those it turned look elsewhere.
+pub fn detach(world: &Arc<World>, position: &BlockPos) {
+    if data_at(world, position).is_some_and(|data| data.speed != 0.0) {
+        missing_sources(world, position);
+    }
+}
+
+/// `handleRemoved`'s second half: the neighbours that took their speed from
+/// `gone` look for another source.
+fn missing_sources(world: &Arc<World>, gone: &BlockPos) {
+    for neighbour in rotation::potential_neighbours(world, gone) {
+        if let Some(entity) = at(world, &neighbour)
+            && data(&entity).source == Some(*gone)
+        {
+            rotation::propagate_missing_source(world, &neighbour);
+        }
+    }
+}
+
+/// What the kinetic block entity at `position` remembers; `None` without one.
+pub(crate) fn data_at(world: &Arc<World>, position: &BlockPos) -> Option<KineticData> {
+    at(world, position).map(|entity| data(&entity))
+}
+
+/// `KineticBlockEntity.remove`, when the block goes or its kind changes.
+pub fn removed(world: &Arc<World>, entity: &Arc<dyn BlockEntity>) {
+    let position = entity.get_position();
+    if let Some(network) = data(entity).network {
+        world
+            .kinetics
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove_member(world, entity, network);
+    }
+    detach(world, &position);
+}
+
+/// `KineticBlockEntity.tick`, the server's part, for every kinetic block
+/// the last pass marked.
+///
+/// It looks for what turns it when it has yet to, checks its source now and
+/// then, and brings its network's numbers up to date. Runs in one pass
+/// after the block entities' own ticks, which only mark, as a level ticks
+/// them in order.
+pub fn tick(world: &Arc<World>) {
+    let mut attention = std::mem::take(
+        &mut world
+            .kinetics
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .attention,
+    );
+    attention.sort_unstable_by_key(BlockPos::as_long);
+    attention.dedup_by_key(|position| position.as_long());
+    for position in attention {
+        let Some(entity) = at(world, &position) else {
+            continue;
+        };
+        let Some(kinetic) = of(&entity) else {
+            continue;
+        };
+        let (attach_now, validate, dirty, reactivate, unjoined) = {
+            let mut data = lock(&entity);
+            let attach_now = data.update_speed;
+            data.update_speed = false;
+            let validate = data.validate;
+            data.validate = false;
+            let reactivate = kinetic.take_reactivation();
+            (
+                attach_now,
+                validate,
+                data.network_dirty,
+                reactivate,
+                data.unjoined,
+            )
+        };
+        if unjoined {
+            initialize(world, &entity);
+            edit(&entity, |data| data.unjoined = false);
+        }
+        if attach_now {
+            attach(world, &position);
+        }
+        if validate {
+            validate_kinetics(world, &entity);
+        }
+        if reactivate {
+            update_generated_rotation(world, &entity);
+        }
+        if dirty && let Some(network) = data(&entity).network {
+            world
+                .kinetics
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .update_network(world, network);
+        }
+    }
+}
+
+/// `validateKinetics`.
+fn validate_kinetics(world: &Arc<World>, entity: &Arc<dyn BlockEntity>) {
+    let data = data(entity);
+    if let Some(source) = data.source {
+        if data.network.is_none() {
+            remove_source(world, entity);
+        } else if world.level.is_chunk_loaded(&source.chunk_position()) {
+            let turned = world
+                .get_block_entity(&source)
+                .is_some_and(|source| speed(&source).is_some_and(|speed| speed != 0.0));
+            if !turned {
+                remove_source(world, entity);
+                detach(world, &entity.get_position());
+            }
+        }
+    } else if data.speed != 0.0 && !is_source(entity, world) {
+        set_speed(entity, 0.0);
+    }
+}
+
+/// `GeneratingKineticBlockEntity.updateGeneratedRotation`.
+fn update_generated_rotation(world: &Arc<World>, entity: &Arc<dyn BlockEntity>) {
+    let Some(kinetic) = of(entity) else {
+        return;
+    };
+    let generated = kinetic.generated_speed(world, entity);
+    let previous = data(entity).speed;
+    if previous != generated {
+        apply_new_speed(world, entity, generated);
+    }
+    let data = data(entity);
+    if let Some(network) = data.network
+        && generated != 0.0
+    {
+        let capacity = kinetic.stress_capacity(world, entity);
+        let impact = kinetic.stress_impact(world, entity);
+        let mut kinetics = world
+            .kinetics
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        kinetics.update_capacity_for(world, entity, network, capacity);
+        kinetics.update_stress_for(world, entity, network, impact);
+        kinetics.update_network(world, network);
+    }
+    on_speed_changed(world, entity, previous);
+    world.update_block_entity(entity);
+}
+
+/// `GeneratingKineticBlockEntity.applyNewSpeed`.
+fn apply_new_speed(world: &Arc<World>, entity: &Arc<dyn BlockEntity>, speed: f32) {
+    let previous = data(entity).speed;
+    let has_source = data(entity).source.is_some();
+    let network = data(entity).network;
+    if speed == 0.0 {
+        if has_source && let Some(network) = network {
+            let impact = kinetic(entity).stress_impact(world, entity);
+            let mut kinetics = world
+                .kinetics
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            kinetics.update_capacity_for(world, entity, network, 0.0);
+            kinetics.update_stress_for(world, entity, network, impact);
+        } else {
+            detach_entity(world, entity);
+            set_speed(entity, 0.0);
+            set_network(world, entity, None);
+        }
+    } else if previous == 0.0 {
+        set_speed(entity, speed);
+        set_network(world, entity, Some(network_id(entity)));
+        attach_entity(world, entity);
+    } else if has_source {
+        if previous.abs() >= speed.abs() {
+            if previous.signum() != speed.signum() {
+                world.break_block(&entity.get_position(), None, BlockFlags::NOTIFY_ALL);
+            }
+        } else {
+            detach_entity(world, entity);
+            set_speed(entity, speed);
+            edit(entity, |data| data.source = None);
+            set_network(world, entity, Some(network_id(entity)));
+            attach_entity(world, entity);
+        }
+    } else {
+        detach_entity(world, entity);
+        set_speed(entity, speed);
+        attach_entity(world, entity);
+    }
+}
+
+/// `detachKinetics` for a block that stays: `handleRemoved` on it.
+fn detach_entity(world: &Arc<World>, entity: &Arc<dyn BlockEntity>) {
+    detach(world, &entity.get_position());
+}
+
+fn attach_entity(world: &Arc<World>, entity: &Arc<dyn BlockEntity>) {
+    edit(entity, |data| data.update_speed = false);
+    attach(world, &entity.get_position());
+}
+
+/// `GeneratingKineticBlockEntity.createNetworkId`.
+pub(crate) fn network_id(entity: &Arc<dyn BlockEntity>) -> i64 {
+    entity.get_position().as_long()
+}
+
+/// `KineticBlockEntity.switchToBlockState`: a state change that leaves the
+/// block turning the same way keeps its speed; any other detaches it first.
+pub fn switch_to_block_state(
+    world: &Arc<World>,
+    position: &BlockPos,
+    state: pumpkin_data::BlockStateId,
+) {
+    let current = world.get_block_state_id(position);
+    if current == state {
+        return;
+    }
+    if let Some(entity) = at(world, position) {
+        if !rotation::kinetically_equivalent(current, state) {
+            if let Some(network) = data(&entity).network {
+                world
+                    .kinetics
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .remove_member(world, &entity, network);
+            }
+            detach(world, position);
+            remove_source(world, &entity);
+        }
+        if is_source(&entity, world) {
+            kinetic(&entity).request_reactivation();
+        }
+    }
+    world.set_block_state(position, state, BlockFlags::NOTIFY_ALL);
+}
+
+/// `GearshiftBlock.detachKinetics`: the block is detached, and when it is
+/// to turn again, a tick later it looks for what turns it.
+pub(crate) fn detach_for_a_moment(
+    world: &Arc<World>,
+    position: &BlockPos,
+    block: &pumpkin_data::Block,
+    reattach: bool,
+) {
+    detach(world, position);
+    if reattach {
+        world.schedule_block_tick(
+            block,
+            *position,
+            REATTACH_DELAY,
+            TickPriority::ExtremelyHigh,
+        );
+    }
+}
+
+/// `KineticBlockEntity.initialize`.
+///
+/// A block entity that loads into a network joins it without the unloaded
+/// sums counting it twice; as `CreativeMotorBlockEntity.initialize` has a
+/// generator, one that nothing drives faster than itself makes its own
+/// speed.
+pub fn initialize(world: &Arc<World>, entity: &Arc<dyn BlockEntity>) {
+    if of(entity).is_none() {
+        return;
+    }
+    let saved = data(entity);
+    if let Some(network) = saved.network {
+        world
+            .kinetics
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .join_loaded(world, entity, network, saved);
+    }
+    if is_source(entity, world) {
+        let generated = kinetic(entity).generated_speed(world, entity);
+        let now = data(entity);
+        if now.source.is_none() || generated > now.speed {
+            update_generated_rotation(world, entity);
+        }
+    }
+}
+
+/// The block's [`KineticData`] as NBT: `Speed`, `Source`, `Network` and
+/// the rest, as the client and the chunk keep them.
+pub fn write_nbt(data: &KineticData, nbt: &mut NbtCompound) {
+    nbt.put_float("Speed", data.speed);
+    if data.update_speed {
+        nbt.put_bool("NeedsSpeedUpdate", true);
+    }
+    if let Some(source) = data.source {
+        nbt.put(
+            "Source",
+            NbtTag::IntArray(vec![source.0.x, source.0.y, source.0.z]),
+        );
+    }
+    if let Some(id) = data.network {
+        let mut network = NbtCompound::new();
+        network.put_long("Id", id);
+        network.put_float("Stress", data.stress);
+        network.put_float("Capacity", data.capacity);
+        network.put_int("Size", data.network_size);
+        if data.last_stress != 0.0 {
+            network.put_float("AddedStress", data.last_stress);
+        }
+        if data.last_capacity != 0.0 {
+            network.put_float("AddedCapacity", data.last_capacity);
+        }
+        nbt.put_compound("Network", network);
+    }
+}
+
+/// The same, read back; `clearKineticInformation` first.
+#[must_use]
+pub fn read_nbt(nbt: &NbtCompound) -> KineticData {
+    let mut data = KineticData {
+        update_speed: nbt.get_bool("NeedsSpeedUpdate").unwrap_or(false),
+        speed: nbt.get_float("Speed").unwrap_or(0.0),
+        source: nbt
+            .get_int_array("Source")
+            .filter(|source| source.len() == 3)
+            .map(|source| BlockPos::new(source[0], source[1], source[2])),
+        ..KineticData::default()
+    };
+    if let Some(network) = nbt.get_compound("Network") {
+        data.network = network.get_long("Id");
+        data.stress = network.get_float("Stress").unwrap_or(0.0);
+        data.capacity = network.get_float("Capacity").unwrap_or(0.0);
+        data.network_size = network.get_int("Size").unwrap_or(0);
+        data.last_stress = network.get_float("AddedStress").unwrap_or(0.0);
+        data.last_capacity = network.get_float("AddedCapacity").unwrap_or(0.0);
+        data.over_stressed = data.capacity < data.stress;
+    }
+    data
+}
+
+/// The networks of a world: `TorquePropagator.networks`, by the place of
+/// the generator that started each; and the kinetic blocks the next tick
+/// looks at.
+#[derive(Default)]
+pub struct Kinetics {
+    networks: HashMap<i64, Network>,
+    attention: Vec<BlockPos>,
+}
+
+impl Kinetics {
+    /// `KineticBlockEntity.tick` from a block entity's own tick: the next
+    /// pass looks at the block at `position`.
+    pub fn attend(&mut self, position: BlockPos) {
+        self.attention.push(position);
+    }
+
+    fn network(&mut self, id: i64) -> &mut Network {
+        self.networks.entry(id).or_default()
+    }
+
+    /// `KineticBlockEntity.setNetwork`: out of the old network, into the
+    /// new one.
+    fn moved(
+        &mut self,
+        world: &Arc<World>,
+        entity: &Arc<dyn BlockEntity>,
+        old: Option<i64>,
+        new: Option<i64>,
+    ) {
+        if let Some(old) = old {
+            self.remove_member(world, entity, old);
+        }
+        if let Some(new) = new {
+            self.network(new).initialized = true;
+            self.add(world, entity, new);
+        }
+    }
+
+    /// `KineticNetwork.add`.
+    fn add(&mut self, world: &Arc<World>, entity: &Arc<dyn BlockEntity>, id: i64) {
+        let position = entity.get_position();
+        if self.network(id).members.contains_key(&position) {
+            return;
+        }
+        let kinetic = kinetic(entity);
+        let capacity = kinetic.stress_capacity(world, entity);
+        let impact = kinetic.stress_impact(world, entity);
+        let network = self.network(id);
+        if is_source(entity, world) {
+            network.sources.insert(position, capacity);
+        }
+        network.members.insert(position, impact);
+        let (capacity, stress, size) = (network.capacity, network.stress, network.size());
+        update_from_network(world, entity, capacity, stress, size);
+        edit(entity, |data| data.network_dirty = true);
+    }
+
+    /// `KineticNetwork.remove`.
+    fn remove_member(&mut self, world: &Arc<World>, entity: &Arc<dyn BlockEntity>, id: i64) {
+        let position = entity.get_position();
+        let Some(network) = self.networks.get_mut(&id) else {
+            return;
+        };
+        if !network.members.contains_key(&position) {
+            return;
+        }
+        if is_source(entity, world) {
+            network.sources.remove(&position);
+        }
+        network.members.remove(&position);
+        let empty = network.members.is_empty();
+        let next = network.members.keys().next().copied();
+        if !empty
+            && let Some(next) = next
+            && let Some(member) = at(world, &next)
+        {
+            edit(&member, |data| data.network_dirty = true);
+        }
+        update_from_network(world, entity, 0.0, 0.0, 0);
+        if empty {
+            self.networks.remove(&id);
+        }
+    }
+
+    /// `KineticNetwork.updateNetwork`.
+    fn update_network(&mut self, world: &Arc<World>, id: i64) {
+        let (stress, capacity) = {
+            let Some(network) = self.networks.get_mut(&id) else {
+                return;
+            };
+            (
+                network.calculate_stress(world),
+                network.calculate_capacity(world),
+            )
+        };
+        let Some(network) = self.networks.get_mut(&id) else {
+            return;
+        };
+        if network.stress != stress || network.capacity != capacity {
+            network.stress = stress;
+            network.capacity = capacity;
+            network.sync(world);
+        }
+    }
+
+    /// `KineticNetwork.updateCapacityFor` and `updateCapacity`.
+    fn update_capacity_for(
+        &mut self,
+        world: &Arc<World>,
+        entity: &Arc<dyn BlockEntity>,
+        id: i64,
+        capacity: f32,
+    ) {
+        self.network(id)
+            .sources
+            .insert(entity.get_position(), capacity);
+        self.update_network(world, id);
+    }
+
+    /// `KineticNetwork.updateStressFor` and `updateStress`.
+    fn update_stress_for(
+        &mut self,
+        world: &Arc<World>,
+        entity: &Arc<dyn BlockEntity>,
+        id: i64,
+        stress: f32,
+    ) {
+        self.network(id)
+            .members
+            .insert(entity.get_position(), stress);
+        self.update_network(world, id);
+    }
+
+    /// `KineticBlockEntity.initialize` into a loaded network:
+    /// `initFromTE` once, then `addSilently`.
+    fn join_loaded(
+        &mut self,
+        world: &Arc<World>,
+        entity: &Arc<dyn BlockEntity>,
+        id: i64,
+        data: KineticData,
+    ) {
+        let kinetic = kinetic(entity);
+        let generated = kinetic.generated_speed(world, entity);
+        let impact = kinetic.stress_impact(world, entity);
+        let capacity = kinetic.stress_capacity(world, entity);
+        if !self.network(id).initialized {
+            let network = self.network(id);
+            network.unloaded_capacity = data.capacity;
+            network.unloaded_stress = data.stress;
+            network.unloaded_members = data.network_size;
+            network.initialized = true;
+        }
+        let position = entity.get_position();
+        let network = self.network(id);
+        if !network.members.contains_key(&position) {
+            if is_source(entity, world) {
+                network.unloaded_capacity -= data.last_capacity * generated.abs();
+                network.sources.insert(position, capacity);
+            }
+            network.unloaded_stress -= data.last_stress * data.speed.abs();
+            network.members.insert(position, impact);
+            network.unloaded_members = (network.unloaded_members - 1).max(0);
+            network.unloaded_capacity = network.unloaded_capacity.max(0.0);
+            network.unloaded_stress = network.unloaded_stress.max(0.0);
+        }
+        self.update_network(world, id);
+    }
+}
+
+/// One network: the generators that turn it and the blocks they turn.
+#[derive(Default)]
+struct Network {
+    sources: HashMap<BlockPos, f32>,
+    members: HashMap<BlockPos, f32>,
+    capacity: f32,
+    stress: f32,
+    unloaded_capacity: f32,
+    unloaded_stress: f32,
+    unloaded_members: i32,
+    initialized: bool,
+}
+
+impl Network {
+    /// `getSize`.
+    fn size(&self) -> i32 {
+        self.unloaded_members + self.members.len() as i32
+    }
+
+    /// `sync`.
+    fn sync(&self, world: &Arc<World>) {
+        for position in self.members.keys() {
+            if let Some(member) = at(world, position) {
+                update_from_network(world, &member, self.capacity, self.stress, self.size());
+            }
+        }
+    }
+
+    /// `calculateCapacity`: what the generators present give, by the speed
+    /// they make, and what the unloaded ones left.
+    fn calculate_capacity(&mut self, world: &Arc<World>) -> f32 {
+        let mut present = 0.0;
+        self.sources.retain(|position, capacity| {
+            at(world, position).is_some_and(|source| {
+                present += *capacity * generated_speed_of(&source, world).abs();
+                true
+            })
+        });
+        present + self.unloaded_capacity
+    }
+
+    /// `calculateStress`: what the members present cost, by the speed they
+    /// turn at, and what the unloaded ones left.
+    fn calculate_stress(&mut self, world: &Arc<World>) -> f32 {
+        let mut present = 0.0;
+        self.members.retain(|position, impact| {
+            at(world, position).is_some_and(|member| {
+                present += *impact * data(&member).speed.abs();
+                true
+            })
+        });
+        present + self.unloaded_stress
+    }
+}
+
+fn generated_speed_of(entity: &Arc<dyn BlockEntity>, world: &Arc<World>) -> f32 {
+    of(entity).map_or(0.0, |kinetic| kinetic.generated_speed(world, entity))
+}

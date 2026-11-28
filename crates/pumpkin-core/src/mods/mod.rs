@@ -94,6 +94,7 @@ pub fn install(config: &ModsConfig) {
 /// Registers the behaviours of the mods' blocks whose ports are
 /// switched on; called as the block registry is built.
 pub fn register_blocks(blocks: &mut crate::block::registry::BlockRegistry) {
+    create::register_blocks(blocks);
     simulated::register_blocks(blocks);
     blocks.register(sails::SailBlock);
     blocks.register(sails::SailFrameBlock);
@@ -120,7 +121,8 @@ pub(crate) fn create_block_entity(
     kind: &str,
     position: BlockPos,
 ) -> Option<std::sync::Arc<dyn crate::block::entities::BlockEntity>> {
-    simulated::create_block_entity(kind, position)
+    create::kinetics::blocks::create_block_entity(kind, position)
+        .or_else(|| simulated::create_block_entity(kind, position))
 }
 
 /// The same from the NBT a chunk or a move kept of it.
@@ -129,7 +131,8 @@ pub(crate) fn block_entity_from_nbt(
     nbt: &NbtCompound,
     position: BlockPos,
 ) -> Option<std::sync::Arc<dyn crate::block::entities::BlockEntity>> {
-    simulated::block_entity_from_nbt(kind, nbt, position)
+    create::kinetics::blocks::block_entity_from_nbt(kind, nbt, position)
+        .or_else(|| simulated::block_entity_from_nbt(kind, nbt, position))
 }
 
 /// Whether the installed profile shows content of the mod `namespace`.
