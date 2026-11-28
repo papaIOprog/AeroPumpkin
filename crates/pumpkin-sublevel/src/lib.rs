@@ -1820,9 +1820,10 @@ impl SpringBody {
     /// `Sable.HELPER.getVelocity`: how fast the point of the body that
     /// lies at the world `point` moves.
     fn velocity_at(&self, point: &Point<f32>) -> Vector3<f32> {
-        self.angvel
-            .cross(&(point.coords - self.pose.translation.vector))
-            + self.linvel
+        // rapier's `velocity_at_point`: the speed of the centre of mass
+        // and the spin about it.
+        let mass = self.pose * self.centre_of_mass;
+        self.angvel.cross(&(point.coords - mass)) + self.linvel
     }
 }
 
