@@ -320,6 +320,42 @@ const SPRING_REST_OFFSET: f32 = 0.75;
 const SNAP_FACTOR: f32 = 4.0;
 const SNAP_MARGIN: f32 = 2.0;
 
+/// Simulated's `MagnetPair`, as `MagnetMap.physicsTick` runs it every
+/// physics step: two magnets that act on each other by the moments their
+/// signal gives them.
+///
+/// A sub-level's `centre` is the middle of its block and `moment` the way
+/// it faces, as long as its strength, both in the sub-level's own
+/// coordinates; a world magnet's are the world's.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MagnetPair {
+    pub first: MagnetEnd,
+    pub second: MagnetEnd,
+}
+
+/// One end of a [`MagnetPair`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum MagnetEnd {
+    SubLevel {
+        sublevel: u32,
+        centre: [f32; 3],
+        moment: [f32; 3],
+    },
+    World {
+        centre: [f32; 3],
+        moment: [f32; 3],
+    },
+}
+
+/// `MagnetPair.canConnect`: magnets less than eight blocks apart act on
+/// each other.
+const MAGNET_RANGE: f32 = 8.0;
+/// `redstoneMagnetLinearAccelerationClamping` and
+/// `redstoneMagnetAngularAccelerationClamping`: the most a pair may speed
+/// its ends up, or set them turning, in a second.
+const MAGNET_LINEAR_LIMIT: f32 = 500.0;
+const MAGNET_ANGULAR_LIMIT: f32 = 50.0;
+
 /// What a collider is: a box of a sub-level's content, or of the static
 /// surroundings sampled for one. Encoded in rapier's `user_data`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -495,6 +531,8 @@ pub struct SubLevelSystem {
     /// replaces every tick, and how long each has been stretched.
     springs: Vec<Spring>,
     snapping: Vec<f32>,
+    /// The magnet pairs, which the host replaces every tick.
+    magnets: Vec<MagnetPair>,
     sublevels: Vec<SubLevel>,
     next_id: u32,
     impacts: ImpactCollector,
@@ -534,6 +572,7 @@ impl SubLevelSystem {
             pulls: Vec::new(),
             springs: Vec::new(),
             snapping: Vec::new(),
+            magnets: Vec::new(),
             next_id: 1,
             impacts: ImpactCollector::default(),
         };
@@ -1156,6 +1195,113 @@ impl SubLevelSystem {
         }
     }
 
+    /// Replaces the magnet pairs, which every physics step then runs, in
+    /// the order the host gave them.
+    pub fn set_magnets(&mut self, magnets: &[MagnetPair]) {
+        self.magnets.clear();
+        self.magnets.extend_from_slice(magnets);
+    }
+
+    /// One physics step of every magnet pair, as `MagnetMap.physicsTick`
+    /// runs them.
+    fn apply_magnets(&mut self) {
+        for pair in &self.magnets {
+            let Some([first, second]) = self.magnet_forces(*pair) else {
+                continue;
+            };
+            for (end, (force, torque)) in [(pair.first, first), (pair.second, second)] {
+                let MagnetEnd::SubLevel {
+                    sublevel, centre, ..
+                } = end
+                else {
+                    continue;
+                };
+                let Some(body) = self
+                    .body_of(sublevel)
+                    .and_then(|body| self.bodies.get_mut(body))
+                else {
+                    continue;
+                };
+                // `applyAndRecordPointForce` at the magnet, then
+                // `applyLinearAndAngularImpulse` with the torque alone.
+                let at = body.position() * Point::from(centre);
+                body.apply_impulse_at_point(force * SUBSTEP_DT, at, true);
+                body.apply_torque_impulse(torque * SUBSTEP_DT, true);
+            }
+        }
+    }
+
+    /// What a pair's step does to each of its ends, as a force and a torque
+    /// in the world; `None` when the pair is out of range, has nothing to
+    /// move, or a sub-level of its ends is not carrying anything yet.
+    fn magnet_forces(&self, pair: MagnetPair) -> Option<MagnetForces> {
+        let first = self.magnet_end(pair.first)?;
+        let second = self.magnet_end(pair.second)?;
+        // Two magnets standing in the world have nothing to move.
+        if first.body.is_none() && second.body.is_none() {
+            return None;
+        }
+        let relative = first.at.coords - second.at.coords;
+        if relative.magnitude_squared() >= MAGNET_RANGE * MAGNET_RANGE {
+            return None;
+        }
+        let distance = relative.magnitude();
+        let force = magnet_force(relative, first.moment, second.moment)
+            * (distance_scale(distance, 4) / 2.0);
+        let turn = |relative, moment, other| {
+            magnet_torque(relative, moment, other, distance) * (distance_scale(distance, 2) / 6.0)
+        };
+        let first_torque = turn(relative, first.moment, second.moment);
+        let second_torque = turn(-relative, second.moment, first.moment);
+        // `symmetricTorque`: what the two torques fail to cancel, the way
+        // the angular limit reads.
+        let symmetric = first_torque - second_torque;
+        // Each limit reads as an acceleration, against the mass both ends
+        // put up along the way the pair pulls and turns.
+        let acceleration =
+            force * (first.inverse_normal_mass(&force) + second.inverse_normal_mass(&force));
+        let angular = symmetric
+            * (first.inverse_rotational_mass(&symmetric)
+                + second.inverse_rotational_mass(&symmetric));
+        let mixed = limit_scale(acceleration.magnitude(), MAGNET_LINEAR_LIMIT)
+            .min(limit_scale(angular.magnitude(), MAGNET_ANGULAR_LIMIT));
+        Some([
+            (force * mixed, first_torque * mixed),
+            (-force * mixed, second_torque * mixed),
+        ])
+    }
+
+    /// Where a magnet's end is at the start of a step; `None` when its
+    /// sub-level is not carrying anything yet.
+    fn magnet_end(&self, end: MagnetEnd) -> Option<MagnetSpot> {
+        match end {
+            MagnetEnd::SubLevel {
+                sublevel,
+                centre,
+                moment,
+            } => {
+                if !self.is_active(sublevel) {
+                    return None;
+                }
+                let body = StepBody::of(self.bodies.get(self.body_of(sublevel)?)?);
+                let at = body.pose * Point::from(centre);
+                let moment = body.pose.rotation.transform_vector(&Vector3::from(moment));
+                Some(MagnetSpot {
+                    at,
+                    own: centre,
+                    body: Some(body),
+                    moment,
+                })
+            }
+            MagnetEnd::World { centre, moment } => Some(MagnetSpot {
+                at: Point::from(centre),
+                own: centre,
+                body: None,
+                moment: Vector3::from(moment),
+            }),
+        }
+    }
+
     /// Gives sub-level `id` an impulse and an angular impulse, each in its
     /// own frame.
     fn apply_spring_side(&mut self, id: u32, (impulse, torque): (Vector3<f32>, Vector3<f32>)) {
@@ -1174,7 +1320,7 @@ impl SubLevelSystem {
         if !self.is_active(spring.sublevel) {
             return None;
         }
-        let own = SpringBody::of(self.bodies.get(self.body_of(spring.sublevel)?)?);
+        let own = StepBody::of(self.bodies.get(self.body_of(spring.sublevel)?)?);
         let other = match spring.other {
             SpringEnd::SubLevel {
                 sublevel, centre, ..
@@ -1183,7 +1329,7 @@ impl SubLevelSystem {
                     return None;
                 }
                 Some((
-                    SpringBody::of(self.bodies.get(self.body_of(sublevel)?)?),
+                    StepBody::of(self.bodies.get(self.body_of(sublevel)?)?),
                     Point::from(centre),
                 ))
             }
@@ -1370,6 +1516,7 @@ impl SubLevelSystem {
                 }
             }
             self.apply_springs();
+            self.apply_magnets();
             self.note_entering_velocities();
             self.pipeline.step(
                 &self.gravity,
@@ -1793,8 +1940,8 @@ fn local_inverse_inertia(mprops: &MassProperties) -> Matrix3<f32> {
     frame * Matrix3::from_diagonal(&inverses) * frame.transpose()
 }
 
-/// What a body brings to a spring at the start of a step.
-struct SpringBody {
+/// What a body brings to a spring or a magnet at the start of a step.
+struct StepBody {
     pose: Isometry<f32>,
     linvel: Vector3<f32>,
     angvel: Vector3<f32>,
@@ -1804,7 +1951,7 @@ struct SpringBody {
     centre_of_mass: Vector3<f32>,
 }
 
-impl SpringBody {
+impl StepBody {
     fn of(body: &RigidBody) -> Self {
         let mprops = &body.mass_properties().local_mprops;
         Self {
@@ -1825,6 +1972,103 @@ impl SpringBody {
         let mass = self.pose * self.centre_of_mass;
         self.angvel.cross(&(point.coords - mass)) + self.linvel
     }
+
+    /// Sable's `getInverseNormalMass`: how readily a force along the world
+    /// `direction`, at the body's own `point`, moves the body.
+    fn inverse_normal_mass(&self, point: &[f32; 3], direction: &Vector3<f32>) -> f32 {
+        let Some(normal) = direction.try_normalize(1.0e-6) else {
+            return 0.0;
+        };
+        let local = self.pose.rotation.inverse_transform_vector(&normal);
+        let lever = (Point::from(*point) - Point::from(self.centre_of_mass)).cross(&local);
+        self.inverse_mass + lever.dot(&(self.inverse_inertia * lever))
+    }
+
+    /// Sable's rotational inverse mass: how readily a torque along the
+    /// world `direction` turns the body.
+    fn inverse_rotational_mass(&self, direction: &Vector3<f32>) -> f32 {
+        let local = self.pose.rotation.inverse_transform_vector(direction);
+        let turned = self
+            .pose
+            .rotation
+            .transform_vector(&(self.inverse_inertia * local));
+        direction.dot(&turned) / (direction.magnitude_squared() + 1.0e-12)
+    }
+}
+
+/// What a pair's step does to each of its ends: a force and a torque in
+/// the world.
+type MagnetForces = [(Vector3<f32>, Vector3<f32>); 2];
+
+/// Where a magnet's end is at the start of a step.
+struct MagnetSpot {
+    /// The sub-level it is on; `None` for one standing in the world.
+    body: Option<StepBody>,
+    /// The middle of its block in the world.
+    at: Point<f32>,
+    /// The middle of its block in its sub-level's own frame.
+    own: [f32; 3],
+    /// The way it faces, as long as its strength, in the world.
+    moment: Vector3<f32>,
+}
+
+impl MagnetSpot {
+    /// How readily the body moves along the world `direction`; nothing
+    /// stands against a magnet in the world.
+    fn inverse_normal_mass(&self, direction: &Vector3<f32>) -> f32 {
+        self.body
+            .as_ref()
+            .map_or(0.0, |body| body.inverse_normal_mass(&self.own, direction))
+    }
+
+    /// How readily the body turns along the world `direction`.
+    fn inverse_rotational_mass(&self, direction: &Vector3<f32>) -> f32 {
+        self.body
+            .as_ref()
+            .map_or(0.0, |body| body.inverse_rotational_mass(direction))
+    }
+}
+
+/// `MagnetPair.forceDistanceScale` for a power of two, and
+/// `torqueDistanceScale` for one: a magnet's reach dies off with the
+/// distance, and never grows past what it has a block away.
+fn distance_scale(distance: f32, power: i32) -> f32 {
+    if distance < 1.0 {
+        1.0
+    } else {
+        1.0 / distance.powi(power)
+    }
+}
+
+/// How much of a pair's pull is kept for it to stay within the `limit` of
+/// the acceleration it reads.
+fn limit_scale(acceleration: f32, limit: f32) -> f32 {
+    if acceleration > limit {
+        limit / acceleration
+    } else {
+        1.0
+    }
+}
+
+/// `MagnetPair.getForce`: the force the two moments give the first magnet,
+/// `relative` being the way from the second to it.
+fn magnet_force(relative: Vector3<f32>, moment: Vector3<f32>, other: Vector3<f32>) -> Vector3<f32> {
+    let along = moment.dot(&relative) * other.dot(&relative) / relative.magnitude_squared();
+    other * moment.dot(&relative)
+        + moment * other.dot(&relative)
+        + relative * (moment.dot(&other) - 5.0 * along)
+}
+
+/// `MagnetPair.getTorque`: the torque the other magnet's moment gives the
+/// magnet whose moment is `moment`, `relative` being the way to the other,
+/// `distance` blocks off.
+fn magnet_torque(
+    relative: Vector3<f32>,
+    moment: Vector3<f32>,
+    other: Vector3<f32>,
+    distance: f32,
+) -> Vector3<f32> {
+    moment.cross(&(relative * (3.0 * other.dot(&relative) / (distance * distance)) - other))
 }
 
 /// What a spring's step does to each end: an impulse and an angular
@@ -1839,8 +2083,8 @@ struct SpringForces {
 /// body, and the point on it the spring works at); and whether the spring
 /// is stretched past its snapping distance.
 fn spring_forces(
-    own: &SpringBody,
-    other: Option<(&SpringBody, Point<f32>)>,
+    own: &StepBody,
+    other: Option<(&StepBody, Point<f32>)>,
     spring: Spring,
 ) -> (SpringForces, bool) {
     let rotation = *own.pose.rotation.to_rotation_matrix().matrix();
@@ -1893,7 +2137,7 @@ fn spring_forces(
     torque *= scale;
     damping_torque *= scale;
 
-    let side = |body: &SpringBody, at: &Point<f32>, sign: f32| {
+    let side = |body: &StepBody, at: &Point<f32>, sign: f32| {
         let inverse = body.pose.rotation.inverse();
         let hooke = inverse.transform_vector(&(hookes_point_force * sign)) * SUBSTEP_DT;
         let (friction, friction_torque) =
@@ -1919,7 +2163,7 @@ fn spring_forces(
 /// scaled so that it does not carry the body past standing still against
 /// it.
 fn local_damping(
-    body: &SpringBody,
+    body: &StepBody,
     at: &Point<f32>,
     force: Vector3<f32>,
     torque: Vector3<f32>,
@@ -2358,6 +2602,67 @@ mod tests {
         }
         assert!(longest > TICK_DT, "{longest}");
         assert_eq!(snapping_time, 0.0);
+    }
+
+    /// A magnet in the one block of the `first` slab and one in the
+    /// `second`'s, facing `first_way` and `second_way` with the strength
+    /// Simulated's `redstoneMagnetStrength` gives signal 15.
+    fn magnets(first: u32, second: u32, first_way: [f32; 3], second_way: [f32; 3]) -> MagnetPair {
+        let strength: f32 = 1000.0f32.sqrt();
+        let moment = |way: [f32; 3]| way.map(|value| value * strength);
+        MagnetPair {
+            first: MagnetEnd::SubLevel {
+                sublevel: first,
+                centre: [0.0; 3],
+                moment: moment(first_way),
+            },
+            second: MagnetEnd::SubLevel {
+                sublevel: second,
+                centre: [0.0; 3],
+                moment: moment(second_way),
+            },
+        }
+    }
+
+    #[test]
+    fn magnets_one_way_round_draw_their_sub_levels_together_and_face_to_face_push_them_apart() {
+        // Both facing east, the second's north looks at the first's south,
+        // and they draw together until the slabs touch.
+        let mut system = SubLevelSystem::new(Air::default());
+        let first = airborne(&mut system, slab(1, 1), [0.0, 64.0, 0.0]);
+        let second = airborne(&mut system, slab(1, 1), [3.0, 64.0, 0.0]);
+        let mut mean = 0.0;
+        for tick in 0..60 {
+            system.set_magnets(&[magnets(first, second, [1.0, 0.0, 0.0], [1.0, 0.0, 0.0])]);
+            system.step();
+            if tick >= 40 {
+                mean += apart(&system);
+            }
+        }
+        assert_close(mean / 20.0, 1.0);
+
+        // North to north, they push each other away, less so the further
+        // apart they get.
+        let mut system = SubLevelSystem::new(Air::default());
+        let first = airborne(&mut system, slab(1, 1), [0.0, 64.0, 0.0]);
+        let second = airborne(&mut system, slab(1, 1), [3.0, 64.0, 0.0]);
+        system.set_magnets(&[magnets(first, second, [1.0, 0.0, 0.0], [-1.0, 0.0, 0.0])]);
+        system.step();
+        assert!(apart(&system) > 3.0, "{:?}", apart(&system));
+        for _ in 0..40 {
+            system.step();
+        }
+        assert!(apart(&system) > 8.0, "{:?}", apart(&system));
+
+        // Nine blocks apart they are out of each other's reach.
+        let mut system = SubLevelSystem::new(Air::default());
+        let first = airborne(&mut system, slab(1, 1), [0.0, 64.0, 0.0]);
+        let second = airborne(&mut system, slab(1, 1), [9.0, 64.0, 0.0]);
+        for _ in 0..40 {
+            system.set_magnets(&[magnets(first, second, [1.0, 0.0, 0.0], [1.0, 0.0, 0.0])]);
+            system.step();
+        }
+        assert_close(apart(&system), 9.0);
     }
 
     #[test]
