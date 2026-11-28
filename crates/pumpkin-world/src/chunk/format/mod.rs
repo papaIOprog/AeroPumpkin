@@ -103,6 +103,38 @@ fn lowest_biome_section_y(root_tag: &NbtCompound) -> Option<i32> {
         .map(|y| y.min(0))
 }
 
+/// One block of a section palette as a chunk keeps it: the block's name and
+/// the properties that tell its state from the block's others.
+fn palette_entry(id: BlockStateId) -> pumpkin_nbt::tag::NbtTag {
+    let block = Block::from_state_id(id);
+    let mut comp = NbtCompound::new();
+    // A mod's block goes by its own namespace.
+    let name = if block.name.contains(':') {
+        block.name.to_owned()
+    } else {
+        format!("minecraft:{}", block.name)
+    };
+    comp.put_string("Name", name);
+    // A mod's states are the profile's to read; vanilla's the block's.
+    let modded = pumpkin_data::mods::state_props(id);
+    let vanilla = block
+        .properties(id)
+        .map_or_else(Vec::new, |props| props.to_props());
+    let props: Vec<(&str, &str)> = if modded.is_empty() {
+        vanilla.iter().map(|(key, value)| (*key, *value)).collect()
+    } else {
+        modded.to_vec()
+    };
+    if !props.is_empty() {
+        let mut props_comp = NbtCompound::new();
+        for (key, value) in props {
+            props_comp.put_string(key, value.to_owned());
+        }
+        comp.put_compound("Properties", props_comp);
+    }
+    pumpkin_nbt::tag::NbtTag::Compound(comp)
+}
+
 fn extract_u16_array(tag: &pumpkin_nbt::tag::NbtTag) -> Option<Box<[BlockStateId]>> {
     match tag {
         pumpkin_nbt::tag::NbtTag::IntArray(arr) => Some(
@@ -545,27 +577,7 @@ impl ChunkData {
             let palette_tags: Vec<NbtTag> = block_states_nbt
                 .palette
                 .iter()
-                .map(|&id| {
-                    let block = Block::from_state_id(id);
-                    let mut comp = NbtCompound::new();
-                    let name = if block.name.starts_with("minecraft:") {
-                        block.name.to_string()
-                    } else {
-                        format!("minecraft:{}", block.name)
-                    };
-                    comp.put_string("Name", name);
-                    if let Some(props) = block.properties(id) {
-                        let prop_vec = props.to_props();
-                        if !prop_vec.is_empty() {
-                            let mut props_comp = NbtCompound::new();
-                            for (k, v) in prop_vec {
-                                props_comp.put_string(k, v.to_string());
-                            }
-                            comp.put_compound("Properties", props_comp);
-                        }
-                    }
-                    NbtTag::Compound(comp)
-                })
+                .map(|&id| palette_entry(id))
                 .collect();
             bs_comp.put_list("palette", palette_tags);
             section_comp.put_compound("block_states", bs_comp);
@@ -1145,6 +1157,31 @@ mod tests {
             panic!("chunk without yPos and without biomes must fail");
         };
         assert!(format!("{error:?}").contains("Missing yPos"));
+    }
+
+    #[test]
+    fn a_palette_entry_names_a_mods_block_by_its_namespace_with_its_properties()
+    -> Result<(), &'static str> {
+        crate::generation::structure::template::block_state_resolver::install_test_profile();
+        let spring = Block::from_registry_key("test:spring").ok_or("the profile's spring")?;
+        let state =
+            pumpkin_data::mods::state_with(spring, &[("facing", "east"), ("size", "large")])
+                .ok_or("state")?;
+        let NbtTag::Compound(entry) = palette_entry(state.id) else {
+            return Err("a compound");
+        };
+        assert_eq!(entry.get_string("Name"), Some("test:spring"));
+        let props = entry.get_compound("Properties").ok_or("properties")?;
+        assert_eq!(props.get_string("facing"), Some("east"));
+        assert_eq!(props.get_string("size"), Some("large"));
+
+        // Vanilla's blocks keep their names as they were.
+        let NbtTag::Compound(stone) = palette_entry(Block::STONE.default_state.id) else {
+            return Err("a compound");
+        };
+        assert_eq!(stone.get_string("Name"), Some("minecraft:stone"));
+        assert!(stone.get_compound("Properties").is_none());
+        Ok(())
     }
 
     #[test]

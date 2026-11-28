@@ -24,7 +24,7 @@
 //! let piece = TemplatePiece::new(template, rotation, mirror, position);
 //! ```
 
-mod block_state_resolver;
+pub(crate) mod block_state_resolver;
 mod cache;
 pub mod processor;
 mod structure_template;
