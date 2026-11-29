@@ -19,7 +19,7 @@ Ports live in `crates/pumpkin-core/src/mods/create/` (kinetics in `kinetics/`), 
 |:--|--:|--:|--:|--:|--:|
 | Rotational networks | 22 | 10 | 0 | 12 | 0 |
 | Generators | 26 | 0 | 0 | 26 | 0 |
-| Kinetic actors and machines | 17 | 0 | 0 | 17 | 0 |
+| Kinetic actors and machines | 17 | 2 | 0 | 15 | 0 |
 | Contraptions | 40 | 0 | 0 | 40 | 0 |
 | Item logistics | 55 | 0 | 0 | 55 | 0 |
 | Fluids | 13 | 0 | 0 | 13 | 0 |
@@ -29,9 +29,9 @@ Ports live in `crates/pumpkin-core/src/mods/create/` (kinetics in `kinetics/`), 
 | Trains | 8 | 0 | 0 | 8 | 0 |
 | Sails | 17 | 17 | 0 | 0 | 0 |
 | Decoration and materials | 373 | 0 | 0 | 0 | 373 |
-| **All** | **643** | **27** | **0** | **243** | **373** |
+| **All** | **643** | **29** | **0** | **241** | **373** |
 
-So 27 blocks do something, 243 are waiting, and 373 have nothing to do.
+So 29 blocks do something, 241 are waiting, and 373 have nothing to do.
 
 ## Rotational networks
 
@@ -67,7 +67,7 @@ The kinetic network is ported (`mods/create/kinetics/`): every block below keeps
 | Blocks | What it does | Status | Needs |
 |:--|:--|:--|:--|
 | `turntable` | turns whatever stands on it | inert | network |
-| `mechanical_drill`, `mechanical_saw` | break the block in front while turning; the saw also cuts entities | inert | network, block breaking |
+| `mechanical_drill`, `mechanical_saw` | break the block in front while turning and hurt what stands in them; a saw fells the tree it cuts, and upright cuts the items put on it | ported | cutting recipes for the upright saw, its export onto belts, the drill's cobblestone optimisation, the saw's particles |
 | `deployer` | a hand that uses its item on what is in front | inert | network, item use |
 | `encased_fan`, `nozzle` | push air along, and process items in the stream; the nozzle spreads it | inert | network, entity pushing, processing |
 | `cuckoo_clock`, `mysterious_cuckoo_clock` | chimes the hour while turning | inert | network |

@@ -5368,41 +5368,55 @@ impl World {
         };
 
         let broken_state_id = self.set_block_state(position, new_state_id, flags);
-        let broken_block = Block::from_state_id(broken_state_id);
-        if !broken_block.is_air()
-            && broken_state_id != new_state_id
-            && broken_block != &Block::FIRE
-            && broken_block != &Block::SOUL_FIRE
-        {
-            let je_packet = CWorldEvent::new(
-                WorldEvent::ParticlesDestroyBlock as i32,
-                *position,
-                broken_state_id.as_u16().into(),
-                false,
-            );
-            let be_packet = CLevelEvent {
-                event_id: VarInt(LevelEvent::ParticlesDestroyBlock as i32),
-                position: position.to_centered_f64().to_f32_lossy(),
-                data: VarInt(BlockState::to_be_network_id(broken_state_id) as i32),
-            };
-            let chunk_pos = position.chunk_position();
-            if let Some(player) = cause {
-                // Java predicts its own break effect; Bedrock needs the server event.
-                if let ClientPlatform::Bedrock(client) = player.client.as_ref() {
-                    client.try_enqueue_client_packet(&be_packet);
-                }
-                self.broadcast_to_chunk_except_editioned(
-                    chunk_pos,
-                    &[player.get_entity().entity_uuid],
-                    &je_packet,
-                    &be_packet,
-                );
-            } else {
-                self.broadcast_to_chunk_editioned(chunk_pos, &je_packet, &be_packet);
-            }
-        }
+        self.destroyed_block_effect(position, broken_state_id, new_state_id, cause);
 
         Some(broken_state_id)
+    }
+
+    /// The destroy-block particles of the `broken` state a block at
+    /// `position` was replaced by `new` with, to the chunk; a player who
+    /// broke it predicts them.
+    pub fn destroyed_block_effect(
+        &self,
+        position: &BlockPos,
+        broken_state_id: BlockStateId,
+        new_state_id: BlockStateId,
+        cause: Option<&Arc<Player>>,
+    ) {
+        let broken_block = Block::from_state_id(broken_state_id);
+        if broken_block.is_air()
+            || broken_state_id == new_state_id
+            || broken_block == &Block::FIRE
+            || broken_block == &Block::SOUL_FIRE
+        {
+            return;
+        }
+        let je_packet = CWorldEvent::new(
+            WorldEvent::ParticlesDestroyBlock as i32,
+            *position,
+            broken_state_id.as_u16().into(),
+            false,
+        );
+        let be_packet = CLevelEvent {
+            event_id: VarInt(LevelEvent::ParticlesDestroyBlock as i32),
+            position: position.to_centered_f64().to_f32_lossy(),
+            data: VarInt(BlockState::to_be_network_id(broken_state_id) as i32),
+        };
+        let chunk_pos = position.chunk_position();
+        if let Some(player) = cause {
+            // Java predicts its own break effect; Bedrock needs the server event.
+            if let ClientPlatform::Bedrock(client) = player.client.as_ref() {
+                client.try_enqueue_client_packet(&be_packet);
+            }
+            self.broadcast_to_chunk_except_editioned(
+                chunk_pos,
+                &[player.get_entity().entity_uuid],
+                &je_packet,
+                &be_packet,
+            );
+        } else {
+            self.broadcast_to_chunk_editioned(chunk_pos, &je_packet, &be_packet);
+        }
     }
 
     #[must_use]
@@ -5732,10 +5746,25 @@ impl World {
             )
         };
 
-        let entity = Entity::new(self.clone(), spawn_pos, &EntityType::ITEM);
+        self.drop_stack_at(spawn_pos, velocity, stack);
+    }
+
+    /// An item entity with `stack` at `position`, moving at `velocity` and
+    /// with the usual pickup delay; the `ItemSpawnEvent` first.
+    pub fn drop_stack_at(
+        self: &Arc<Self>,
+        position: Vector3<f64>,
+        velocity: Vector3<f64>,
+        stack: ItemStack,
+    ) {
+        if stack.is_empty() {
+            return;
+        }
+
+        let entity = Entity::new(self.clone(), position, &EntityType::ITEM);
         let mut item_event = crate::plugin::api::events::entity::item_spawn::ItemSpawnEvent::new(
             entity.entity_id,
-            spawn_pos,
+            position,
             stack.item.registry_key.to_string(),
         );
         if let Some(server) = self.server.upgrade() {
@@ -5747,7 +5776,12 @@ impl World {
             return;
         }
 
-        let item_entity = Arc::new(ItemEntity::new_with_velocity(entity, stack, velocity, 10));
+        let item_entity = Arc::new(ItemEntity::new_with_velocity(
+            entity,
+            stack,
+            velocity,
+            ItemEntity::DEFAULT_PICKUP_DELAY,
+        ));
         self.spawn_entity(item_entity);
     }
 

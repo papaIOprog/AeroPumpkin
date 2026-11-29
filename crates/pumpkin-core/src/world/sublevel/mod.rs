@@ -3626,6 +3626,7 @@ impl World {
         if let Some(restored) = block_entity_from_nbt(&nbt) {
             self.add_block_entity(Arc::clone(&restored));
             self.add_block_entity_nbt(position, &nbt);
+            crate::mods::create::kinetics::reset(self, &position);
             self.spring_moved(&restored, &position);
         }
     }

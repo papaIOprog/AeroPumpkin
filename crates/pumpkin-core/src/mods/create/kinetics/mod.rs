@@ -7,7 +7,10 @@
 //! `com.simibubi.create.content.kinetics`.
 
 pub mod blocks;
+pub mod breaking;
+pub mod drill;
 pub mod rotation;
+pub mod saw;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -132,12 +135,14 @@ pub trait KineticEntity: BlockEntity {
 
 /// The kinetic block entity behind `entity`, if it is one.
 pub fn of(entity: &Arc<dyn BlockEntity>) -> Option<&dyn KineticEntity> {
-    if let Some(relay) = entity.as_any().downcast_ref::<blocks::KineticBlockEntity>() {
+    let any = entity.as_any();
+    if let Some(relay) = any.downcast_ref::<blocks::KineticBlockEntity>() {
         return Some(relay);
     }
-    entity
-        .as_any()
-        .downcast_ref::<blocks::CreativeMotorBlockEntity>()
+    if let Some(breaking) = any.downcast_ref::<breaking::BreakingBlockEntity>() {
+        return Some(breaking);
+    }
+    any.downcast_ref::<blocks::CreativeMotorBlockEntity>()
         .map(|motor| motor as &dyn KineticEntity)
 }
 
@@ -301,6 +306,29 @@ fn set_network(world: &Arc<World>, entity: &Arc<dyn BlockEntity>, network: Optio
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .moved(world, entity, old, network);
+}
+
+/// `KineticBlock.updateIndirectNeighbourShapes` for a block whose state
+/// was just set, placed or put back by a move: its kinetics are cleared,
+/// and it looks for what turns it on the next tick.
+pub fn reset(world: &World, position: &BlockPos) {
+    let Some(entity) = world
+        .get_block_entity(position)
+        .filter(|entity| of(entity).is_some())
+    else {
+        return;
+    };
+    edit(&entity, |data| {
+        data.speed = 0.0;
+        data.source = None;
+        data.network = None;
+        data.over_stressed = false;
+        data.capacity = 0.0;
+        data.stress = 0.0;
+        data.last_stress = 0.0;
+        data.last_capacity = 0.0;
+        data.update_speed = true;
+    });
 }
 
 /// `attachKinetics`: `RotationPropagator.handleAdded`.
@@ -538,6 +566,9 @@ pub fn switch_to_block_state(
             }
             detach(world, position);
             remove_source(world, &entity);
+            // `updateIndirectNeighbourShapes` on the state set: it looks
+            // for what turns it again.
+            edit(&entity, |data| data.update_speed = true);
         }
         if is_source(&entity, world) {
             kinetic(&entity).request_reactivation();

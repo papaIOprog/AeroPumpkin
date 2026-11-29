@@ -12,14 +12,16 @@ use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_world::world::BlockFlags;
 
+use super::breaking::{BreakingBlockEntity, DRILL, SAW, Tool};
 use super::rotation::{self, Cog, rotation};
+use super::saw::SawState;
 use super::{self as kinetics, KineticCell, KineticData, KineticEntity};
 use crate::block::blocks::redstone::block_receives_redstone_power;
 use crate::block::entities::BlockEntity;
 use crate::block::registry::BlockActionResult;
 use crate::block::{
     BlockBehaviour, BlockMetadata, CanPlaceAtArgs, OnNeighborUpdateArgs, OnPlaceArgs,
-    OnScheduledTickArgs, SetValueSettingsArgs, UseWithItemArgs,
+    OnScheduledTickArgs, PlacedArgs, SetValueSettingsArgs, UseWithItemArgs,
 };
 use crate::entity::EntityBase;
 use crate::mods::create::value_settings::feedback_sound;
@@ -52,6 +54,11 @@ pub fn create_block_entity(kind: &str, position: BlockPos) -> Option<Arc<dyn Blo
         GEARSHIFT => Some(relay(GEARSHIFT, position, Relay::Gearshift)),
         GEARBOX => Some(relay(GEARBOX, position, Relay::Gearbox)),
         MOTOR => Some(Arc::new(CreativeMotorBlockEntity::new(position))),
+        DRILL => Some(Arc::new(BreakingBlockEntity::new(Tool::Drill, position))),
+        SAW => Some(Arc::new(BreakingBlockEntity::new(
+            Tool::Saw(SawState::new()),
+            position,
+        ))),
         _ => None,
     }
 }
@@ -70,6 +77,16 @@ pub fn block_entity_from_nbt(
         GEARSHIFT => Some(relay_from_nbt(GEARSHIFT, nbt, position, Relay::Gearshift)),
         GEARBOX => Some(relay_from_nbt(GEARBOX, nbt, position, Relay::Gearbox)),
         MOTOR => Some(Arc::new(CreativeMotorBlockEntity::read(nbt, position))),
+        DRILL => Some(Arc::new(BreakingBlockEntity::read(
+            Tool::Drill,
+            nbt,
+            position,
+        ))),
+        SAW => Some(Arc::new(BreakingBlockEntity::read(
+            Tool::Saw(SawState::new()),
+            nbt,
+            position,
+        ))),
         _ => None,
     }
 }
@@ -208,7 +225,7 @@ fn along(face: BlockDirection) -> i32 {
 /// `KineticBlockEntity.tick`'s own part, before the pass: the countdown to
 /// the next validation; whether the pass has something to do for the
 /// block.
-const fn count_down(data: &mut KineticData, reactivated: bool) -> bool {
+pub(super) const fn count_down(data: &mut KineticData, reactivated: bool) -> bool {
     let look = data.update_speed || data.unjoined || data.network_dirty || reactivated;
     data.validation_countdown -= 1;
     if data.validation_countdown <= 0 {
@@ -462,7 +479,7 @@ fn preferred_axis(world: &World, position: &BlockPos) -> Option<Axis> {
 
 /// `DirectionalKineticBlock.getPreferredFacing`: the one side the shafts
 /// beside `position` face, when they all lie on one axis.
-fn preferred_facing(world: &World, position: &BlockPos) -> Option<BlockDirection> {
+pub(super) fn preferred_facing(world: &World, position: &BlockPos) -> Option<BlockDirection> {
     let mut preferred: Option<BlockDirection> = None;
     for direction in BlockDirection::all() {
         let side = position.offset(direction.to_offset());
@@ -537,6 +554,10 @@ impl BlockBehaviour for ShaftBlock {
 
     /// The wrench turns it; `switchToBlockState` keeps its speed where the
     /// axis stays.
+    fn placed(&self, args: PlacedArgs<'_>) {
+        kinetics::reset(args.world, args.position);
+    }
+
     fn use_with_item(&self, args: UseWithItemArgs<'_>) -> BlockActionResult {
         wrenched(&args)
     }
@@ -612,6 +633,10 @@ impl BlockBehaviour for CogWheelBlock {
         cogs_survive(&args)
     }
 
+    fn placed(&self, args: PlacedArgs<'_>) {
+        kinetics::reset(args.world, args.position);
+    }
+
     fn use_with_item(&self, args: UseWithItemArgs<'_>) -> BlockActionResult {
         wrenched(&args)
     }
@@ -633,6 +658,10 @@ impl BlockBehaviour for LargeCogWheelBlock {
 
     fn can_place_at(&self, args: CanPlaceAtArgs<'_>) -> bool {
         cogs_survive(&args)
+    }
+
+    fn placed(&self, args: PlacedArgs<'_>) {
+        kinetics::reset(args.world, args.position);
     }
 
     fn use_with_item(&self, args: UseWithItemArgs<'_>) -> BlockActionResult {
@@ -691,6 +720,10 @@ impl BlockBehaviour for ClutchBlock {
         relay_powered(&args, true);
     }
 
+    fn placed(&self, args: PlacedArgs<'_>) {
+        kinetics::reset(args.world, args.position);
+    }
+
     fn use_with_item(&self, args: UseWithItemArgs<'_>) -> BlockActionResult {
         wrenched(&args)
     }
@@ -720,6 +753,10 @@ impl BlockBehaviour for GearshiftBlock {
         kinetics::attach(args.world, args.position);
     }
 
+    fn placed(&self, args: PlacedArgs<'_>) {
+        kinetics::reset(args.world, args.position);
+    }
+
     fn use_with_item(&self, args: UseWithItemArgs<'_>) -> BlockActionResult {
         wrenched(&args)
     }
@@ -739,6 +776,10 @@ impl BlockBehaviour for GearboxBlock {
     fn on_place(&self, args: OnPlaceArgs<'_>) -> BlockStateId {
         with(args.block, args.block.default_state.id, "axis", "y")
             .unwrap_or(args.block.default_state.id)
+    }
+
+    fn placed(&self, args: PlacedArgs<'_>) {
+        kinetics::reset(args.world, args.position);
     }
 
     fn use_with_item(&self, args: UseWithItemArgs<'_>) -> BlockActionResult {
@@ -809,6 +850,10 @@ impl BlockBehaviour for CreativeMotorBlock {
 
     /// The wrench turns it the way a `WrenchableDirectionalBlock`'s
     /// `getRotatedBlockState` goes.
+    fn placed(&self, args: PlacedArgs<'_>) {
+        kinetics::reset(args.world, args.position);
+    }
+
     fn use_with_item(&self, args: UseWithItemArgs<'_>) -> BlockActionResult {
         wrenched(&args)
     }

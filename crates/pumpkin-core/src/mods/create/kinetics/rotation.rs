@@ -34,6 +34,8 @@ pub enum Shafts {
     OffAxis,
     /// The face it looks at: a creative motor.
     Towards,
+    /// The face it looks away from: a drill, a saw on a wall.
+    Behind,
 }
 
 /// `ICogWheel`.
@@ -52,6 +54,7 @@ impl Rotation {
             Shafts::AlongAxis => face.to_axis() == self.axis,
             Shafts::OffAxis => face.to_axis() != self.axis,
             Shafts::Towards => facing(state) == Some(face),
+            Shafts::Behind => facing(state) == Some(face.opposite()),
         }
     }
 }
@@ -65,7 +68,8 @@ pub fn rotation(block: &Block, state: BlockStateId) -> Option<Rotation> {
         | "create:brass_encased_shaft"
         | "create:metal_girder_encased_shaft"
         | "create:clutch"
-        | "create:gearshift" => (Shafts::AlongAxis, Cog::None),
+        | "create:gearshift"
+        | "create:crushing_wheel" => (Shafts::AlongAxis, Cog::None),
         "create:cogwheel" => (Shafts::AlongAxis, Cog::Small),
         "create:large_cogwheel" => (Shafts::AlongAxis, Cog::Large),
         "create:gearbox" => (Shafts::OffAxis, Cog::None),
@@ -76,9 +80,37 @@ pub fn rotation(block: &Block, state: BlockStateId) -> Option<Rotation> {
                 cog: Cog::None,
             });
         }
+        "create:mechanical_drill" => {
+            return facing(state).map(|facing| Rotation {
+                axis: facing.to_axis(),
+                shafts: Shafts::Behind,
+                cog: Cog::None,
+            });
+        }
+        "create:mechanical_saw" => return saw_rotation(state),
         _ => return None,
     };
     axis_prop(state).map(|axis| Rotation { axis, shafts, cog })
+}
+
+/// `SawBlock`: a saw on a wall is turned from behind, about the way it
+/// faces; an upright one along its axis, which `axis_along_first` picks
+/// (`DirectionalAxisKineticBlock.getRotationAxis`).
+fn saw_rotation(state: BlockStateId) -> Option<Rotation> {
+    let facing = facing(state)?;
+    if facing.is_horizontal() {
+        return Some(Rotation {
+            axis: facing.to_axis(),
+            shafts: Shafts::Behind,
+            cog: Cog::None,
+        });
+    }
+    let along_first = pumpkin_data::mods::state_prop(state, "axis_along_first") == Some("true");
+    Some(Rotation {
+        axis: if along_first { Axis::X } else { Axis::Z },
+        shafts: Shafts::AlongAxis,
+        cog: Cog::None,
+    })
 }
 
 /// The `axis` property of a state.
