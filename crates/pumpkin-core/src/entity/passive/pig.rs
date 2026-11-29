@@ -9,6 +9,7 @@ use pumpkin_data::sound::Sound;
 use pumpkin_data::tag;
 use pumpkin_data::{entity::EntityType, item::Item};
 use pumpkin_nbt::compound::NbtCompound;
+use pumpkin_protocol::codec::var_int::VarInt;
 use pumpkin_util::Difficulty;
 
 use crate::entity::EntityBase;
@@ -144,10 +145,15 @@ impl Mob for PigEntity {
     }
 
     fn mob_ai_step(&self) {
-        if self
-            .mob_controlling_passenger()
-            .is_some_and(|rider| rider.get_player().is_some())
+        if let Some(rider) = self.mob_controlling_passenger()
+            && let Some(player) = rider.get_player()
         {
+            let entity = player.get_entity();
+            let yaw = entity.yaw.load();
+            self.get_entity()
+                .set_rotation(yaw, entity.pitch.load() * 0.5);
+            self.get_entity().body_yaw.store(yaw);
+            self.get_entity().head_yaw.store(yaw);
             self.steering.tick_boost();
         }
     }
@@ -174,6 +180,9 @@ impl Mob for PigEntity {
         if is_baby {
             entity.set_synced_data(pumpkin_data::tracked_data::pig::DATA_BABY_ID, true);
         }
+        entity
+            .synched_data
+            .define(pumpkin_data::tracked_data::pig::BOOST_TIME, VarInt(0));
         entity.set_synced_data(pumpkin_data::tracked_data::pig::SADDLED, self.is_saddled());
     }
 
