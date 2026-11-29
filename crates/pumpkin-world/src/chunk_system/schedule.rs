@@ -566,6 +566,13 @@ impl GenerationSchedule {
         let Some(new_level) = new_data.0 else {
             return true;
         };
+        for (pos, level) in new_level.1 {
+            if level >= ChunkLoading::MAX_LEVEL {
+                self.last_level.remove(&pos);
+            } else {
+                self.last_level.insert(pos, level);
+            }
+        }
         let mut worklist: std::collections::VecDeque<(ChunkPos, StagedChunkEnum, NodeKey)> =
             std::collections::VecDeque::new();
 
@@ -574,7 +581,7 @@ impl GenerationSchedule {
             debug_assert_eq!(
                 new_stage,
                 StagedChunkEnum::level_to_stage(
-                    *new_level.1.get(&pos).unwrap_or(&ChunkLoading::MAX_LEVEL)
+                    *self.last_level.get(&pos).unwrap_or(&ChunkLoading::MAX_LEVEL)
                 )
             );
             let mut holder = self.chunk_map.remove(&pos).unwrap_or_default();
@@ -697,7 +704,7 @@ impl GenerationSchedule {
             let newly_created = Self::ensure_dependency_chain(
                 &mut self.graph,
                 &mut self.queue,
-                &new_level.1,
+                &self.last_level,
                 &self.last_high_priority,
                 dep_task,
                 pos,
@@ -722,7 +729,6 @@ impl GenerationSchedule {
             self.chunk_map.insert(pos, holder);
         }
 
-        self.last_level = new_level.1;
         self.queue_dirty = true;
         true
     }
