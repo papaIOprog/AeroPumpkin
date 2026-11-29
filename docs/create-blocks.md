@@ -1,0 +1,194 @@
+# Create blocks in Pumpkin
+
+Every `create:` block is a real block on the server when the `create` port is switched on in the mods config: it has its own registry id and states from the client's registry dump, so it can be placed, broken and saved, and the client renders it with its own mod code. This file tracks which of those blocks also *do* something on the server.
+
+The list is Create 6.0.10 for 1.21.1 (`AllBlocks` and `AllBlockEntityTypes`), checked against the dump's 643 `create:` blocks. Rows with a `*` stand for every block the pattern matches.
+
+Status:
+
+- **ported**: the server runs the block's behaviour.
+- **partial**: some of it; the gap is in the last column.
+- **inert**: the block exists and nothing else happens on the server.
+- **static**: nothing to port (decoration, or behaviour the client computes itself).
+
+Ports live in `crates/pumpkin-core/src/mods/create/` (kinetics in `kinetics/`), `mods/sails.rs` for the sails and `mods/glue.rs` for the glue. When a block is ported, move its status here.
+
+## Summary
+
+| Group | Blocks | Ported | Partial | Inert | Static |
+|:--|--:|--:|--:|--:|--:|
+| Rotational networks | 22 | 10 | 0 | 12 | 0 |
+| Generators | 26 | 0 | 0 | 26 | 0 |
+| Kinetic actors and machines | 17 | 0 | 0 | 17 | 0 |
+| Contraptions | 40 | 0 | 0 | 40 | 0 |
+| Item logistics | 55 | 0 | 0 | 55 | 0 |
+| Fluids | 13 | 0 | 0 | 13 | 0 |
+| Redstone and displays | 35 | 0 | 0 | 35 | 0 |
+| Processing | 3 | 0 | 0 | 3 | 0 |
+| Utility blocks | 34 | 0 | 0 | 34 | 0 |
+| Trains | 8 | 0 | 0 | 8 | 0 |
+| Sails | 17 | 17 | 0 | 0 | 0 |
+| Decoration and materials | 373 | 0 | 0 | 0 | 373 |
+| **All** | **643** | **27** | **0** | **243** | **373** |
+
+So 27 blocks do something, 243 are waiting, and 373 have nothing to do.
+
+## Rotational networks
+
+The kinetic network is ported (`mods/create/kinetics/`): every block below keeps Create's speed, source and network in its own NBT, so the client's animations follow the server. Stress impact and capacity are constants for now, until the dump tool writes Create's stress values per block.
+
+| Blocks | What it does | Status | Needs |
+|:--|:--|:--|:--|
+| `shaft`, `andesite_encased_shaft`, `brass_encased_shaft`, `metal_girder_encased_shaft` | carries rotation along its axis | ported | encasing a placed shaft with a casing (right-click) is not done; the encased shafts come from their items, the girder one only from encasing |
+| `cogwheel`, `large_cogwheel` | gears that mesh sideways (1:1 small-small, 2:1 small-large) and diagonally (1:1 large-large) | ported | |
+| `andesite_encased_cogwheel`, `brass_encased_cogwheel`, `andesite_encased_large_cogwheel`, `brass_encased_large_cogwheel` | a cogwheel that can carry a shaft on its top and bottom faces | inert | `top_shaft`/`bottom_shaft` states on the network |
+| `gearbox` | passes rotation to all six sides | ported | |
+| `clutch` | redstone pulls the two halves apart | ported | |
+| `gearshift` | redstone turns the far half the other way | ported | |
+| `sequenced_gearshift` | runs a programmed sequence of on, off and wait steps, each with its own speed, stepping on every redstone pulse | inert | network |
+| `rotation_speed_controller` | turns the shaft above it at a set speed (scroll value) | inert | network, scroll values |
+| `encased_chain_drive`, `adjustable_chain_gearshift` | relays rotation through a line across gaps; the adjustable one's ratio follows the redstone strength (1:1 to 2:1) | inert | network |
+| `speedometer`, `stressometer` | gauges of the network they sit on | inert | network (only their block entity) |
+| `belt` | moves items and entities along | inert | network, item logistics |
+| `chain_conveyor` | moves items up and down | inert | network, item logistics |
+| `creative_motor` | a configurable source (default 16 RPM, max 256) | ported | |
+
+## Generators
+
+| Blocks | What it does | Status | Needs |
+|:--|:--|:--|:--|
+| `hand_crank`, `*_valve_handle` | sources turned by hand; a valve handle keeps turning for a while | inert | network |
+| `water_wheel`, `large_water_wheel`, `water_wheel_structure` | turned by flowing water against their paddles | inert | network, water flow |
+| `steam_engine`, `flywheel`, `powered_shaft` | the engine on a heated blaze burner drives the flywheel above it; the powered shaft is turned by an engine at 16 to 64 RPM by its heat | inert | network, heat level of the burner |
+| `steam_whistle`, `steam_whistle_extension` | a whistle on a fluid tank with an active boiler; extensions lower the note | inert | fluid network, sounds |
+
+## Kinetic actors and machines
+
+| Blocks | What it does | Status | Needs |
+|:--|:--|:--|:--|
+| `turntable` | turns whatever stands on it | inert | network |
+| `mechanical_drill`, `mechanical_saw` | break the block in front while turning; the saw also cuts entities | inert | network, block breaking |
+| `deployer` | a hand that uses its item on what is in front | inert | network, item use |
+| `encased_fan`, `nozzle` | push air along, and process items in the stream; the nozzle spreads it | inert | network, entity pushing, processing |
+| `cuckoo_clock`, `mysterious_cuckoo_clock` | chimes the hour while turning | inert | network |
+| `mechanical_press`, `mechanical_mixer`, `millstone` | processing machines driven by rotation | inert | network, item logistics, recipes |
+| `crushing_wheel`, `crushing_wheel_controller` | a pair of wheels that crush what falls between them | inert | network, item logistics, recipes |
+| `mechanical_crafter` | a grid of them crafts | inert | network, item logistics |
+| `mechanical_arm` | moves items between inventories | inert | network, item logistics |
+| `gantry_shaft`, `gantry_carriage` | a carriage that rides along shafts | inert | contraptions |
+
+## Contraptions
+
+Create's moving assemblies. The largest system: blocks are gathered into an entity that is moved, collided and put back.
+
+| Blocks | What it does | Status | Needs |
+|:--|:--|:--|:--|
+| `mechanical_bearing`, `clockwork_bearing`, `windmill_bearing` | turn the blocks around them into a rotating contraption; the windmill one is also a source when sails are built on it | inert | contraptions |
+| `mechanical_piston`, `sticky_mechanical_piston`, `piston_extension_pole`, `mechanical_piston_head` | push and pull a line of blocks | inert | contraptions |
+| `rope_pulley`, `rope`, `pulley_magnet`, `elevator_pulley`, `elevator_contact` | move blocks up and down | inert | contraptions |
+| `linear_chassis`, `secondary_linear_chassis`, `radial_chassis`, `sticker` | define what a contraption takes along | inert | contraptions |
+| `contraption_controls` | a panel of levers on a contraption | inert | contraptions |
+| `cart_assembler`, `minecart_anchor` | mounted contraptions on minecarts | inert | contraptions, minecarts |
+| `mechanical_harvester`, `mechanical_plough`, `mechanical_roller` | only act while on a moving contraption | inert | contraptions |
+| `portable_storage_interface`, `portable_fluid_interface` | pass items or fluids between a contraption and the world | inert | contraptions, logistics |
+| `*_seat` | sit on it, also on contraptions | inert | seat entity |
+
+## Item logistics
+
+| Blocks | What it does | Status | Needs |
+|:--|:--|:--|:--|
+| `depot`, `weighted_ejector` | hold items, throw them | inert | item logistics |
+| `chute`, `smart_chute` | drop items down | inert | item logistics |
+| `andesite_funnel`, `brass_funnel`, `andesite_belt_funnel`, `brass_belt_funnel` | move items in and out of inventories and belts | inert | item logistics |
+| `andesite_tunnel`, `brass_tunnel` | take items off a belt or put them on | inert | item logistics |
+| `creative_crate`, `item_vault`, `item_hatch` | storage | inert | item logistics |
+| `*_table_cloth` | lay items out for packagers | inert | item logistics |
+| `packager`, `repackager`, `package_frogport`, `*_postbox`, `stock_link`, `stock_ticker`, `redstone_requester`, `factory_gauge` | the package and stock network | inert | item logistics |
+
+## Fluids
+
+| Blocks | What it does | Status | Needs |
+|:--|:--|:--|:--|
+| `fluid_pipe`, `encased_fluid_pipe`, `glass_fluid_pipe` | carry fluids | inert | fluid network |
+| `mechanical_pump`, `smart_fluid_pipe`, `fluid_valve` | push, filter and stop the flow | inert | fluid network, network |
+| `fluid_tank`, `creative_fluid_tank` | store fluids | inert | fluid network |
+| `hose_pulley` | fills or drains a body of fluid | inert | fluid network |
+| `item_drain`, `spout` | fill and empty containers | inert | fluid network, item logistics |
+| `honey`, `chocolate` | the fluid blocks | inert | fluid network |
+
+## Redstone and displays
+
+| Blocks | What it does | Status | Needs |
+|:--|:--|:--|:--|
+| `analog_lever` | a lever with 0 to 15 | inert | redstone |
+| `rose_quartz_lamp` | lights up when powered | inert | redstone |
+| `pulse_repeater`, `pulse_extender`, `pulse_timer`, `powered_latch`, `powered_toggle_latch` | brass diodes | inert | redstone |
+| `redstone_link`, `lectern_controller` | wireless redstone on two items as frequency | inert | redstone, frequency packets |
+| `content_observer`, `stockpile_switch` | watch a slot or a tank and signal | inert | redstone, logistics |
+| `nixie_tube`, `*_nixie_tube`, `display_link`, `display_board` | show numbers and text | inert | display packets |
+| `placard` | holds an item and shows it | inert | block entity |
+| `controller_rail` | a rail that sets a minecart's speed | inert | rails |
+| `redstone_contact` | pairs across a contraption to pass a signal | inert | contraptions |
+| `desk_bell`, `peculiar_bell`, `haunted_bell` | ring; the haunted one shows where dark places are | inert | sounds, particles |
+
+## Processing
+
+| Blocks | What it does | Status | Needs |
+|:--|:--|:--|:--|
+| `basin` | holds items and fluids for the mixer | inert | item logistics, recipes |
+| `blaze_burner`, `lit_blaze_burner` | heats the basin or a steam engine | inert | processing |
+
+## Utility blocks
+
+| Blocks | What it does | Status | Needs |
+|:--|:--|:--|:--|
+| `experience_block` | stores and gives back experience | inert | experience |
+| `copycat_step`, `copycat_panel`, `copycat_base`, `copycat_bars` | show the block they were given | inert | block entity, one packet |
+| `andesite_door`, `brass_door`, `copper_door`, `train_door`, `framed_glass_door`, `train_trapdoor`, `framed_glass_trapdoor` | doors that slide open; the server only toggles them, the client animates | inert | door behaviour |
+| `metal_girder` | its arms follow the girders and shafts beside it | inert | block states on placement and neighbours |
+| `*_toolbox` | stores a set of equipment | inert | inventory screens |
+| `copper_backtank`, `netherite_backtank` | air for diving | inert | equipment |
+| `clipboard` | writes notes and settings | inert | screens |
+| `schematicannon`, `schematic_table` | print and save schematics | inert | schematic files |
+
+## Trains
+
+| Blocks | What it does | Status | Needs |
+|:--|:--|:--|:--|
+| `track`, `fake_track` | the rails | inert | trains |
+| `track_station`, `track_signal`, `track_observer` | the track graph | inert | trains |
+| `small_bogey`, `large_bogey`, `controls` | what a train is built from | inert | trains |
+
+## Sails
+
+| Blocks | What it does | Status | Needs |
+|:--|:--|:--|:--|
+| `*_sail` | Create's canvas: faces the player when placed, takes a dye, shears take the canvas off, bounces; on a sub-level it is a lift surface (`world/sublevel/aero.rs`) | ported | |
+| `sail_frame` | the frame; nothing finds a path over it | ported | |
+
+## Decoration and materials
+
+| Blocks | Status |
+|:--|:--|
+| `andesite_casing`, `brass_casing`, `copper_casing`, `shadow_steel_casing`, `refined_radiance_casing`, `railway_casing` | static |
+| `*_window`, `*_window_pane`, `framed_glass`, `framed_glass_pane`, `horizontal_framed_glass`, `horizontal_framed_glass_pane`, `vertical_framed_glass`, `vertical_framed_glass_pane`, `tiled_glass`, `tiled_glass_pane` | static |
+| `asurine`, `crimsite`, `limestone`, `ochrum`, `scoria`, `scorchia`, `veridium`, `*_pillar`, `cut_*`, `polished_cut_*`, `small_*_bricks`, `small_*_brick_slab`, `small_*_brick_stairs`, `small_*_brick_wall`, `layered_*` | static |
+| `copper_shingles`, `copper_shingle_slab`, `copper_shingle_stairs`, `copper_tiles`, `copper_tile_slab`, `copper_tile_stairs`, `exposed_copper_*`, `weathered_copper_*`, `oxidized_copper_*`, `waxed_*` | static |
+| `zinc_ore`, `deepslate_zinc_ore`, `raw_zinc_block`, `zinc_block`, `andesite_alloy_block`, `industrial_iron_block`, `weathered_iron_block`, `brass_block`, `rose_quartz_block`, `rose_quartz_tiles`, `small_rose_quartz_tiles`, `cardboard_block`, `bound_cardboard_block` | static |
+| `andesite_bars`, `brass_bars`, `copper_bars` | static |
+| `andesite_ladder`, `brass_ladder`, `copper_ladder` | static (climbing is client-side) |
+| `andesite_scaffolding`, `brass_scaffolding`, `copper_scaffolding` | static (climbing is client-side; the support check is not done) |
+| `wooden_bracket`, `metal_bracket` | static |
+
+## Order to port them in
+
+1. The rest of the rotational networks, which only need what is there: encased cogwheels, sequenced gearshift, rotation speed controller, chain drives, gauges, hand crank and valve handles.
+2. Generators that read the world: water wheels, steam engine with flywheel and powered shaft.
+3. Standalone redstone: analog lever, rose quartz lamp, diodes, doors, seats, experience block, copycats.
+4. Kinetic actors: turntable, drill and saw, encased fan and nozzle.
+5. Belts and item logistics, then fluids, then processing.
+6. Contraptions, trains and schematics last: each is a system of its own.
+
+## Items that act on blocks
+
+`create:wrench` turns any block by its facing or axis and picks it up when sneaking (`mods/create/wrench.rs`); `create:super_glue` makes a box of blocks an assembly takes along whole (`mods/create/super_glue.rs`); `create:extendo_grip` lengthens the reach of the handles. The `create:brittle` block tag is read by the sub-level assembly (`world/sublevel/attachment.rs`).
