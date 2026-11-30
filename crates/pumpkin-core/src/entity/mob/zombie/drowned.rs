@@ -22,7 +22,7 @@ use crate::entity::ai::goal::move_to_target_pos::{MoveToTargetPos, MoveToTargetP
 use crate::entity::ai::goal::ranged_attack::RangedAttackGoal;
 use crate::entity::ai::goal::wander_around::WanderAroundGoal;
 use crate::entity::ai::goal::zombie_attack::ZombieAttackGoal;
-use crate::entity::ai::goal::{Controls, Goal, ParentHandle};
+use crate::entity::ai::goal::{Controls, Goal, GoalReach, ParentHandle};
 use crate::entity::ai::pathfinder::node::PathType;
 use crate::entity::ai::pathfinder::{Navigator, NavigatorGoal};
 use crate::entity::ai::target_match::TargetMatch;
@@ -265,7 +265,7 @@ impl Mob for DrownedEntity {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(&EquipmentSlot::OFF_HAND)
             .is_empty();
-        if offhand_empty && rand::random::<f32>() < NAUTILUS_SHELL_CHANCE {
+        if offhand_empty && self.get_random().random::<f32>() < NAUTILUS_SHELL_CHANCE {
             mob_entity.set_item_slot_and_drop_when_killed(
                 &EquipmentSlot::OFF_HAND,
                 ItemStack::new(1, &Item::NAUTILUS_SHELL),
@@ -493,6 +493,10 @@ impl Goal for DrownedAttackGoal {
     fn controls(&self) -> Controls {
         self.attack.controls()
     }
+
+    fn tick_reach(&self, mob: &dyn Mob, running: bool) -> Option<GoalReach> {
+        self.attack.tick_reach(mob, running)
+    }
 }
 
 /// Throws its trident from range while holding one.
@@ -552,6 +556,10 @@ impl Goal for DrownedTridentAttackGoal {
 
     fn controls(&self) -> Controls {
         self.ranged.controls()
+    }
+
+    fn tick_reach(&self, mob: &dyn Mob, running: bool) -> Option<GoalReach> {
+        self.ranged.tick_reach(mob, running)
     }
 }
 
@@ -620,6 +628,13 @@ impl Goal for DrownedGoToWaterGoal {
 
     fn controls(&self) -> Controls {
         Controls::MOVE
+    }
+
+    fn tick_reach(&self, _mob: &dyn Mob, _running: bool) -> Option<GoalReach> {
+        Some(GoalReach {
+            speed: self.speed_modifier,
+            ..Default::default()
+        })
     }
 }
 
@@ -691,6 +706,10 @@ impl Goal for DrownedGoToBeachGoal {
 
     fn controls(&self) -> Controls {
         self.move_to_target_pos_goal.controls()
+    }
+
+    fn tick_reach(&self, mob: &dyn Mob, running: bool) -> Option<GoalReach> {
+        self.move_to_target_pos_goal.tick_reach(mob, running)
     }
 }
 
@@ -766,5 +785,12 @@ impl Goal for DrownedSwimUpGoal {
 
     fn controls(&self) -> Controls {
         Controls::empty()
+    }
+
+    fn tick_reach(&self, _mob: &dyn Mob, _running: bool) -> Option<GoalReach> {
+        Some(GoalReach {
+            speed: self.speed_modifier,
+            ..Default::default()
+        })
     }
 }
