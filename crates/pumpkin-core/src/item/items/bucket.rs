@@ -410,22 +410,7 @@ impl ItemBehaviour for EmptyBucketItem {
     }
 
     fn use_on_entity(&self, _item: &mut ItemStack, player: &Player, entity: Arc<dyn EntityBase>) {
-        let ent = entity.get_entity();
-        let entity_type = ent.entity_type;
-        if entity_type == &EntityType::GOAT && ent.age.load(Ordering::Relaxed) >= 0 {
-            let world = ent.world.load();
-            let sound = if let Some(goat) = entity
-                .cast_any()
-                .downcast_ref::<crate::entity::passive::goat::GoatEntity>(
-            ) && goat.is_screaming()
-            {
-                Sound::EntityGoatScreamingMilk
-            } else {
-                Sound::EntityGoatMilk
-            };
-            world.play_sound(sound, SoundCategory::Neutral, &ent.pos.load());
-            give_player_bucket_item(player, &Item::MILK_BUCKET);
-        }
+        let _ = (player, entity);
     }
 
     fn as_any(&self) -> &dyn std::any::Any {

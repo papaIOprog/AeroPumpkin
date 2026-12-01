@@ -3729,6 +3729,44 @@ impl LivingEntity {
         true
     }
 
+    /// Vanilla `LivingEntity.isDamageSourceBlocked` (1.21.1).
+    pub(crate) fn is_damage_source_blocked(
+        &self,
+        damage_type: &DamageType,
+        position: Option<Vector3<f64>>,
+    ) -> bool {
+        if !self.is_blocking()
+            || damage_type.has_tag(&tag::DamageType::MINECRAFT_BYPASSES_SHIELD)
+        {
+            return false;
+        }
+        let Some(pos) = position else {
+            return false;
+        };
+        let player_pos = self.entity.pos.load();
+        let look_vec = Vector3::rotation_vector(0.0, f64::from(self.entity.yaw.load()));
+        let mut source_to_player = (player_pos - pos).normalize();
+        source_to_player.y = 0.0;
+        source_to_player.dot(&look_vec) < 0.0
+    }
+
+    /// Vanilla `LivingEntity.knockback`.
+    #[expect(clippy::too_many_arguments)]
+    pub(crate) fn knockback(
+        &self,
+        _caller: &dyn EntityBase,
+        strength: f64,
+        x: f64,
+        z: f64,
+        _source: Option<&dyn EntityBase>,
+        _cause: Option<&dyn EntityBase>,
+        _damage: f32,
+    ) {
+        let resistance = self.get_attribute_value(&Attributes::GENERIC_KNOCKBACK_RESISTANCE);
+        self.entity
+            .apply_knockback(knockback_after_resistance(strength, resistance), x, z);
+    }
+
     /// Vanilla `LivingEntity.actuallyHurt`: armor, enchantments and effects, then absorption and
     /// health. A mob that overrides it through `Mob::actually_hurt` calls this first.
     pub(crate) fn actually_hurt(

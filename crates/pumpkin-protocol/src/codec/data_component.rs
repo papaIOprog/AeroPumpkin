@@ -2401,12 +2401,32 @@ impl DataComponentCodec<Self> for BlockEntityDataImpl {
 
 impl DataComponentCodec<Self> for InstrumentImpl {
     fn serialize(&self, seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
-        seq.write_var_int(&VarInt(0))
+        let id = pumpkin_data::instrument::Instrument::from_name(&self.instrument)
+            .map_or(1, |inst| inst.id() as i32 + 1);
+        seq.write_var_int(&VarInt(id))
     }
 
     fn deserialize(seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
-        let _ = seq.get_var_int()?;
-        Ok(Self)
+        let raw_id = seq.get_var_int()?.0;
+        let instrument = if raw_id <= 0 {
+            let _sound = crate::IdOr::<crate::SoundEvent>::read(seq, |r| {
+                let sound_name = r.get_str()?.to_string();
+                let range = r.get_option(NetworkReadExt::get_f32)?;
+                Ok(crate::SoundEvent { sound_name, range })
+            })
+            .map_err(|e| ReadingError::Message(format!("No sound: {e}")))?;
+            let _use_duration = seq.get_var_int()?;
+            let _range = seq.get_f32()?;
+            Cow::Borrowed("minecraft:ponder_goat_horn")
+        } else {
+            let idx = (raw_id - 1) as usize;
+            pumpkin_data::instrument::Instrument::all()
+                .get(idx)
+                .map_or(Cow::Borrowed("minecraft:ponder_goat_horn"), |inst| {
+                    Cow::Borrowed(inst.asset_id())
+                })
+        };
+        Ok(Self { instrument })
     }
 }
 

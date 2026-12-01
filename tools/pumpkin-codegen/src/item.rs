@@ -117,7 +117,7 @@ pub struct ItemComponents {
     #[serde(rename = "minecraft:glider")]
     pub glider: Option<serde_json::Value>,
     #[serde(rename = "minecraft:instrument")]
-    pub instrument: Option<serde_json::Value>,
+    pub instrument: Option<String>,
     #[serde(rename = "minecraft:item_model")]
     pub item_model: Option<String>,
     #[serde(rename = "minecraft:kinetic_weapon")]
@@ -923,8 +923,13 @@ impl ToTokens for ItemComponents {
         if self.glider.is_some() {
             tokens.extend(quote! { (Glider, &GliderImpl), });
         }
-        if self.instrument.is_some() {
-            tokens.extend(quote! { (Instrument, &InstrumentImpl), });
+        if let Some(instrument) = &self.instrument {
+            let inst_lit = LitStr::new(instrument, Span::call_site());
+            tokens.extend(quote! {
+                (Instrument, &InstrumentImpl {
+                    instrument: Cow::Borrowed(#inst_lit),
+                }),
+            });
         }
         if let Some(model) = &self.item_model {
             let model_lit = LitStr::new(model, Span::call_site());

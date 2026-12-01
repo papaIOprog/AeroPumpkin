@@ -45,7 +45,30 @@ impl BrainTick<'_> {
                 .get_attribute_value(&Attributes::GENERIC_FOLLOW_RANGE),
         }
     }
+
+    /// Runs the action outside the brain lock after the current Brain tick step.
+    pub fn defer(&mut self, action: impl FnOnce(&dyn Mob) + Send + 'static) {
+        self.state.effects.push(Box::new(move |mob| {
+            action(mob);
+            None
+        }));
+    }
+
+    /// Runs the action outside the brain lock, then applies `update` to the brain.
+    pub(crate) fn defer_with_update<T: Send + 'static>(
+        &mut self,
+        action: impl FnOnce(&dyn Mob) -> T + Send + 'static,
+        update: impl FnOnce(&mut BrainTick<'_>, T) + Send + 'static,
+    ) {
+        self.state.effects.push(Box::new(move |mob| {
+            let result = action(mob);
+            Some(Box::new(move |tick| update(tick, result)))
+        }));
+    }
 }
+
+pub(crate) type DeferredUpdate = Box<dyn FnOnce(&mut BrainTick<'_>) + Send>;
+pub(crate) type DeferredEffect = Box<dyn FnOnce(&dyn Mob) -> Option<DeferredUpdate> + Send>;
 
 /// Read once per sensor scan, where vanilla re-ranges its shared `TargetingConditions`.
 pub struct VisibilityContext<'a> {
@@ -79,6 +102,7 @@ pub struct BrainState {
     default_activity: Activity,
     schedule: Option<Schedule>,
     last_schedule_update: i64,
+    effects: Vec<DeferredEffect>,
 }
 
 impl Default for BrainState {
@@ -92,6 +116,7 @@ impl Default for BrainState {
             default_activity: Activity::Idle,
             schedule: None,
             last_schedule_update: -9999,
+            effects: Vec::new(),
         };
         state.use_default_activity();
         state
@@ -283,9 +308,29 @@ impl BrainState {
         };
         self.check_all(conditions)
     }
+
+    pub(crate) fn take_effects(&mut self) -> Vec<DeferredEffect> {
+        std::mem::take(&mut self.effects)
+    }
 }
 
 impl Brain {
+    pub(crate) fn apply_deferred_update(
+        &mut self,
+        world: &Arc<World>,
+        mob: &dyn Mob,
+        time: i64,
+        update: DeferredUpdate,
+    ) -> Vec<DeferredEffect> {
+        let mut tick = BrainTick {
+            state: &mut self.state,
+            world,
+            mob,
+            time,
+        };
+        update(&mut tick);
+        self.state.take_effects()
+    }
     pub fn add_activity(&mut self, data: ActivityData) {
         let index = data.activity as usize;
         let slots = activity::ALL_ACTIVITIES.len();

@@ -709,7 +709,22 @@ impl MobEntity {
     pub fn tick_brain(&self, mob: &dyn Mob) {
         let world = self.living_entity.entity.world.load_full();
         let time = world.get_world_age();
-        self.with_brain(mob, |brain| brain.tick(&world, mob, time));
+        let mut pending = self.with_brain(mob, |brain| {
+            brain.tick(&world, mob, time);
+            brain.take_effects()
+        });
+        while !pending.is_empty() {
+            let mut next = Vec::new();
+            for effect in pending {
+                if let Some(update) = effect(mob) {
+                    let more = self.with_brain(mob, |brain| {
+                        brain.apply_deferred_update(&world, mob, time, update)
+                    });
+                    next.extend(more);
+                }
+            }
+            pending = next;
+        }
         if self.brain_refresh_requested.swap(false, Ordering::AcqRel) {
             self.refresh_brain(mob);
         }

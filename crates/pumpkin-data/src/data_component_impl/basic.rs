@@ -445,13 +445,28 @@ impl DataComponentImpl for BaseColorImpl {
 }
 
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
-pub struct InstrumentImpl;
+pub struct InstrumentImpl {
+    pub instrument: Cow<'static, str>,
+}
 impl InstrumentImpl {
-    pub const fn read_data(_data: &NbtTag) -> Option<Self> {
-        Some(Self)
+    pub fn read_data(data: &NbtTag) -> Option<Self> {
+        let instrument = match data {
+            NbtTag::String(s) => s.to_string(),
+            NbtTag::Compound(c) => c.get_string("instrument")?.to_string(),
+            _ => return None,
+        };
+        Some(Self {
+            instrument: Cow::Owned(instrument),
+        })
     }
 }
 impl DataComponentImpl for InstrumentImpl {
+    fn write_data(&self) -> NbtTag {
+        NbtTag::String(self.instrument.to_string().into())
+    }
+    fn get_hash(&self) -> i32 {
+        get_str_hash(&self.instrument) as i32
+    }
     default_impl!(Instrument);
 }
 
