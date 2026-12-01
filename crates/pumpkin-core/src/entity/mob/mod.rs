@@ -91,6 +91,22 @@ pub mod zombified_piglin;
 /// Vanilla `MobCategory.getNoDespawnDistance`, squared.
 const NO_DESPAWN_DISTANCE_SQ: f64 = 32.0 * 32.0;
 
+/// Vanilla `Monster.getWalkTargetValue`: darker spots score higher.
+pub fn monster_walk_target_value<M: Mob + ?Sized>(mob: &M, pos: &BlockPos) -> f32 {
+    -mob.get_entity()
+        .world
+        .load()
+        .get_pathfinding_cost_from_light_levels(pos)
+}
+
+/// Vanilla `AbstractSkeleton.rideTick` and `Drowned.rideTick`: face the way the steered mob faces.
+pub fn copy_steered_vehicle_body_yaw<M: Mob + ?Sized>(mob: &M) {
+    if let Some(vehicle) = mob.get_mob_entity().steered().vehicle() {
+        let body_yaw = vehicle.get_entity().body_yaw.load();
+        mob.get_entity().body_yaw.store(body_yaw);
+    }
+}
+
 /// The mob whose navigation and movement control a mob drives: its own, or the mob it steers.
 pub struct SteeredMob<'a> {
     rider: &'a MobEntity,
@@ -98,6 +114,12 @@ pub struct SteeredMob<'a> {
 }
 
 impl SteeredMob<'_> {
+    /// Vanilla `getControlledVehicle` when it is a mob this one steers.
+    #[must_use]
+    pub fn vehicle(&self) -> Option<&dyn EntityBase> {
+        self.vehicle.as_deref()
+    }
+
     #[must_use]
     pub fn mob_entity(&self) -> &MobEntity {
         self.vehicle
@@ -1274,6 +1296,10 @@ pub trait Mob: EntityBase + Send + Sync {
         false
     }
 
+    fn mob_can_freeze(&self) -> bool {
+        true
+    }
+
     fn get_random(&self) -> rand::rngs::ThreadRng {
         rand::rng()
     }
@@ -1592,7 +1618,17 @@ pub trait Mob: EntityBase + Send + Sync {
     }
 
     fn fluid_jump_velocity(&self) -> f64 {
-        0.04
+        if self
+            .get_mob_entity()
+            .navigator
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .can_float()
+        {
+            0.04
+        } else {
+            0.3
+        }
     }
 
     fn tick_jump_control(&self, jump: bool) {
