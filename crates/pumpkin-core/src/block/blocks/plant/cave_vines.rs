@@ -1,15 +1,20 @@
 use pumpkin_data::block_properties::{CaveVinesLikeProperties, CaveVinesPlantLikeProperties};
+use pumpkin_data::game_event::GameEvent;
 use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
+use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_data::{Block, BlockDirection, BlockId, BlockStateId};
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_world::world::{BlockAccessor, BlockFlags};
+use rand::RngExt;
 
 use crate::block::registry::BlockActionResult;
 use crate::block::{
     BlockBehaviour, BlockMetadata, BonemealArgs, CanPlaceAtArgs, GetStateForNeighborUpdateArgs,
     NormalUseArgs, PlacedArgs,
 };
+use crate::entity::EntityBase;
+use crate::world::game_event::GameEventContext;
 
 pub struct CaveVinesBlock;
 
@@ -28,6 +33,63 @@ impl CaveVinesBlock {
             return true;
         }
         support_state.is_side_solid(BlockDirection::Down) && support_block.is_solid()
+    }
+
+    #[must_use]
+    pub fn has_glow_berries(block: &Block, state_id: BlockStateId) -> bool {
+        if block == &Block::CAVE_VINES {
+            CaveVinesLikeProperties::from_state_id(state_id).berries
+        } else if block == &Block::CAVE_VINES_PLANT {
+            CaveVinesPlantLikeProperties::from_state_id(state_id).berries
+        } else {
+            false
+        }
+    }
+
+    /// Harvests glow berries from `CAVE_VINES` or `CAVE_VINES_PLANT`, returning `true` when picked.
+    /// Mirrors vanilla `CaveVines.use`.
+    pub fn pick_berries(
+        world: &std::sync::Arc<crate::world::World>,
+        pos: &BlockPos,
+        picker: Option<&dyn EntityBase>,
+    ) -> bool {
+        let (block, state_id) = world.get_block_and_state_id(pos);
+        let new_state = if block == &Block::CAVE_VINES {
+            let mut props = CaveVinesLikeProperties::from_state_id(state_id);
+            if !props.berries {
+                return false;
+            }
+            props.berries = false;
+            props.to_state_id(block)
+        } else if block == &Block::CAVE_VINES_PLANT {
+            let mut props = CaveVinesPlantLikeProperties::from_state_id(state_id);
+            if !props.berries {
+                return false;
+            }
+            props.berries = false;
+            props.to_state_id(block)
+        } else {
+            return false;
+        };
+
+        world.drop_stack(pos, ItemStack::new(1, &Item::GLOW_BERRIES));
+        let pitch = rand::rng().random_range(0.8f32..1.2f32);
+        world.play_sound_fine(
+            Sound::BlockCaveVinesPickBerries,
+            SoundCategory::Blocks,
+            &pos.to_centered_f64(),
+            1.0,
+            pitch,
+        );
+        world.set_block_state(pos, new_state, BlockFlags::NOTIFY_ALL);
+        world.emit_game_event_with_context(
+            GameEvent::BlockChange.name(),
+            pos.to_centered_f64(),
+            &GameEventContext {
+                source_entity: picker,
+            },
+        );
+        true
     }
 }
 
@@ -63,35 +125,11 @@ impl BlockBehaviour for CaveVinesBlock {
     }
 
     fn normal_use(&self, args: NormalUseArgs<'_>) -> BlockActionResult {
-        let state_id = args.world.get_block_state_id(args.position);
-        if args.block == &Block::CAVE_VINES {
-            let mut props = CaveVinesLikeProperties::from_state_id(state_id);
-            if props.berries {
-                props.berries = false;
-                args.world
-                    .drop_stack(args.position, ItemStack::new(1, &Item::GLOW_BERRIES));
-                args.world.set_block_state(
-                    args.position,
-                    props.to_state_id(args.block),
-                    BlockFlags::NOTIFY_ALL,
-                );
-                return BlockActionResult::SuccessServer;
-            }
-        } else if args.block == &Block::CAVE_VINES_PLANT {
-            let mut props = CaveVinesPlantLikeProperties::from_state_id(state_id);
-            if props.berries {
-                props.berries = false;
-                args.world
-                    .drop_stack(args.position, ItemStack::new(1, &Item::GLOW_BERRIES));
-                args.world.set_block_state(
-                    args.position,
-                    props.to_state_id(args.block),
-                    BlockFlags::NOTIFY_ALL,
-                );
-                return BlockActionResult::SuccessServer;
-            }
+        if Self::pick_berries(args.world, args.position, Some(args.player.as_ref())) {
+            BlockActionResult::SuccessServer
+        } else {
+            BlockActionResult::Pass
         }
-        BlockActionResult::Pass
     }
 
     fn is_valid_bonemeal_target(&self, args: BonemealArgs<'_>) -> bool {
