@@ -7,9 +7,16 @@ impl PendingConnection {
         let registry = pumpkin_data::registry::Registry::get_synced(version);
         for reg in &registry {
             if reg.registry_id == "minecraft:damage_type" {
-                let merged = server
+                let mut merged = server
                     .datapack_manager
                     .merge_damage_type_entries(&reg.registry_entries);
+                if crate::mods::present("create") {
+                    for entry in crate::mods::create::damage_type_entries() {
+                        if !merged.iter().any(|e| e.entry_id == entry.entry_id) {
+                            merged.push(entry);
+                        }
+                    }
+                }
                 self.send_packet_now(&CRegistryData::new(&reg.registry_id, &merged))
                     .await;
                 continue;

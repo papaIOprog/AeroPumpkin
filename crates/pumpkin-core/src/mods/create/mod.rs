@@ -8,6 +8,11 @@ pub mod super_glue;
 pub mod value_settings;
 pub mod wrench;
 
+use pumpkin_data::registry::RegistryEntryData;
+
+use crate::data::datapack::damage_type_loader::{
+    DamageEffectsWrapper, DamageScalingWrapper, DamageTypeDefinition, to_registry_entry,
+};
 use crate::item::registry::ItemRegistry;
 
 /// Create's `AllPackets.GLUE_IN_AREA`: where the player glued.
@@ -42,4 +47,98 @@ pub fn register_blocks(blocks: &mut crate::block::registry::BlockRegistry) {
     blocks.register(kinetics::crusher::CrushingWheelControllerBlock);
     blocks.register(contraption::bearing::MechanicalBearingBlock);
     contraption::chassis::register_blocks(blocks);
+}
+
+/// Create's `AllDamageTypes`: synced in `minecraft:damage_type` during
+/// configuration so client-side actors (`SawMovementBehaviour`,
+/// `DrillMovementBehaviour`, crushing wheels, etc.) resolve their damage
+/// sources without crashing.
+#[must_use]
+pub fn damage_type_entries() -> Vec<RegistryEntryData> {
+    let entries: &[(
+        &str,
+        &str,
+        DamageScalingWrapper,
+        f32,
+        Option<DamageEffectsWrapper>,
+    )] = &[
+        (
+            "create:crush",
+            "create.crush",
+            DamageScalingWrapper::Always,
+            0.0,
+            None,
+        ),
+        (
+            "create:cuckoo_surprise",
+            "create.cuckoo_surprise",
+            DamageScalingWrapper::Always,
+            0.1,
+            None,
+        ),
+        (
+            "create:fan_fire",
+            "create.fan_fire",
+            DamageScalingWrapper::WhenCausedByLivingNonPlayer,
+            0.0,
+            Some(DamageEffectsWrapper::Burning),
+        ),
+        (
+            "create:fan_lava",
+            "create.fan_lava",
+            DamageScalingWrapper::WhenCausedByLivingNonPlayer,
+            0.0,
+            Some(DamageEffectsWrapper::Burning),
+        ),
+        (
+            "create:mechanical_drill",
+            "create.mechanical_drill",
+            DamageScalingWrapper::WhenCausedByLivingNonPlayer,
+            0.0,
+            None,
+        ),
+        (
+            "create:mechanical_roller",
+            "create.mechanical_roller",
+            DamageScalingWrapper::WhenCausedByLivingNonPlayer,
+            0.0,
+            None,
+        ),
+        (
+            "create:mechanical_saw",
+            "create.mechanical_saw",
+            DamageScalingWrapper::WhenCausedByLivingNonPlayer,
+            0.0,
+            None,
+        ),
+        (
+            "create:potato_cannon",
+            "create.potato_cannon",
+            DamageScalingWrapper::WhenCausedByLivingNonPlayer,
+            0.0,
+            None,
+        ),
+        (
+            "create:run_over",
+            "create.run_over",
+            DamageScalingWrapper::WhenCausedByLivingNonPlayer,
+            0.0,
+            None,
+        ),
+    ];
+    entries
+        .iter()
+        .map(|&(id, message_id, scaling, exhaustion, effects)| {
+            to_registry_entry(
+                id.to_owned(),
+                &DamageTypeDefinition {
+                    message_id: message_id.to_owned(),
+                    scaling,
+                    exhaustion,
+                    effects,
+                    death_message_type: None,
+                },
+            )
+        })
+        .collect()
 }
