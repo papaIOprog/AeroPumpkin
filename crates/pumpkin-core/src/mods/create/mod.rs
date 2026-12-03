@@ -8,12 +8,16 @@ pub mod super_glue;
 pub mod value_settings;
 pub mod wrench;
 
+use std::sync::atomic::{AtomicU32, Ordering};
+
 use pumpkin_data::registry::RegistryEntryData;
+use pumpkin_protocol::java::client::play::CCustomPayload;
 
 use crate::data::datapack::damage_type_loader::{
     DamageEffectsWrapper, DamageScalingWrapper, DamageTypeDefinition, to_registry_entry,
 };
 use crate::item::registry::ItemRegistry;
+use crate::net::ClientPlatform;
 
 /// Create's `AllPackets.GLUE_IN_AREA`: where the player glued.
 pub const GLUE_IN_AREA: &str = "create:glue_in_area";
@@ -22,6 +26,36 @@ pub const GLUE_REMOVED: &str = "create:glue_removed";
 /// Create's `AllPackets.VALUE_SETTINGS`: the player set a block entity's
 /// value, from its value box or settings screen.
 pub const VALUE_SETTINGS: &str = "create:value_settings";
+/// Create's `AllPackets.SERVER_SPEED`: periodic tickrate pulse read by
+/// `ServerSpeedProvider` on the client.
+pub const SERVER_SPEED: &str = "create:server_speed";
+/// `CServer.tickrateSyncTimer` default (20 ticks -> pulse every 21 ticks).
+const SERVER_SPEED_INTERVAL: u32 = 20;
+static SERVER_SPEED_TIMER: AtomicU32 = AtomicU32::new(0);
+
+/// `ServerSpeedProvider.serverTick`: pulses `create:server_speed` every
+/// `tickrateSyncTimer` ticks so client-side bearing and contraption
+/// interpolation runs at 1.0 instead of staying at 0.0.
+pub fn tick_server_speed(server: &crate::server::Server) {
+    if !super::present("create") {
+        return;
+    }
+    if SERVER_SPEED_TIMER.fetch_add(1, Ordering::Relaxed) < SERVER_SPEED_INTERVAL {
+        return;
+    }
+    SERVER_SPEED_TIMER.store(0, Ordering::Relaxed);
+    let packet = CCustomPayload::new(SERVER_SPEED, &[]);
+    for world in server.worlds.load().iter() {
+        for player in world.players.load().iter() {
+            if let ClientPlatform::Java(client) = &*player.client
+                && client.has_mod_channel(SERVER_SPEED)
+                && let Ok(bytes) = client.serialize_packet(&packet)
+            {
+                client.try_enqueue_packet(bytes);
+            }
+        }
+    }
+}
 
 /// Registers the behaviours of Create's items.
 pub fn register_items(items: &mut ItemRegistry) {
