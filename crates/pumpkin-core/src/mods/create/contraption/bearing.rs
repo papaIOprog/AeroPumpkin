@@ -1,20 +1,20 @@
 //! Create's mechanical bearing.
 //!
 //! Turned by its network, `MechanicalBearingBlockEntity` takes the
-//! contraption in front of it into a sub-level and turns it about the way it
-//! faces, until the network stops and the contraption is placed again. `C:`
-//! is `com.simibubi.create.content.contraptions.bearing`.
+//! contraption in front of it into a `create:stationary_contraption` entity
+//! (`ControlledContraptionEntity`) and turns it about the way it faces, until
+//! the network stops or the bearing breaks and the contraption is placed
+//! again. `C:` is `com.simibubi.create.content.contraptions.bearing`.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 use pumpkin_data::FacingExt;
-use pumpkin_data::block_properties::Axis;
 use pumpkin_data::{BlockDirection, BlockId, BlockStateId};
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_util::math::position::BlockPos;
-use pumpkin_util::math::vector3::Vector3;
 
+use super::entity::ControlledContraptionEntity;
 use crate::block::entities::BlockEntity;
 use crate::block::registry::BlockActionResult;
 use crate::block::{
@@ -26,12 +26,11 @@ use crate::mods::create::value_settings::feedback_sound;
 use crate::mods::create::wrench;
 use crate::mods::glue::play_named_sound;
 use crate::world::World;
-use crate::world::sublevel::DisassemblyStart;
 
 pub const BEARING: &str = "create:mechanical_bearing";
-/// Ticks a stopped bearing asks again for its contraption to be placed
-/// before it lets go of it.
-const PLACE_RETRIES: u32 = 20;
+/// `getLazyTickRate`: every so many ticks the clients hear the angle the
+/// contraption is at, which keeps client prediction in lockstep.
+const SYNC_TICKS: u32 = 3;
 
 /// `IControlContraption.RotationMode`, as the scroll option's index: what
 /// the bearing does with its contraption when the network stops.
@@ -69,18 +68,17 @@ impl RotationMode {
 pub struct MechanicalBearingBlockEntity {
     position: BlockPos,
     kinetic: KineticCell,
-    /// `angle`, in degrees, as the sub-level it turns has it.
+    /// `angle`, in degrees.
     angle: Mutex<f32>,
     running: AtomicBool,
     assemble_next_tick: AtomicBool,
     mode: Mutex<RotationMode>,
-    /// `movedContraption`: the sub-level turned while running.
-    contraption: Mutex<Option<u32>>,
+    /// `movedContraption`: the `create:stationary_contraption` turned while running.
+    contraption: Mutex<Option<Arc<ControlledContraptionEntity>>>,
     /// `lastException`, as its message.
     last_exception: Mutex<Option<String>>,
-    /// Ticks in a row a stopped bearing has been refused its contraption's
-    /// placing.
-    refused: AtomicU32,
+    /// Ticks until the clients next hear the angle, as `lazyTick` tells it.
+    sync_countdown: AtomicU32,
 }
 
 impl MechanicalBearingBlockEntity {
@@ -95,7 +93,7 @@ impl MechanicalBearingBlockEntity {
             mode: Mutex::new(RotationMode::RotatePlace),
             contraption: Mutex::new(None),
             last_exception: Mutex::new(None),
-            refused: AtomicU32::new(0),
+            sync_countdown: AtomicU32::new(0),
         }
     }
 
@@ -115,8 +113,6 @@ impl MechanicalBearingBlockEntity {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) =
             RotationMode::from_index(nbt.get_int("ScrollValue").unwrap_or(0));
-        // Sub-levels are not saved: a bearing that ran when the world was
-        // has nothing left to turn.
         bearing
     }
 
@@ -139,26 +135,24 @@ impl MechanicalBearingBlockEntity {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    fn contraption(&self) -> Option<u32> {
-        *self
-            .contraption
+    fn contraption(&self) -> Option<Arc<ControlledContraptionEntity>> {
+        self.contraption
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     fn facing(&self, world: &Arc<World>) -> Option<BlockDirection> {
         super::facing_of(world.get_block_state_id(&self.position))
     }
 
-    /// `getAngularSpeed`: the speed turned by `convertToAngular`, which
-    /// makes `3/10` degrees a tick of an RPM, as radians a second; nothing
-    /// while the network gives none or the block is over-stressed.
-    fn radians_per_second(&self, world: &Arc<World>) -> f32 {
+    /// `getAngularSpeed`: `convertToAngular(speed)` in degrees per tick.
+    fn angular_speed(&self, world: &Arc<World>) -> f32 {
         kinetics::data_at(world, &self.position).map_or(0.0, |data| {
             if data.over_stressed {
                 0.0
             } else {
-                data.speed * 3.0 / 10.0 * std::f32::consts::PI / 180.0 * 20.0
+                data.speed * 360.0 / 60.0 / 20.0
             }
         })
     }
@@ -168,31 +162,35 @@ impl MechanicalBearingBlockEntity {
         angle.abs() < 22.5 || angle.abs() > 337.5
     }
 
-    /// `assemble`: the contraption in front of the bearing becomes a
-    /// sub-level turning about the centre of the block it is anchored at.
+    /// `onStall`: tells clients immediately when an actor stalls the contraption.
+    pub(super) fn on_stall(&self, world: &Arc<World>) {
+        self.tell(world);
+    }
+
+    /// `assemble`: gathers the contraption in front of the bearing and spawns
+    /// a `create:stationary_contraption` entity.
     fn assemble(&self, world: &Arc<World>) {
         let Some(facing) = self.facing(world) else {
             return;
         };
         let anchor = self.position.offset(facing.to_offset());
-        let pivot = anchor.0.to_f64() + Vector3::new(0.5, 0.5, 0.5);
-        let assembled =
-            super::gather::search(world, anchor.0, self.position.0).and_then(|gathered| {
-                gathered.map_or(Ok(None), |gathered| {
-                    world
-                        .assemble_contraption(&gathered.blocks, gathered.glue, pivot)
-                        .map(Some)
-                })
-            });
+        let assembled = super::gather::search(world, anchor.0, self.position.0).map(|gathered| {
+            gathered.and_then(|gathered| {
+                ControlledContraptionEntity::assemble(
+                    world,
+                    self.position,
+                    anchor,
+                    facing,
+                    &gathered,
+                )
+            })
+        });
         let exception = match assembled {
-            // Turned from the pose it was assembled in, about the bearing's
-            // axis through the anchor's centre.
-            Ok(Some(id)) => {
-                world.spin_sublevel(id, axis_vector(facing.to_axis()), 0.0);
+            Ok(Some(entity)) => {
                 *self
                     .contraption
                     .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(id);
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(entity);
                 None
             }
             Ok(None) => None,
@@ -217,7 +215,6 @@ impl MechanicalBearingBlockEntity {
             None,
         );
         self.running.store(true, Ordering::Relaxed);
-        self.refused.store(0, Ordering::Relaxed);
         *self
             .angle
             .lock()
@@ -225,57 +222,44 @@ impl MechanicalBearingBlockEntity {
         self.tell(world);
     }
 
-    /// `disassemble`: the contraption is placed where it stopped. Whether
-    /// it is being placed: a sub-level the host cannot place just yet, still
-    /// moving or over no ground, is asked again on later ticks, and after
-    /// [`PLACE_RETRIES`] of those let go as a sub-level of its own.
-    fn disassemble(&self, world: &Arc<World>) -> bool {
-        let Some(id) = self.contraption() else {
-            if self.running() {
-                self.running.store(false, Ordering::Relaxed);
-                self.tell(world);
-            }
-            return true;
-        };
+    /// `disassemble`: immediately snaps and places the contraption into the
+    /// world and removes its entity.
+    fn disassemble(&self, world: &Arc<World>) {
+        let contraption = self
+            .contraption
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        if !self.running() && contraption.is_none() {
+            return;
+        }
         *self
             .angle
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = 0.0;
-        let sound = Some(self.position.0.to_f64());
-        match world.disassemble_sublevel(id, sound) {
-            Ok(DisassemblyStart::Started) => {}
-            Ok(DisassemblyStart::Waiting(held)) => {
-                world.disassemble_after_loading(id, sound, held, || {});
-            }
-            Err(error) => {
-                if self.refused.fetch_add(1, Ordering::Relaxed) + 1 < PLACE_RETRIES {
-                    return false;
-                }
-                // Nowhere to place it: the contraption stays a sub-level of
-                // its own.
-                tracing::warn!(
-                    "bearing at {:?}: its contraption stays assembled: {error}",
-                    self.position
-                );
-            }
+        if let Some(entity) = contraption {
+            entity.disassemble(world);
+            play_named_sound(
+                world,
+                "create:contraption_disassemble",
+                pumpkin_data::sound::SoundCategory::Blocks,
+                &self.position.0.to_f64(),
+                1.0,
+                1.0,
+                None,
+            );
         }
-        *self
-            .contraption
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-        play_named_sound(
-            world,
-            "create:contraption_disassemble",
-            pumpkin_data::sound::SoundCategory::Blocks,
-            &self.position.0.to_f64(),
-            1.0,
-            1.0,
-            None,
-        );
         self.running.store(false, Ordering::Relaxed);
         self.assemble_next_tick.store(false, Ordering::Relaxed);
         self.tell(world);
-        true
+    }
+
+    /// `applyRotation`: pushes our angle and axis onto the contraption entity.
+    fn apply_rotation(&self, world: &Arc<World>, contraption: &ControlledContraptionEntity) {
+        contraption.set_angle(self.angle());
+        if let Some(facing) = self.facing(world) {
+            contraption.set_rotation_axis(facing.to_axis());
+        }
     }
 
     /// `sendData`: the clients hear the bearing's state.
@@ -283,15 +267,6 @@ impl MechanicalBearingBlockEntity {
         if let Some(entity) = world.get_block_entity(&self.position) {
             world.update_block_entity(&entity);
         }
-    }
-}
-
-/// The bearing's axis as the unit vector the physics turns about.
-const fn axis_vector(axis: Axis) -> [f32; 3] {
-    match axis {
-        Axis::X => [1.0, 0.0, 0.0],
-        Axis::Y => [0.0, 1.0, 0.0],
-        Axis::Z => [0.0, 0.0, 1.0],
     }
 }
 
@@ -315,9 +290,25 @@ impl KineticEntity for MechanicalBearingBlockEntity {
     }
 
     /// `onSpeedChanged`: the bearing assembles or disassembles next tick,
-    /// as its speed now says.
-    fn speed_changed(&self, _world: &Arc<World>, _previous: f32) {
+    /// and reversing direction rounds the angle and resets actor stalls.
+    fn speed_changed(&self, world: &Arc<World>, previous: f32) {
         self.assemble_next_tick.store(true, Ordering::Relaxed);
+        let current = kinetics::data_at(world, &self.position).map_or(0.0, |d| d.speed);
+        if let Some(contraption) = self.contraption()
+            && previous != 0.0
+            && previous.signum() != current.signum()
+        {
+            if !contraption.is_stalled() {
+                let mut angle = self
+                    .angle
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                *angle = angle.round();
+                drop(angle);
+                self.apply_rotation(world, &contraption);
+            }
+            contraption.stop(world);
+        }
     }
 }
 
@@ -340,39 +331,46 @@ impl BlockEntity for MechanicalBearingBlockEntity {
         }
         let stopped = kinetics::data_at(world, &self.position)
             .is_none_or(|data| data.speed == 0.0 || data.over_stressed);
-        // `assembleNextTick`: the speed changed since the last tick.
-        if self.assemble_next_tick.swap(false, Ordering::Relaxed) && !self.running() && !stopped {
-            self.assemble(world);
+        if self.assemble_next_tick.swap(false, Ordering::Relaxed) {
+            if self.running() {
+                let can_disassemble = self.mode() == RotationMode::RotatePlace
+                    || (Self::near_initial_angle(self.angle())
+                        && self.mode() == RotationMode::RotatePlaceReturned);
+                if stopped && (can_disassemble || self.contraption().is_none()) {
+                    if let Some(contraption) = self.contraption() {
+                        contraption.stop(world);
+                    }
+                    self.disassemble(world);
+                    return;
+                }
+            } else if !stopped {
+                self.assemble(world);
+            }
         }
         if !self.running() {
             return;
         }
-        if stopped {
-            let can_disassemble = self.mode() == RotationMode::RotatePlace
-                || (Self::near_initial_angle(self.angle())
-                    && self.mode() == RotationMode::RotatePlaceReturned);
-            if (can_disassemble || self.contraption().is_none()) && self.disassemble(world) {
-                return;
-            }
-        }
-        let Some(id) = self.contraption() else {
-            return;
-        };
-        // The network's speed turns the contraption, and its angle follows.
-        if !world.set_sublevel_spin_speed(id, self.radians_per_second(world)) {
-            // Gone, as a removed sub-level is: nothing left to turn.
+        let Some(contraption) = self.contraption() else {
             self.disassemble(world);
             return;
-        }
-        if let Some(spin) = world.sublevel_spin(id) {
-            *self
+        };
+        if !contraption.is_stalled() {
+            let angular_speed = self.angular_speed(world);
+            let mut angle = self
                 .angle
                 .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = spin.angle.to_degrees();
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            *angle = (*angle + angular_speed) % 360.0;
+        }
+        self.apply_rotation(world, &contraption);
+        // `lazyTick`: every 3 ticks clients hear our angle so prediction stays synced.
+        if self.sync_countdown.fetch_add(1, Ordering::Relaxed) >= SYNC_TICKS - 1 {
+            self.sync_countdown.store(0, Ordering::Relaxed);
+            self.tell(world);
         }
     }
 
-    /// `remove`: a bearing taken away places its contraption.
+    /// `remove`: a bearing taken away places its contraption immediately.
     fn on_block_replaced(self: Arc<Self>, world: &Arc<World>, _position: &BlockPos) {
         self.disassemble(world);
         let entity: Arc<dyn BlockEntity> = self;
@@ -498,14 +496,12 @@ impl BlockBehaviour for MechanicalBearingBlock {
         let Some(bearing) = bearing_of(&bearing) else {
             return;
         };
-        let mode = RotationMode::from_index(args.settings.value.clamp(0, 2));
-        if bearing.mode() != mode {
-            feedback_sound(args.world, args.position);
-            *bearing
-                .mode
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = mode;
-            bearing.tell(args.world);
-        }
+        let mode = RotationMode::from_index(args.settings.value);
+        *bearing
+            .mode
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = mode;
+        bearing.tell(args.world);
+        feedback_sound(args.world, args.position);
     }
 }

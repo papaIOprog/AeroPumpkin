@@ -318,7 +318,7 @@ fn send_data(world: &Arc<World>, saw: &BreakingBlockEntity) {
 
 /// `onBlockBroken`'s tree: everything the block stood in falls towards
 /// the saw (`TreeCutter.findTree` and `Tree.destroyBlocks`).
-pub(super) fn cut_tree(world: &Arc<World>, saw: BlockPos, cut: BlockPos, state: BlockStateId) {
+pub(crate) fn cut_tree(world: &Arc<World>, saw: BlockPos, cut: BlockPos, state: BlockStateId) {
     let tree = find_tree(world, cut, state);
     let broken = tree
         .attachments

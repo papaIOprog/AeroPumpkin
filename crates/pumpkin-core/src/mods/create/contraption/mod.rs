@@ -1,12 +1,13 @@
 //! Create's contraptions.
 //!
-//! The blocks a bearing takes along, what they become when it places them,
-//! and the bearings and chassis that turn and carry them. A contraption is a
-//! sub-level turned about its bearing's anchor, as `world::sublevel` turns
-//! one. `C:` is `com.simibubi.create.content.contraptions`.
+//! The blocks a bearing takes along, the `create:stationary_contraption`
+//! entity that carries and turns them, what they become when placed, and the
+//! bearings and chassis that drive and stick them. `C:` is
+//! `com.simibubi.create.content.contraptions`.
 
 pub mod bearing;
 pub mod chassis;
+pub mod entity;
 pub mod gather;
 pub mod transform;
 

@@ -49,6 +49,11 @@ pub fn damage(speed: f32) -> f32 {
 /// `NEXT_BREAKER_ID`: the block breaking animations are told apart by it.
 static NEXT_BREAKER_ID: AtomicI32 = AtomicI32::new(0);
 
+/// Allocates a fresh negative block-breaking animation id.
+pub(crate) fn next_breaker_id() -> i32 {
+    -NEXT_BREAKER_ID.fetch_add(1, Ordering::Relaxed) - 1
+}
+
 /// What the block remembers of the one it is breaking.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Breaking {
@@ -386,7 +391,7 @@ fn block_pos(nbt: &NbtCompound) -> Option<(i32, i32, i32)> {
 }
 
 /// `BlockBreakingKineticBlockEntity.isBreakable`.
-fn is_breakable(block: &Block, state: &BlockState) -> bool {
+pub(crate) fn is_breakable(block: &Block, state: &BlockState) -> bool {
     !state.is_liquid()
         && !state.is_air()
         && state.hardness != -1.0
@@ -418,7 +423,7 @@ pub(crate) fn entity_inside(args: &OnEntityCollisionArgs<'_>) {
 
 /// The block's hit sound, which a client only plays for a miner: by the
 /// tool that breaks the block, the closest the server knows.
-fn hit_sound(block: &Block) -> Sound {
+pub(crate) fn hit_sound(block: &Block) -> Sound {
     if block.has_tag(&tag::Block::MINECRAFT_MINEABLE_AXE) {
         Sound::BlockWoodHit
     } else if block.has_tag(&tag::Block::MINECRAFT_MINEABLE_SHOVEL) {
