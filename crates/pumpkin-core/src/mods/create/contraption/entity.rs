@@ -21,6 +21,7 @@ use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_data::tag::{self, Taggable};
 use pumpkin_data::tracked_data::{TrackedData, TrackedId};
 use pumpkin_data::{Block, BlockDirection, BlockState, BlockStateId};
+use pumpkin_inventory::double::DoubleInventory;
 use pumpkin_inventory::generic_container_screen_handler::{
     create_generic_3x3, create_generic_9x3, create_generic_9x6,
 };
@@ -236,6 +237,50 @@ struct MountedInventory {
     items: RwLock<Vec<ItemStack>>,
 }
 
+/// A chest half's `type` and `facing`, as vanilla's `ChestBlock` keeps them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ChestHalf {
+    Single,
+    Left,
+    Right,
+}
+
+impl ChestHalf {
+    fn from_state(state: BlockStateId) -> Option<(Self, BlockDirection)> {
+        let props = mods::state_props(state);
+        let kind = props.iter().find(|(k, _)| *k == "type")?.1;
+        let facing = props
+            .iter()
+            .find(|(k, _)| *k == "facing")
+            .and_then(|(_, v)| super::direction(v))?;
+        let half = match kind {
+            "single" => Self::Single,
+            "left" => Self::Left,
+            "right" => Self::Right,
+            _ => return None,
+        };
+        Some((half, facing))
+    }
+
+    /// `ChestBlock.getConnectedDirection`: the way to the other half.
+    const fn connected_towards(self, facing: BlockDirection) -> BlockDirection {
+        match self {
+            Self::Single => facing,
+            Self::Left => facing.rotate_clockwise(),
+            Self::Right => facing.rotate_counter_clockwise(),
+        }
+    }
+
+    /// `ChestType.getOpposite`.
+    const fn opposite(self) -> Self {
+        match self {
+            Self::Single => Self::Single,
+            Self::Left => Self::Right,
+            Self::Right => Self::Left,
+        }
+    }
+}
+
 impl MountedInventory {
     fn from_inventory(
         local_pos: BlockPos,
@@ -261,6 +306,28 @@ impl MountedInventory {
             open_sound,
             items: RwLock::new(slots),
         })
+    }
+
+    /// A combined view over this half and the other one, in vanilla's order
+    /// (the left half's slots first), as Create's `ChestMountedStorage`
+    /// `getHandlerForMenu` opens it; `None` for a single chest or one whose
+    /// other half is not on the contraption. The view writes through to both
+    /// halves, so what a player moves stays where vanilla keeps it.
+    fn with_other_half(
+        self: &Arc<Self>,
+        other: Arc<Self>,
+        half: ChestHalf,
+    ) -> Option<Arc<dyn Inventory>> {
+        if half == ChestHalf::Single {
+            return None;
+        }
+        // Vanilla: chestType == ChestType.RIGHT ? DoubleBlockProperties.Type.FIRST : SECOND;
+        let (left, right) = if half == ChestHalf::Right {
+            (Arc::clone(self), other)
+        } else {
+            (other, Arc::clone(self))
+        };
+        Some(DoubleInventory::new(left, right))
     }
 
     /// Inserts as much of `stack` as fits into matching stacks first, then
@@ -408,7 +475,10 @@ impl Clearable for MountedInventory {
     }
 }
 
-struct MountedScreenFactory(Arc<MountedInventory>);
+struct MountedScreenFactory {
+    inventory: Arc<dyn Inventory>,
+    title: String,
+}
 
 impl ScreenHandlerFactory for MountedScreenFactory {
     fn create_screen_handler(
@@ -417,18 +487,17 @@ impl ScreenHandlerFactory for MountedScreenFactory {
         player_inventory: &Arc<PlayerInventory>,
         player: &dyn InventoryPlayer,
     ) -> Option<SharedScreenHandler> {
-        let inventory: Arc<dyn Inventory> = self.0.clone();
-        let handler = match self.0.size() {
-            9 => create_generic_3x3(sync_id, player_inventory, inventory, player),
-            27 => create_generic_9x3(sync_id, player_inventory, inventory, player),
-            54 => create_generic_9x6(sync_id, player_inventory, inventory, player),
+        let handler = match self.inventory.size() {
+            9 => create_generic_3x3(sync_id, player_inventory, self.inventory.clone(), player),
+            27 => create_generic_9x3(sync_id, player_inventory, self.inventory.clone(), player),
+            54 => create_generic_9x6(sync_id, player_inventory, self.inventory.clone(), player),
             _ => return None,
         };
         Some(Arc::new(Mutex::new(handler)) as SharedScreenHandler)
     }
 
     fn get_display_name(&self) -> TextComponent {
-        TextComponent::text(self.0.title.clone())
+        TextComponent::text(self.title.clone())
     }
 }
 
@@ -932,6 +1001,57 @@ impl EntityBase for ControlledContraptionEntity {
     fn send_bedrock_spawn_packet(&self, _client: &BedrockClient) {}
 }
 
+/// `MountedStorageManager.handlePlayerStorageInteraction`: the inventory a
+/// click on the block at `local_pos` opens, with its title; `None` when no
+/// mounted storage is there. A double chest opens as one, its halves joined
+/// the way `ChestMountedStorage.getHandlerForMenu` joins them.
+fn storage_to_open(
+    data: &ContraptionData,
+    local_pos: BlockPos,
+) -> Option<(Arc<dyn Inventory>, String, Sound)> {
+    let storage = data.storages.iter().find(|s| s.local_pos == local_pos)?;
+    let open_sound = storage.open_sound;
+    let chest_half = data
+        .blocks
+        .iter()
+        .find(|entry| entry.local_pos == local_pos)
+        .and_then(|entry| ChestHalf::from_state(entry.state_id));
+    let Some((half, facing)) = chest_half else {
+        return Some((
+            Arc::clone(storage) as Arc<dyn Inventory>,
+            storage.title.clone(),
+            open_sound,
+        ));
+    };
+    let other_local = BlockPos(local_pos.0 + half.connected_towards(facing).to_offset());
+    // `getOtherHalf`: the other half faces the same way and is the opposite type.
+    let other_half = data.blocks.iter().any(|entry| {
+        entry.local_pos == other_local
+            && ChestHalf::from_state(entry.state_id).is_some_and(|(other, other_facing)| {
+                other == half.opposite() && other_facing == facing
+            })
+    });
+    let combined = other_half
+        .then(|| {
+            data.storages
+                .iter()
+                .find(|s| s.local_pos == other_local)
+                .cloned()
+        })
+        .flatten()
+        .and_then(|other| storage.with_other_half(other, half));
+    let (inventory, title) = combined.map_or_else(
+        || {
+            (
+                Arc::clone(storage) as Arc<dyn Inventory>,
+                storage.title.clone(),
+            )
+        },
+        |combined| (combined, "Large Chest".to_owned()),
+    );
+    Some((inventory, title, open_sound))
+}
+
 /// `ContraptionInteractionPacket.handle` (`create:contraption_interact`):
 /// opens a mounted storage container when a player right-clicks it on a moving
 /// contraption.
@@ -976,7 +1096,7 @@ pub fn handle_interact(player: &Arc<Player>, data: &[u8]) {
     else {
         return;
     };
-    let (storage, global_pos, max_dist_sq) = {
+    let (inventory, title, open_sound, global_pos, max_dist_sq) = {
         let data = contraption
             .data
             .lock()
@@ -984,12 +1104,7 @@ pub fn handle_interact(player: &Arc<Player>, data: &[u8]) {
         if data.disassembled {
             return;
         }
-        let Some(storage) = data
-            .storages
-            .iter()
-            .find(|s| s.local_pos == local_pos)
-            .cloned()
-        else {
+        let Some((inventory, title, open_sound)) = storage_to_open(&data, local_pos) else {
             return;
         };
         let bounds_extra =
@@ -1006,7 +1121,13 @@ pub fn handle_interact(player: &Arc<Player>, data: &[u8]) {
             data.rotation_axis,
             local_center,
         );
-        (storage, global_pos, max_dist * max_dist)
+        (
+            inventory,
+            title,
+            open_sound,
+            global_pos,
+            max_dist * max_dist,
+        )
     };
     if player
         .position()
@@ -1015,8 +1136,7 @@ pub fn handle_interact(player: &Arc<Player>, data: &[u8]) {
     {
         return;
     }
-    let open_sound = storage.open_sound;
-    let factory = MountedScreenFactory(storage);
+    let factory = MountedScreenFactory { inventory, title };
     if player.open_handled_screen(&factory, None).is_some() {
         world.play_sound_fine(open_sound, SoundCategory::Blocks, &global_pos, 0.5, 1.0);
         player.swing_hand(hand, true);
@@ -1418,7 +1538,7 @@ fn write_blocks_compound(blocks: &[ContraptionBlock]) -> NbtCompound {
 }
 
 /// `NbtUtils.writeBlockState`.
-fn block_state_to_nbt(id: BlockStateId) -> NbtTag {
+pub(in crate::mods::create) fn block_state_to_nbt(id: BlockStateId) -> NbtTag {
     let block = Block::from_state_id(id);
     let mut comp = NbtCompound::new();
     let name = if block.name.contains(':') {
@@ -1444,6 +1564,28 @@ fn block_state_to_nbt(id: BlockStateId) -> NbtTag {
         comp.put_compound("Properties", props_comp);
     }
     NbtTag::Compound(comp)
+}
+
+/// `NbtUtils.readBlockState`.
+pub(in crate::mods::create) fn nbt_to_block_state(nbt: &NbtCompound) -> Option<BlockStateId> {
+    let name = nbt.get_string("Name")?;
+    let block = Block::from_registry_key(name)
+        .or_else(|| name.strip_prefix("minecraft:").and_then(Block::from_name))?;
+    let Some(props_nbt) = nbt.get_compound("Properties") else {
+        return Some(block.default_state.id);
+    };
+    let pairs: Vec<(&str, &str)> = props_nbt
+        .child_tags
+        .iter()
+        .filter_map(|(k, v)| v.extract_string().map(|s| (&**k, s)))
+        .collect();
+    if let Some(state) = mods::state_with(block, &pairs) {
+        return Some(state.id);
+    }
+    if !pairs.is_empty() {
+        return Some(block.from_properties(&pairs).to_state_id(block));
+    }
+    Some(block.default_state.id)
 }
 
 /// `Contraption.writeNBT`'s `Actors` list.
