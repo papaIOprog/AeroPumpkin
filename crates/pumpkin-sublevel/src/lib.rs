@@ -32,7 +32,7 @@ pub use aero::{
 
 pub use voxel::{FloatingMaterial, Material, MaterialBox, Voxel, VoxelKind, VoxelShape};
 
-use rapier3d::na::{Matrix3, Quaternion, UnitQuaternion, Vector3};
+use rapier3d::na::{Matrix3, Quaternion, Unit, UnitQuaternion, Vector3};
 use rapier3d::prelude::*;
 
 /// Sable gives sub-level colliders a friction of 0.525, which rapier
@@ -102,6 +102,18 @@ pub struct BodySnapshot {
     pub rotation: [f32; 4],
     pub linear_velocity: [f32; 3],
     pub angular_velocity: [f32; 3],
+}
+
+/// A sub-level's turn about its pivot, as [`Hold::Spun`] keeps it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Spin {
+    /// The world axis through the pivot it turns about, as a unit vector.
+    pub axis: [f32; 3],
+    /// How far it has turned, in radians from the pose it had when the turn
+    /// began, within `[0, 2π)`.
+    pub angle: f32,
+    /// Radians per second.
+    pub speed: f32,
 }
 
 /// What the host should sample around a sub-level: every block in the
@@ -212,6 +224,18 @@ pub enum Hold {
         anchor: Vector3<f32>,
         goal: Vector3<f32>,
         orientation: Quaternion<f32>,
+    },
+    /// Turned about its pivot, as Create's bearings turn a contraption: the
+    /// body stays on its pivot and turns about the world `axis` through it,
+    /// from the orientation it had when the turn began, at `speed` radians
+    /// per second, through whatever stands in the way, as a rotating
+    /// contraption does (`supportsTerrainCollision`). `angle` is how far it
+    /// has turned.
+    Spun {
+        axis: Unit<Vector3<f32>>,
+        angle: f32,
+        speed: f32,
+        initial: UnitQuaternion<f32>,
     },
 }
 
@@ -716,7 +740,13 @@ impl SubLevelSystem {
             let Some(body) = self.bodies.get(sublevel.body) else {
                 continue;
             };
-            let blocks = world_bounds(body, analysed, sublevel.pivot_offset);
+            // A turned body sweeps a ball around its pivot: it asks for the
+            // world the whole turn can reach, once.
+            let blocks = if matches!(sublevel.hold, Some(Hold::Spun { .. })) {
+                swept_bounds(body, analysed, sublevel.pivot_offset)
+            } else {
+                world_bounds(body, analysed, sublevel.pivot_offset)
+            };
             let left_behind = sublevel.surroundings.as_ref().is_none_or(|surroundings| {
                 let region = surroundings.region;
                 (0..3).any(|axis| {
@@ -826,8 +856,12 @@ impl SubLevelSystem {
             colliders,
             liquids,
         });
-        // Set going again, if it had to wait past the edge of the old ones.
-        if let Some(body) = self.bodies.get_mut(self.sublevels[index].body) {
+        // Set going again, if it had to wait past the edge of the old ones;
+        // a body being turned about its pivot stays where the turn keeps it.
+        let spun = matches!(self.sublevels[index].hold, Some(Hold::Spun { .. }));
+        if let Some(body) = self.bodies.get_mut(self.sublevels[index].body)
+            && !spun
+        {
             body.set_body_type(RigidBodyType::Dynamic, true);
         }
         self.activate(index);
@@ -1064,10 +1098,78 @@ impl SubLevelSystem {
 
     fn let_go(&mut self, index: usize) {
         let sublevel = &mut self.sublevels[index];
+        let spun = matches!(sublevel.hold, Some(Hold::Spun { .. }));
         sublevel.hold = None;
         if let Some(joint) = sublevel.hold_joint.take() {
             self.impulse_joints.remove(joint, false);
         }
+        // A turned body was held by nothing but its pivot: let go, it is a
+        // free body again, unless it is still waiting for the world around it.
+        if spun
+            && sublevel.surroundings_pending.is_none()
+            && let Some(body) = self.bodies.get_mut(sublevel.body)
+        {
+            body.set_body_type(RigidBodyType::Dynamic, true);
+        }
+    }
+
+    /// Turns sub-level `id` about the world `axis` through its pivot, at
+    /// `speed` radians per second, from the orientation it has now, as a
+    /// Create bearing turns its contraption (see [`Hold::Spun`]). Any other
+    /// hold gives way.
+    pub fn spin(&mut self, id: u32, axis: [f32; 3], speed: f32) -> bool {
+        let Some(axis) = Unit::try_new(Vector3::from(axis), 1.0e-6) else {
+            return false;
+        };
+        let Some(index) = self.sublevels.iter().position(|s| s.id == id) else {
+            return false;
+        };
+        self.let_go(index);
+        let body_handle = self.sublevels[index].body;
+        let Some(body) = self.bodies.get_mut(body_handle) else {
+            return false;
+        };
+        let initial = *body.rotation();
+        // Driven by its pose alone, it turns whatever it meets aside.
+        body.set_body_type(RigidBodyType::KinematicPositionBased, true);
+        self.sublevels[index].hold = Some(Hold::Spun {
+            axis,
+            angle: 0.0,
+            speed,
+            initial,
+        });
+        true
+    }
+
+    /// How fast sub-level `id` is turned about its pivot, in radians per
+    /// second; false when it is not being turned.
+    pub fn set_spin_speed(&mut self, id: u32, speed: f32) -> bool {
+        let Some(sublevel) = self.sublevels.iter_mut().find(|s| s.id == id) else {
+            return false;
+        };
+        match sublevel.hold.as_mut() {
+            Some(Hold::Spun { speed: at, .. }) => *at = speed,
+            _ => return false,
+        }
+        true
+    }
+
+    /// How sub-level `id` is being turned; `None` when it is not.
+    #[must_use]
+    pub fn spin_of(&self, id: u32) -> Option<Spin> {
+        self.sublevels
+            .iter()
+            .find(|s| s.id == id)
+            .and_then(|s| match s.hold {
+                Some(Hold::Spun {
+                    axis, angle, speed, ..
+                }) => Some(Spin {
+                    axis: axis.into_inner().into(),
+                    angle,
+                    speed,
+                }),
+                _ => None,
+            })
     }
 
     /// Drags sub-level `id`: the point `anchor` of its content, in the
@@ -1414,6 +1516,41 @@ impl SubLevelSystem {
         }
     }
 
+    /// One substep of every turned sub-level: on to the next angle.
+    fn turn_spun(&mut self) {
+        for index in 0..self.sublevels.len() {
+            let Some(Hold::Spun {
+                axis,
+                angle,
+                speed,
+                initial,
+            }) = self.sublevels[index].hold
+            else {
+                continue;
+            };
+            if !self.sublevels[index].active || speed == 0.0 {
+                continue;
+            }
+            let Some(body) = self.bodies.get(self.sublevels[index].body) else {
+                continue;
+            };
+            // Turned from where it stands, as the bearing's angle counts from
+            // the pose the contraption was assembled in.
+            let next = (angle + speed * SUBSTEP_DT).rem_euclid(std::f32::consts::TAU);
+            let turn = UnitQuaternion::from_axis_angle(&axis, next);
+            let pose = Isometry::from_parts(Translation::from(*body.translation()), turn * initial);
+            if let Some(body) = self.bodies.get_mut(self.sublevels[index].body) {
+                body.set_next_kinematic_position(pose);
+            }
+            self.sublevels[index].hold = Some(Hold::Spun {
+                axis,
+                angle: next,
+                speed,
+                initial,
+            });
+        }
+    }
+
     /// Shoves sub-level `id` with an impulse at a world `point`, as a punch
     /// does.
     pub fn punch(&mut self, id: u32, point: [f32; 3], impulse: [f32; 3]) -> bool {
@@ -1482,6 +1619,7 @@ impl SubLevelSystem {
             }
         }
         for _ in 0..SUBSTEPS {
+            self.turn_spun();
             self.retie_dragged();
             for sublevel in &mut self.sublevels {
                 if !sublevel.active {
@@ -2236,8 +2374,35 @@ fn world_bounds(
     (min, max)
 }
 
-/// One side of the surroundings request: the sub-level's blocks grown by
-/// the margin and by how far the body's velocity carries it.
+/// The ball a sub-level's blocks sweep as the body turns about its pivot:
+/// its bounds once turned every way.
+fn swept_bounds(
+    body: &RigidBody,
+    analysed: &Analysed,
+    pivot_offset: [f32; 3],
+) -> ([f32; 3], [f32; 3]) {
+    let centre = body.translation();
+    let Some(bounds) = analysed.bounds else {
+        return ((*centre).into(), (*centre).into());
+    };
+    let mut radius = 0.0f32;
+    for corner in 0..8 {
+        let mut local = [0.0; 3];
+        for axis in 0..3 {
+            let edge = if corner & (1 << axis) == 0 {
+                bounds[0][axis] as f32
+            } else {
+                bounds[1][axis] as f32 + 1.0
+            };
+            local[axis] = edge - pivot_offset[axis];
+        }
+        radius = radius.max(local.iter().map(|value| value * value).sum::<f32>().sqrt());
+    }
+    (
+        std::array::from_fn(|axis| centre[axis] - radius),
+        std::array::from_fn(|axis| centre[axis] + radius),
+    )
+}
 fn expand_bounds(body: &RigidBody, blocks: ([f32; 3], [f32; 3]), direction: f32) -> [i32; 3] {
     let velocity = body.linvel();
     let mut edge = [0; 3];
@@ -2485,6 +2650,65 @@ mod tests {
         assert!(system.drag(id, [0.0; 3], [0.0, 64.5, 0.0], [0.0, 0.0, 0.0, 1.0]));
         assert!(system.end_drag(id));
         assert!(system.holds().next().is_none());
+    }
+
+    #[test]
+    fn a_spun_body_turns_about_its_pivot() {
+        // Turned a quarter turn a second about up, a body with no world
+        // around it has turned a quarter turn after a second, right-handed,
+        // and has not left its pivot; turned back, it is where it began.
+        let mut system = SubLevelSystem::new(Air::default());
+        let id = airborne(&mut system, slab(4, 4), [0.0, 64.5, 0.0]);
+        let quarter = std::f32::consts::FRAC_PI_2;
+        assert!(system.spin(id, [0.0, 1.0, 0.0], quarter));
+        settle(&mut system, id, 20);
+        let turned = system.snapshots()[0];
+        let [x, y, z, w] = turned.rotation;
+        assert!(y > 0.7 && y < 0.72, "{turned:?}");
+        assert!(w > 0.7 && w < 0.72, "{turned:?}");
+        assert!(x.abs() < 0.01 && z.abs() < 0.01, "{turned:?}");
+        for (axis, at) in [0.0, 64.5, 0.0].iter().enumerate() {
+            assert!((turned.position[axis] - at).abs() < 0.01, "{axis}");
+        }
+        assert!(system.set_spin_speed(id, -quarter));
+        settle(&mut system, id, 20);
+        let back = system.snapshots()[0];
+        let [x, y, z, w] = back.rotation;
+        assert!(
+            w.abs() > 0.999 && x.abs() < 0.01 && y.abs() < 0.01 && z.abs() < 0.01,
+            "{back:?}"
+        );
+        assert_eq!(
+            system.spin_of(id).map(|spin| spin.axis),
+            Some([0.0, 1.0, 0.0])
+        );
+        // Let go, it is a body like any other again: it falls.
+        assert!(system.let_go_id(id));
+        assert!(system.holds().next().is_none());
+        assert_eq!(system.spin_of(id), None);
+        settle(&mut system, id, 40);
+        assert!(system.snapshots()[0].position[1] < 60.0);
+    }
+
+    #[test]
+    fn a_turned_body_goes_through_the_ground_as_a_contraption_does() {
+        // A rotating contraption has no terrain collision in Create, and
+        // the body is kinematic while it turns: solid ground all around it
+        // does not stop it, nor holds it up.
+        let mut system = SubLevelSystem::new(Air::default());
+        let id = system.spawn([0.0, 64.5, 0.0]);
+        land_on(&mut system, id, slab(4, 4), 66);
+        assert!(system.spin(id, [1.0, 0.0, 0.0], std::f32::consts::FRAC_PI_2));
+        for _ in 0..20 {
+            serve_with(&mut system, |request| flat_ground(*request, 66));
+            system.step();
+        }
+        let turned = system.snapshots()[0];
+        let [x, y, z, w] = turned.rotation;
+        // A quarter turn about x.
+        assert!(x > 0.7 && x < 0.72 && w > 0.7 && w < 0.72, "{turned:?}");
+        assert!(y.abs() < 0.01 && z.abs() < 0.01, "{turned:?}");
+        assert_close(turned.position[1], 64.5);
     }
 
     #[test]
