@@ -14,6 +14,9 @@ use pumpkin_world::world::BlockFlags;
 
 use super::belt::{BELT, BeltBlockEntity};
 use super::breaking::{BreakingBlockEntity, DRILL, SAW, Tool};
+use super::crusher::{
+    CONTROLLER, CrushingWheelBlockEntity, CrushingWheelControllerBlockEntity, WHEEL,
+};
 use super::rotation::{self, Cog, rotation};
 use super::saw::SawState;
 use super::{self as kinetics, KineticCell, KineticData, KineticEntity};
@@ -61,6 +64,8 @@ pub fn create_block_entity(kind: &str, position: BlockPos) -> Option<Arc<dyn Blo
             position,
         ))),
         BELT => Some(Arc::new(BeltBlockEntity::new(position))),
+        WHEEL => Some(Arc::new(CrushingWheelBlockEntity::new(position))),
+        CONTROLLER => Some(Arc::new(CrushingWheelControllerBlockEntity::new(position))),
         _ => None,
     }
 }
@@ -90,6 +95,10 @@ pub fn block_entity_from_nbt(
             position,
         ))),
         BELT => Some(Arc::new(BeltBlockEntity::read(nbt, position))),
+        WHEEL => Some(Arc::new(CrushingWheelBlockEntity::read(nbt, position))),
+        CONTROLLER => Some(Arc::new(CrushingWheelControllerBlockEntity::read(
+            nbt, position,
+        ))),
         _ => None,
     }
 }
@@ -499,7 +508,7 @@ pub(super) fn preferred_facing(world: &World, position: &BlockPos) -> Option<Blo
     preferred
 }
 
-const fn axis_name(axis: Axis) -> &'static str {
+pub(super) const fn axis_name(axis: Axis) -> &'static str {
     match axis {
         Axis::X => "x",
         Axis::Y => "y",

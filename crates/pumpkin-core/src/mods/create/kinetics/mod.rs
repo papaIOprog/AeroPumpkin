@@ -9,6 +9,7 @@
 pub mod belt;
 pub mod blocks;
 pub mod breaking;
+pub mod crusher;
 pub mod drill;
 pub mod processing;
 pub mod rotation;
@@ -146,6 +147,9 @@ pub fn of(entity: &Arc<dyn BlockEntity>) -> Option<&dyn KineticEntity> {
     }
     if let Some(belt) = any.downcast_ref::<belt::BeltBlockEntity>() {
         return Some(belt);
+    }
+    if let Some(wheel) = any.downcast_ref::<crusher::CrushingWheelBlockEntity>() {
+        return Some(wheel);
     }
     any.downcast_ref::<blocks::CreativeMotorBlockEntity>()
         .map(|motor| motor as &dyn KineticEntity)

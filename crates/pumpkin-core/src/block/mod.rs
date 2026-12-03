@@ -195,6 +195,16 @@ pub trait BlockBehaviour: Send + Sync {
         BoundingBox::full_block()
     }
 
+    /// `Block.getCollisionShape(state, level, pos, context)` for the entity
+    /// in `context` alone: the boxes it collides with, or `None` for the
+    /// state's own.
+    fn get_entity_collision_shapes(
+        &self,
+        _args: GetEntityCollisionShapeArgs<'_>,
+    ) -> Option<Vec<BoundingBox>> {
+        None
+    }
+
     fn mirror(&self, block: &Block, state_id: BlockStateId, mirror: Mirror) -> &'static BlockState {
         block.mirror(state_id, mirror)
     }
@@ -462,6 +472,14 @@ pub struct GetInsideCollisionShapeArgs<'a> {
     pub block: &'a Block,
     pub state: &'a BlockState,
     pub position: &'a BlockPos,
+}
+
+pub struct GetEntityCollisionShapeArgs<'a> {
+    pub world: &'a World,
+    pub block: &'a Block,
+    pub state: &'a BlockState,
+    pub position: &'a BlockPos,
+    pub entity: &'a dyn EntityBase,
 }
 
 #[derive(Clone)]

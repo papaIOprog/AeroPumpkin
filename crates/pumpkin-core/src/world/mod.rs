@@ -36,7 +36,7 @@ pub mod sublevel;
 pub mod time;
 pub mod villager_poi;
 
-use crate::block::RandomTickArgs;
+use crate::block::{GetEntityCollisionShapeArgs, RandomTickArgs};
 use crate::world::chunker::is_within_chebyshev_distance;
 use crate::{block::BlockEvent, entity::item::ItemEntity};
 use crate::{
@@ -2402,7 +2402,16 @@ impl World {
             let block = Block::from_state_id(state.id);
             let mut collided = false;
 
-            if block == &Block::POWDER_SNOW {
+            let own_shapes = self.entity_collision_shapes(block, state, &pos, entity);
+            if let Some(shapes) = own_shapes {
+                for shape in shapes {
+                    let shape = shape.at_pos(pos);
+                    if shape.intersects(&bounding_box) {
+                        collided = true;
+                        collisions.push(shape);
+                    }
+                }
+            } else if block == &Block::POWDER_SNOW {
                 if let Some(shape) =
                     crate::block::blocks::powder_snow::collision_shape_for_entity(entity, &pos)
                 {
@@ -2443,6 +2452,49 @@ impl World {
             }
         }
         true
+    }
+
+    /// `Level.noCollision(entity, box)`: the same, with the shapes the
+    /// blocks give `entity` where they have their own.
+    pub fn is_space_empty_for(&self, bounding_box: BoundingBox, entity: &dyn EntityBase) -> bool {
+        for pos in BlockPos::iterate(bounding_box.min_block_pos(), bounding_box.max_block_pos()) {
+            let (block, state) = self.get_block_and_state(&pos);
+            if let Some(shapes) = self.entity_collision_shapes(block, state, &pos, entity) {
+                if shapes
+                    .iter()
+                    .any(|shape| shape.at_pos(pos).intersects(&bounding_box))
+                {
+                    return false;
+                }
+                continue;
+            }
+            if Self::check_collision(&bounding_box, pos, state, false, |_| ()) {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// The collision boxes `block`'s behaviour gives `entity` in `state` at
+    /// `position`, instead of the state's own; `None` where it has none.
+    fn entity_collision_shapes(
+        &self,
+        block: &Block,
+        state: &BlockState,
+        position: &BlockPos,
+        entity: &dyn EntityBase,
+    ) -> Option<Vec<BoundingBox>> {
+        self.block_registry
+            .get_pumpkin_block(block.id)
+            .and_then(|behaviour| {
+                behaviour.get_entity_collision_shapes(GetEntityCollisionShapeArgs {
+                    world: self,
+                    block,
+                    state,
+                    position,
+                    entity,
+                })
+            })
     }
 
     /// Vanilla's `BlockView.getDismountHeight()`.
@@ -5750,15 +5802,16 @@ impl World {
     }
 
     /// An item entity with `stack` at `position`, moving at `velocity` and
-    /// with the usual pickup delay; the `ItemSpawnEvent` first.
+    /// with the usual pickup delay; the `ItemSpawnEvent` first. The item,
+    /// or `None` when nothing was dropped.
     pub fn drop_stack_at(
         self: &Arc<Self>,
         position: Vector3<f64>,
         velocity: Vector3<f64>,
         stack: ItemStack,
-    ) {
+    ) -> Option<Arc<ItemEntity>> {
         if stack.is_empty() {
-            return;
+            return None;
         }
 
         let entity = Entity::new(self.clone(), position, &EntityType::ITEM);
@@ -5773,7 +5826,7 @@ impl World {
                 .fire_blocking(&server, &mut item_event);
         }
         if item_event.cancelled {
-            return;
+            return None;
         }
 
         let item_entity = Arc::new(ItemEntity::new_with_velocity(
@@ -5782,7 +5835,8 @@ impl World {
             velocity,
             ItemEntity::DEFAULT_PICKUP_DELAY,
         ));
-        self.spawn_entity(item_entity);
+        self.spawn_entity(item_entity.clone());
+        Some(item_entity)
     }
 
     pub fn strike_lightning(self: &Arc<Self>, pos: Vector3<f64>, effect_only: bool) {

@@ -22,6 +22,7 @@ use pumpkin_world::world::BlockFlags;
 use rand::RngExt;
 
 use super::blocks::count_down;
+use super::crusher;
 use super::{self as kinetics, KineticCell, KineticData, KineticEntity};
 use crate::block::entities::BlockEntity;
 use crate::block::registry::BlockActionResult;
@@ -145,7 +146,7 @@ const fn axis_name(axis: Axis) -> &'static str {
 }
 
 /// Which way a direction points along its axis: 1 or -1.
-fn axis_step(direction: BlockDirection) -> i32 {
+pub(super) fn axis_step(direction: BlockDirection) -> i32 {
     direction.to_offset().x + direction.to_offset().y + direction.to_offset().z
 }
 
@@ -884,6 +885,9 @@ impl BeltBlockEntity {
         if no_movement {
             return false;
         }
+        if self.check_for_crushers(world, current, current.belt_position + limited, positive) {
+            return false;
+        }
         current.belt_position += limited;
         let to_middle = current.target_side_offset() - current.side_offset;
         current.side_offset +=
@@ -1310,6 +1314,69 @@ impl BeltBlockEntity {
         Some((movement, moving_down, on_slope))
     }
 
+    /// `BeltCrusherInteractionHandler.checkForCrushers`: an item passing
+    /// under a controller that faces the way the belt moves is put into
+    /// it, or held at its entry; whether it is not to move on.
+    fn check_for_crushers(
+        &self,
+        world: &Arc<World>,
+        current: &mut TransportedItemStack,
+        next_offset: f32,
+        positive: bool,
+    ) -> bool {
+        let chain = self.lock_chain();
+        let (controller, length) = (chain.controller.unwrap_or(self.position), chain.length);
+        drop(chain);
+        let direction = self.belt_facing(world).unwrap_or(BlockDirection::North);
+        let slope = slope(self.state(world));
+        let step = if positive { 1 } else { -1 };
+        let mut segment = (current.belt_position.floor() as i32).clamp(0, length - 1);
+        while if positive {
+            f64::from(segment) <= f64::from(next_offset)
+        } else {
+            f64::from(segment + 1) >= f64::from(next_offset)
+        } {
+            let at = position_for_offset(controller, direction, slope, length, segment).up();
+            let (_, state) = world.get_block_and_state(&at);
+            if world.get_block(&at).name == "create:crushing_wheel_controller"
+                && facing(state.id) == Some(self.movement_facing(world))
+            {
+                let mut crusher_entry = segment as f32 + 0.5;
+                crusher_entry += 0.399 * if positive { -1.0 } else { 1.0 };
+                let post_crusher_entry = crusher_entry + 0.799 * if positive { 1.0 } else { -1.0 };
+                let crossed = if positive {
+                    next_offset > crusher_entry && next_offset < post_crusher_entry
+                } else {
+                    next_offset < crusher_entry && next_offset > post_crusher_entry
+                };
+                if !crossed {
+                    return false;
+                }
+                current.belt_position = crusher_entry;
+                if let Some(entity) = crusher::controller_at(world, &at)
+                    && let Some(crusher) = crusher::as_controller(&entity)
+                {
+                    let to_insert = current.stack.clone();
+                    let remainder = crusher.insert_stack(world, &to_insert, false);
+                    if ItemStack::are_equal(&to_insert, &remainder) {
+                        return true;
+                    }
+                    let not_filled = current.stack.item_count - to_insert.item_count;
+                    current.stack = if !remainder.is_empty() {
+                        remainder.copy_with_count(remainder.item_count + not_filled)
+                    } else if not_filled > 0 {
+                        current.stack.copy_with_count(not_filled)
+                    } else {
+                        ItemStack::EMPTY.clone()
+                    };
+                }
+                return true;
+            }
+            segment += step;
+        }
+        false
+    }
+
     /// `BeltBlockEntity.tryInsertingFromSide`: what arrives at this segment
     /// from `side` goes onto the belt; what did not fit is left.
     fn try_inserting_from_side(
@@ -1705,7 +1772,7 @@ impl BlockEntity for BeltBlockEntity {
 /// `DirectBeltInputBehaviour.get`: the block entity at `position` that
 /// takes what a belt hands on, if any.
 pub fn direct_input_at(world: &Arc<World>, position: &BlockPos) -> Option<Arc<dyn BlockEntity>> {
-    belt_at(world, position)
+    belt_at(world, position).or_else(|| crusher::controller_at(world, position))
 }
 
 /// `canInsertFromSide` of the input at `entity`.
@@ -1714,6 +1781,9 @@ pub fn can_insert_from_side(
     world: &Arc<World>,
     side: BlockDirection,
 ) -> bool {
+    if let Some(crusher) = crusher::as_controller(entity) {
+        return crusher.takes_from_side(world, side);
+    }
     let Some(belt) = as_belt(entity) else {
         return false;
     };
@@ -1730,6 +1800,9 @@ fn handle_insertion(
     side: BlockDirection,
     simulate: bool,
 ) -> ItemStack {
+    if let Some(crusher) = crusher::as_controller(entity) {
+        return crusher.insert_stack(world, &transported.stack, simulate);
+    }
     match as_belt(entity) {
         Some(belt) => belt.try_inserting_from_side(world, transported, side, simulate),
         None => transported.stack.clone(),

@@ -19,7 +19,7 @@ Ports live in `crates/pumpkin-core/src/mods/create/` (kinetics in `kinetics/`), 
 |:--|--:|--:|--:|--:|--:|
 | Rotational networks | 22 | 11 | 0 | 11 | 0 |
 | Generators | 26 | 0 | 0 | 26 | 0 |
-| Kinetic actors and machines | 17 | 2 | 0 | 15 | 0 |
+| Kinetic actors and machines | 17 | 4 | 0 | 13 | 0 |
 | Contraptions | 40 | 0 | 0 | 40 | 0 |
 | Item logistics | 55 | 0 | 0 | 55 | 0 |
 | Fluids | 13 | 0 | 0 | 13 | 0 |
@@ -29,9 +29,9 @@ Ports live in `crates/pumpkin-core/src/mods/create/` (kinetics in `kinetics/`), 
 | Trains | 8 | 0 | 0 | 8 | 0 |
 | Sails | 17 | 17 | 0 | 0 | 0 |
 | Decoration and materials | 373 | 0 | 0 | 0 | 373 |
-| **All** | **643** | **30** | **0** | **240** | **373** |
+| **All** | **643** | **32** | **0** | **238** | **373** |
 
-So 30 blocks do something, 240 are waiting, and 373 have nothing to do.
+So 32 blocks do something, 238 are waiting, and 373 have nothing to do.
 
 ## Rotational networks
 
@@ -67,12 +67,12 @@ The kinetic network is ported (`mods/create/kinetics/`): every block below keeps
 | Blocks | What it does | Status | Needs |
 |:--|:--|:--|:--|
 | `turntable` | turns whatever stands on it | inert | network |
-| `mechanical_drill`, `mechanical_saw` | break the block in front while turning and hurt what stands in them; a saw fells the tree it cuts, and upright cuts the items put on it | ported | cutting recipes for the upright saw (until then it passes a stack on to a belt beyond it, or throws it out), the drill's cobblestone optimisation, the saw's particles |
+| `mechanical_drill`, `mechanical_saw` | break the block in front while turning and hurt what stands in them; a saw fells the tree it cuts, and upright cuts the items put on it by the `create:cutting` recipes of the profile, going round the matching ones | ported | the recipes come with a dump of the dump tool 1.1.0's Create section (until then it passes a stack on to a belt beyond it, or throws it out); stonecutting on the saw, the drill's cobblestone optimisation, the saw's particles |
 | `deployer` | a hand that uses its item on what is in front | inert | network, item use |
 | `encased_fan`, `nozzle` | push air along, and process items in the stream; the nozzle spreads it | inert | network, entity pushing, processing |
 | `cuckoo_clock`, `mysterious_cuckoo_clock` | chimes the hour while turning | inert | network |
 | `mechanical_press`, `mechanical_mixer`, `millstone` | processing machines driven by rotation | inert | network, item logistics, recipes |
-| `crushing_wheel`, `crushing_wheel_controller` | a pair of wheels that crush what falls between them | inert | network, item logistics, recipes |
+| `crushing_wheel`, `crushing_wheel_controller` | a pair of wheels turning against each other; the controller between them draws in what enters, crushes items by the `create:crushing` (else `create:milling`) recipes of the profile, hurts the rest, and hands the results to the belt below and beyond, or throws them out; items passing under a controller on a belt are crushed on the way | ported | the recipes come with a dump of the dump tool 1.1.0's Create section; the crushed damage type and the particles |
 | `mechanical_crafter` | a grid of them crafts | inert | network, item logistics |
 | `mechanical_arm` | moves items between inventories | inert | network, item logistics |
 | `gantry_shaft`, `gantry_carriage` | a carriage that rides along shafts | inert | contraptions |

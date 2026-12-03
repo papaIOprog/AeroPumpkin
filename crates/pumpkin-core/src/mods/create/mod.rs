@@ -35,4 +35,6 @@ pub fn register_blocks(blocks: &mut crate::block::registry::BlockRegistry) {
     blocks.register(kinetics::drill::DrillBlock);
     blocks.register(kinetics::saw::SawBlock);
     blocks.register(kinetics::belt::BeltBlock);
+    blocks.register(kinetics::crusher::CrushingWheelBlock);
+    blocks.register(kinetics::crusher::CrushingWheelControllerBlock);
 }

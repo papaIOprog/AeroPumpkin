@@ -560,8 +560,10 @@ fn state_of(
         EAST_SIDE_SOLID,
     ];
     let mut flags = 0;
+    // A block that collides is not air to the server, whatever the client
+    // calls it (Create's crushing wheel controller is air that collides).
     for (on, flag) in [
-        (dumped.air, IS_AIR),
+        (dumped.air && dumped.shape.is_empty(), IS_AIR),
         (dumped.burn > 0, BURNABLE),
         (dumped.tool_required, TOOL_REQUIRED),
         (dumped.skip.iter().any(|skip| *skip), SIDED_TRANSPARENCY),
