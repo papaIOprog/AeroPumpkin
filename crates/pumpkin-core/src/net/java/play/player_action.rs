@@ -49,6 +49,16 @@ impl JavaClient {
                         }
                     }
 
+                    if block.name == crate::mods::create::decoration::PLACARD
+                        && crate::mods::create::decoration::placard_attacked(
+                            player, &world, &position,
+                        )
+                    {
+                        self.sync_block_state_to_client(&world, position);
+                        self.update_sequence(player_action.sequence.0);
+                        return;
+                    }
+
                     if block == &pumpkin_data::Block::NOTE_BLOCK {
                         let props =
                             pumpkin_data::block_properties::NoteBlockLikeProperties::from_state_id(

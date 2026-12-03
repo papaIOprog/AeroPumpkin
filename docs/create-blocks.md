@@ -23,15 +23,15 @@ Ports live in `crates/pumpkin-core/src/mods/create/` (kinetics in `kinetics/`, c
 | Contraptions | 40 | 3 | 1 | 36 | 0 |
 | Item logistics | 55 | 0 | 0 | 55 | 0 |
 | Fluids | 13 | 0 | 0 | 13 | 0 |
-| Redstone and displays | 35 | 0 | 0 | 35 | 0 |
+| Redstone and displays | 35 | 1 | 0 | 34 | 0 |
 | Processing | 3 | 0 | 0 | 3 | 0 |
-| Utility blocks | 34 | 0 | 0 | 34 | 0 |
+| Utility blocks | 34 | 12 | 0 | 22 | 0 |
 | Trains | 8 | 0 | 0 | 8 | 0 |
 | Sails | 17 | 17 | 0 | 0 | 0 |
-| Decoration and materials | 373 | 0 | 0 | 0 | 373 |
-| **All** | **643** | **35** | **1** | **234** | **373** |
+| Decoration and materials | 373 | 245 | 0 | 0 | 128 |
+| **All** | **643** | **293** | **1** | **221** | **128** |
 
-So 35 blocks do something, 1 does part of it, 234 are waiting, and 373 have nothing to do.
+So 293 blocks do something, 1 does part of it, 221 are waiting, and 128 are pure static full blocks.
 
 ## Rotational networks
 
@@ -129,7 +129,7 @@ Create's moving assemblies. The largest system: blocks are gathered into an enti
 | `redstone_link`, `lectern_controller` | wireless redstone on two items as frequency | inert | redstone, frequency packets |
 | `content_observer`, `stockpile_switch` | watch a slot or a tank and signal | inert | redstone, logistics |
 | `nixie_tube`, `*_nixie_tube`, `display_link`, `display_board` | show numbers and text | inert | display packets |
-| `placard` | holds an item and shows it | inert | block entity |
+| `placard` | holds an item, powers redstone for 20 ticks when clicked with a matching item, and returns the item on left-click | ported | |
 | `controller_rail` | a rail that sets a minecart's speed | inert | rails |
 | `redstone_contact` | pairs across a contraption to pass a signal | inert | contraptions |
 | `desk_bell`, `peculiar_bell`, `haunted_bell` | ring; the haunted one shows where dark places are | inert | sounds, particles |
@@ -146,9 +146,9 @@ Create's moving assemblies. The largest system: blocks are gathered into an enti
 | Blocks | What it does | Status | Needs |
 |:--|:--|:--|:--|
 | `experience_block` | stores and gives back experience | inert | experience |
-| `copycat_step`, `copycat_panel`, `copycat_base`, `copycat_bars` | show the block they were given | inert | block entity, one packet |
-| `andesite_door`, `brass_door`, `copper_door`, `train_door`, `framed_glass_door`, `train_trapdoor`, `framed_glass_trapdoor` | doors that slide open; the server only toggles them, the client animates | inert | door behaviour |
-| `metal_girder` | its arms follow the girders and shafts beside it | inert | block states on placement and neighbours |
+| `copycat_step`, `copycat_panel`, `copycat_base`, `copycat_bars` | take a solid block material on right-click (`CopycatBlockEntity`), sync `Material`/`Item` NBT, return material on wrench or break | ported | orientation cycling |
+| `andesite_door`, `brass_door`, `copper_door`, `train_door`, `framed_glass_door`, `train_trapdoor`, `framed_glass_trapdoor` | sliding doors (double-door sync, redstone, `visible` animation toggle via `SlidingDoorBlockEntity`) and train/framed-glass trapdoors | ported | |
+| `metal_girder` | connects horizontal/vertical arms to neighbors, encases shafts into `metal_girder_encased_shaft`, and toggles arms with the wrench | ported | |
 | `*_toolbox` | stores a set of equipment | inert | inventory screens |
 | `copper_backtank`, `netherite_backtank` | air for diving | inert | equipment |
 | `clipboard` | writes notes and settings | inert | screens |
@@ -178,10 +178,12 @@ Create's moving assemblies. The largest system: blocks are gathered into an enti
 | `asurine`, `crimsite`, `limestone`, `ochrum`, `scoria`, `scorchia`, `veridium`, `*_pillar`, `cut_*`, `polished_cut_*`, `small_*_bricks`, `small_*_brick_slab`, `small_*_brick_stairs`, `small_*_brick_wall`, `layered_*` | static |
 | `copper_shingles`, `copper_shingle_slab`, `copper_shingle_stairs`, `copper_tiles`, `copper_tile_slab`, `copper_tile_stairs`, `exposed_copper_*`, `weathered_copper_*`, `oxidized_copper_*`, `waxed_*` | static |
 | `zinc_ore`, `deepslate_zinc_ore`, `raw_zinc_block`, `zinc_block`, `andesite_alloy_block`, `industrial_iron_block`, `weathered_iron_block`, `brass_block`, `rose_quartz_block`, `rose_quartz_tiles`, `small_rose_quartz_tiles`, `cardboard_block`, `bound_cardboard_block` | static |
-| `andesite_bars`, `brass_bars`, `copper_bars` | static |
-| `andesite_ladder`, `brass_ladder`, `copper_ladder` | static (climbing is client-side) |
-| `andesite_scaffolding`, `brass_scaffolding`, `copper_scaffolding` | static (climbing is client-side; the support check is not done) |
-| `wooden_bracket`, `metal_bracket` | static |
+| `andesite_bars`, `brass_bars`, `copper_bars`, `*_window_pane`, `*_glass_pane` | ported (connects to neighbors) |
+| `andesite_ladder`, `brass_ladder`, `copper_ladder` | ported (wall/hanging survival + click-to-extend) |
+| `andesite_scaffolding`, `brass_scaffolding`, `copper_scaffolding` | ported (unlimited distance + `bottom` state) |
+| `wooden_bracket`, `metal_bracket` | ported (attaches to shafts/cogwheels via `Bracket` NBT) |
+| `cardboard_block`, `bound_cardboard_block` | ported (horizontal `axis` placement) |
+| `*_slab`, `*_stairs`, `*_wall`, `*_pillar` (214 palette variants) | ported (placement, combining, corner shapes, wall/pillar connectivity) |
 
 ## Order to port them in
 

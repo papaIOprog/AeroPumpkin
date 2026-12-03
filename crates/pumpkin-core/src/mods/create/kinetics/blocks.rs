@@ -78,7 +78,7 @@ pub fn create_block_entity(kind: &str, position: BlockPos) -> Option<Arc<dyn Blo
         )),
         WHEEL => Some(Arc::new(CrushingWheelBlockEntity::new(position))),
         CONTROLLER => Some(Arc::new(CrushingWheelControllerBlockEntity::new(position))),
-        _ => None,
+        _ => crate::mods::create::decoration::create_block_entity(kind, position),
     }
 }
 
@@ -119,7 +119,7 @@ pub fn block_entity_from_nbt(
         CONTROLLER => Some(Arc::new(CrushingWheelControllerBlockEntity::read(
             nbt, position,
         ))),
-        _ => None,
+        _ => crate::mods::create::decoration::block_entity_from_nbt(kind, nbt, position),
     }
 }
 
@@ -153,6 +153,8 @@ pub struct KineticBlockEntity {
     position: BlockPos,
     relay: Relay,
     kinetic: KineticCell,
+    bracket: Mutex<Option<BlockStateId>>,
+    redraw_bracket: AtomicBool,
 }
 
 impl KineticBlockEntity {
@@ -162,15 +164,22 @@ impl KineticBlockEntity {
             position,
             relay,
             kinetic: Mutex::new(KineticData::default()),
+            bracket: Mutex::new(None),
+            redraw_bracket: AtomicBool::new(false),
         }
     }
 
     fn read(kind: &'static str, nbt: &NbtCompound, position: BlockPos, relay: Relay) -> Self {
+        let bracket = nbt
+            .get_compound("Bracket")
+            .and_then(crate::mods::create::contraption::entity::nbt_to_block_state);
         Self {
             kind,
             position,
             relay,
             kinetic: Mutex::new(kinetics::read_nbt(nbt)),
+            bracket: Mutex::new(bracket),
+            redraw_bracket: AtomicBool::new(false),
         }
     }
 
@@ -244,6 +253,37 @@ impl KineticEntity for KineticBlockEntity {
     }
 }
 
+/// The bracket currently attached to a `KineticBlockEntity`, if any.
+pub(in crate::mods::create) fn bracket_of(entity: &Arc<dyn BlockEntity>) -> Option<BlockStateId> {
+    let kinetic = entity.as_any().downcast_ref::<KineticBlockEntity>()?;
+    *kinetic
+        .bracket
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Replaces the bracket on a `KineticBlockEntity`, returning `(changed, previous)`.
+pub(in crate::mods::create) fn set_bracket(
+    world: &Arc<World>,
+    entity: &Arc<dyn BlockEntity>,
+    bracket: Option<BlockStateId>,
+) -> Option<(bool, Option<BlockStateId>)> {
+    let kinetic = entity.as_any().downcast_ref::<KineticBlockEntity>()?;
+    let mut slot = kinetic
+        .bracket
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if *slot == bracket {
+        return Some((false, None));
+    }
+    let previous = std::mem::replace(&mut *slot, bracket);
+    drop(slot);
+    kinetic.redraw_bracket.store(true, Ordering::Relaxed);
+    world.update_block_entity(entity);
+    world.update_neighbors(&kinetic.position, None);
+    Some((true, previous))
+}
+
 /// Which way a face points along its own axis.
 fn along(face: BlockDirection) -> i32 {
     let offset = face.to_offset();
@@ -281,14 +321,39 @@ impl BlockEntity for KineticBlockEntity {
     }
 
     /// `remove`: the block leaves its network, and what it turned looks
-    /// elsewhere.
-    fn on_block_replaced(self: Arc<Self>, world: &Arc<World>, _position: &BlockPos) {
+    /// elsewhere; any attached bracket drops as an item.
+    fn on_block_replaced(self: Arc<Self>, world: &Arc<World>, position: &BlockPos) {
+        if let Some(bracket) = *self
+            .bracket
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            && let Some(item) =
+                pumpkin_data::item::Item::from_registry_key(Block::from_state_id(bracket).name)
+        {
+            world.drop_stack_at(
+                position.to_centered_f64(),
+                Vector3::new(0.0, 0.0, 0.0),
+                ItemStack::new(1, item),
+            );
+        }
         let entity: Arc<dyn BlockEntity> = self;
         kinetics::removed(world, &entity);
     }
 
     fn write_nbt(&self, nbt: &mut NbtCompound) {
         kinetics::write_nbt(&self.lock(), nbt);
+        if let Some(bracket) = *self
+            .bracket
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            && let pumpkin_nbt::tag::NbtTag::Compound(comp) =
+                crate::mods::create::contraption::entity::block_state_to_nbt(bracket)
+        {
+            nbt.put_compound("Bracket", comp);
+        }
+        if self.redraw_bracket.swap(false, Ordering::Relaxed) {
+            nbt.put_bool("Redraw", true);
+        }
     }
 
     /// A plain one; the chunk's factory knows the kind.

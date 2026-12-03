@@ -3,7 +3,9 @@
 //! here.
 
 pub mod contraption;
+pub mod decoration;
 pub mod kinetics;
+pub mod palette;
 pub mod super_glue;
 pub mod value_settings;
 pub mod wrench;
@@ -66,6 +68,7 @@ pub fn register_items(items: &mut ItemRegistry) {
     items.register(kinetics::belt::BeltConnectorItem);
     items.register(kinetics::blocks::CogwheelItem::<false>);
     items.register(kinetics::blocks::CogwheelItem::<true>);
+    decoration::register_items(items);
 }
 
 /// Registers the behaviours of Create's blocks.
@@ -84,6 +87,8 @@ pub fn register_blocks(blocks: &mut crate::block::registry::BlockRegistry) {
     blocks.register(kinetics::crusher::CrushingWheelControllerBlock);
     blocks.register(contraption::bearing::MechanicalBearingBlock);
     contraption::chassis::register_blocks(blocks);
+    decoration::register_blocks(blocks);
+    palette::register_blocks(blocks);
 }
 
 /// Create's `AllDamageTypes`.
