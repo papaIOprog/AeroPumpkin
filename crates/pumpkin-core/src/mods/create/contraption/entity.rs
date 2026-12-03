@@ -7,26 +7,38 @@
 //! moment the bearing breaks or disassembles. `C:` is
 //! `com.simibubi.create.content.contraptions`.
 
-use std::sync::{Arc, Mutex};
+use std::any::Any;
+use std::sync::{Arc, Mutex, RwLock};
 
 use pumpkin_data::block_properties::Axis;
 use pumpkin_data::block_rotation::Rotation;
 use pumpkin_data::damage::DamageType;
 use pumpkin_data::entity::EntityType;
+use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::meta_data_type::MetaDataType;
 use pumpkin_data::mods;
-use pumpkin_data::sound::SoundCategory;
+use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_data::tag::{self, Taggable};
 use pumpkin_data::tracked_data::{TrackedData, TrackedId};
 use pumpkin_data::{Block, BlockDirection, BlockState, BlockStateId};
+use pumpkin_inventory::generic_container_screen_handler::{
+    create_generic_3x3, create_generic_9x3, create_generic_9x6,
+};
+use pumpkin_inventory::player::player_inventory::PlayerInventory;
+use pumpkin_inventory::screen_handler::{
+    InventoryPlayer, ScreenHandlerFactory, SharedScreenHandler,
+};
+use pumpkin_inventory::{Clearable, Inventory};
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_nbt::tag::NbtTag;
 use pumpkin_protocol::codec::var_int::VarInt;
 use pumpkin_protocol::java::client::play::{CCustomPayload, Metadata};
 use pumpkin_protocol::ser::NetworkWriteExt;
+use pumpkin_util::Hand;
 use pumpkin_util::math::boundingbox::BoundingBox;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
+use pumpkin_util::text::TextComponent;
 use pumpkin_world::world::BlockFlags;
 use rand::RngExt;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -39,6 +51,7 @@ use crate::entity::player::Player;
 use crate::entity::{Entity, EntityBase};
 use crate::mods::create::kinetics::{self, breaking, saw};
 use crate::mods::glue::{GlueEntity, GlueKind, with_glue_by_id};
+use crate::mods::packets::read_block_pos;
 use crate::net::bedrock::BedrockClient;
 use crate::server::Server;
 use crate::world::World;
@@ -213,6 +226,243 @@ impl StructureTransform {
     }
 }
 
+/// One mounted container on a contraption (Create's `MountedItemStorage`):
+/// collects drops from contraption actors and can be opened live by players
+/// while the contraption moves.
+struct MountedInventory {
+    local_pos: BlockPos,
+    title: String,
+    open_sound: Sound,
+    items: RwLock<Vec<ItemStack>>,
+}
+
+impl MountedInventory {
+    fn from_inventory(
+        local_pos: BlockPos,
+        block: &Block,
+        inventory: &dyn Inventory,
+    ) -> Option<Self> {
+        let size = inventory.size();
+        if size == 0 {
+            return None;
+        }
+        let slots = (0..size).map(|slot| inventory.get_stack(slot)).collect();
+        let (title, open_sound) = match block.name {
+            "barrel" | "minecraft:barrel" => ("Barrel", Sound::BlockBarrelOpen),
+            name if name.ends_with("shulker_box") => ("Shulker Box", Sound::BlockShulkerBoxOpen),
+            "dispenser" | "minecraft:dispenser" => ("Dispenser", Sound::BlockChestOpen),
+            "dropper" | "minecraft:dropper" => ("Dropper", Sound::BlockChestOpen),
+            "hopper" | "minecraft:hopper" => ("Hopper", Sound::BlockChestOpen),
+            _ => ("Chest", Sound::BlockChestOpen),
+        };
+        Some(Self {
+            local_pos,
+            title: title.to_owned(),
+            open_sound,
+            items: RwLock::new(slots),
+        })
+    }
+
+    /// Inserts as much of `stack` as fits into matching stacks first, then
+    /// empty slots; returns whatever did not fit.
+    fn insert_stack(&self, mut stack: ItemStack) -> ItemStack {
+        if stack.is_empty() {
+            return stack;
+        }
+        let mut items = self
+            .items
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for slot in items.iter_mut() {
+            if stack.is_empty() {
+                return ItemStack::EMPTY.clone();
+            }
+            if !slot.is_empty() && slot.are_items_and_components_equal(&stack) {
+                let space = slot.get_max_stack_size().saturating_sub(slot.item_count);
+                let moved = space.min(stack.item_count);
+                if moved > 0 {
+                    slot.increment(moved);
+                    stack.decrement(moved);
+                }
+            }
+        }
+        for slot in items.iter_mut() {
+            if stack.is_empty() {
+                return ItemStack::EMPTY.clone();
+            }
+            if slot.is_empty() {
+                let moved = stack.get_max_stack_size().min(stack.item_count);
+                *slot = stack.copy_with_count(moved);
+                stack.decrement(moved);
+            }
+        }
+        stack
+    }
+
+    fn write_back_to(&self, target: &dyn Inventory) {
+        let items = self
+            .items
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let limit = items.len().min(target.size());
+        for (slot, stack) in items.iter().take(limit).enumerate() {
+            target.set_stack(slot, stack.clone());
+        }
+        target.mark_dirty();
+    }
+
+    fn drop_all(&self, world: &Arc<World>, at: BlockPos) {
+        let items = self
+            .items
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for stack in items.iter() {
+            if !stack.is_empty() {
+                world.drop_stack_at(
+                    at.to_centered_f64(),
+                    Vector3::new(0.0, 0.0, 0.0),
+                    stack.clone(),
+                );
+            }
+        }
+    }
+}
+
+impl Inventory for MountedInventory {
+    fn size(&self) -> usize {
+        self.items
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .len()
+    }
+
+    fn is_empty(&self) -> bool {
+        self.items
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+            .all(ItemStack::is_empty)
+    }
+
+    fn get_stack(&self, slot: usize) -> ItemStack {
+        self.items
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(slot)
+            .cloned()
+            .unwrap_or_else(|| ItemStack::EMPTY.clone())
+    }
+
+    fn remove_stack(&self, slot: usize) -> ItemStack {
+        let mut items = self
+            .items
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        items.get_mut(slot).map_or_else(
+            || ItemStack::EMPTY.clone(),
+            |entry| std::mem::replace(entry, ItemStack::EMPTY.clone()),
+        )
+    }
+
+    fn remove_stack_specific(&self, slot: usize, amount: u8) -> ItemStack {
+        let mut items = self
+            .items
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        items.get_mut(slot).map_or_else(
+            || ItemStack::EMPTY.clone(),
+            |entry| {
+                if !entry.is_empty() && amount > 0 {
+                    entry.split(amount)
+                } else {
+                    ItemStack::EMPTY.clone()
+                }
+            },
+        )
+    }
+
+    fn set_stack(&self, slot: usize, stack: ItemStack) {
+        let mut items = self
+            .items
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(entry) = items.get_mut(slot) {
+            *entry = stack;
+        }
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+}
+
+impl Clearable for MountedInventory {
+    fn clear(&self) {
+        let mut items = self
+            .items
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for slot in items.iter_mut() {
+            *slot = ItemStack::EMPTY.clone();
+        }
+    }
+}
+
+struct MountedScreenFactory(Arc<MountedInventory>);
+
+impl ScreenHandlerFactory for MountedScreenFactory {
+    fn create_screen_handler(
+        &self,
+        sync_id: u8,
+        player_inventory: &Arc<PlayerInventory>,
+        player: &dyn InventoryPlayer,
+    ) -> Option<SharedScreenHandler> {
+        let inventory: Arc<dyn Inventory> = self.0.clone();
+        let handler = match self.0.size() {
+            9 => create_generic_3x3(sync_id, player_inventory, inventory, player),
+            27 => create_generic_9x3(sync_id, player_inventory, inventory, player),
+            54 => create_generic_9x6(sync_id, player_inventory, inventory, player),
+            _ => return None,
+        };
+        Some(Arc::new(Mutex::new(handler)) as SharedScreenHandler)
+    }
+
+    fn get_display_name(&self) -> TextComponent {
+        TextComponent::text(self.0.title.clone())
+    }
+}
+
+/// Whether `block` mounts as contraption item storage (`create:chest_mounted_storage`,
+/// `create:simple_mounted_storage`, dispensers and droppers).
+fn is_mountable_storage(block: &Block) -> bool {
+    mods::block_has_tag(block, "create:chest_mounted_storage")
+        || mods::block_has_tag(block, "create:simple_mounted_storage")
+        || matches!(
+            block.name,
+            "chest"
+                | "minecraft:chest"
+                | "trapped_chest"
+                | "minecraft:trapped_chest"
+                | "barrel"
+                | "minecraft:barrel"
+                | "dispenser"
+                | "minecraft:dispenser"
+                | "dropper"
+                | "minecraft:dropper"
+        )
+        || block.name.ends_with("shulker_box")
+}
+
+fn insert_into_storages(storages: &[Arc<MountedInventory>], mut stack: ItemStack) -> ItemStack {
+    for storage in storages {
+        if stack.is_empty() {
+            return stack;
+        }
+        stack = storage.insert_stack(stack);
+    }
+    stack
+}
+
 struct ContraptionData {
     controller_pos: BlockPos,
     anchor: BlockPos,
@@ -225,6 +475,7 @@ struct ContraptionData {
     disassembled: bool,
     blocks: Vec<ContraptionBlock>,
     actors: Vec<ActorState>,
+    storages: Vec<Arc<MountedInventory>>,
     seats: Vec<BlockPos>,
     glue: Vec<[f64; 6]>,
     bounds: [f32; 6],
@@ -252,6 +503,7 @@ impl ControlledContraptionEntity {
 
         let mut blocks = Vec::with_capacity(gathered.blocks.len());
         let mut actors = Vec::new();
+        let mut storages = Vec::new();
         let mut sail_blocks = 0;
         let mut seen = FxHashSet::default();
         for &world_pos in &gathered.blocks {
@@ -265,6 +517,13 @@ impl ControlledContraptionEntity {
                 sail_blocks += 1;
             }
             let (nbt, update_tag) = world.get_block_entity(&pos).map_or((None, None), |be| {
+                if is_mountable_storage(block)
+                    && let Some(inv) = Arc::clone(&be).get_inventory()
+                    && let Some(mounted) =
+                        MountedInventory::from_inventory(local, block, inv.as_ref())
+                {
+                    storages.push(Arc::new(mounted));
+                }
                 let mut full = NbtCompound::new();
                 be.write_internal(&mut full);
                 full.child_tags
@@ -323,6 +582,7 @@ impl ControlledContraptionEntity {
                 disassembled: false,
                 blocks,
                 actors,
+                storages,
                 seats,
                 glue,
                 bounds,
@@ -388,7 +648,7 @@ impl ControlledContraptionEntity {
     /// nearest quarter turn, places all blocks and glue back into `world`,
     /// notifies tracking clients, and removes the entity immediately.
     pub fn disassemble(&self, world: &Arc<World>) {
-        let (transform, blocks, glue) = {
+        let (transform, blocks, storages, glue) = {
             let mut data = self
                 .data
                 .lock()
@@ -402,12 +662,13 @@ impl ControlledContraptionEntity {
             let transform =
                 StructureTransform::from_angle(data.anchor, data.rotation_axis, data.angle);
             let blocks = std::mem::take(&mut data.blocks);
+            let storages = std::mem::take(&mut data.storages);
             let glue = std::mem::take(&mut data.glue);
-            (transform, blocks, glue)
+            (transform, blocks, storages, glue)
         };
 
         self.send_disassembly_packet(world, transform);
-        place_blocks_into_world(world, &blocks, transform);
+        place_blocks_into_world(world, &blocks, &storages, transform);
         restore_glue(world, &glue, transform);
         world.remove_entity(self);
     }
@@ -464,10 +725,20 @@ impl ControlledContraptionEntity {
             let angle_delta = data.angle_delta;
             let axis = data.rotation_axis;
             let facing = data.facing;
+            let storages = data.storages.clone();
 
             let mut any_stalled = false;
             for actor in &mut data.actors {
-                tick_one_actor(world, actor, anchor, angle, angle_delta, axis, facing);
+                tick_one_actor(
+                    world,
+                    actor,
+                    &storages,
+                    anchor,
+                    angle,
+                    angle_delta,
+                    axis,
+                    facing,
+                );
                 any_stalled |= actor.stall;
             }
             data.stalled = any_stalled;
@@ -544,6 +815,21 @@ impl ControlledContraptionEntity {
         contraption.put("SubContraptions", NbtTag::List(Vec::new()));
         contraption.put("items", NbtTag::List(Vec::new()));
         contraption.put("fluids", NbtTag::List(Vec::new()));
+        contraption.put(
+            "interactable_positions",
+            NbtTag::List(
+                data.storages
+                    .iter()
+                    .map(|storage| {
+                        let mut c = NbtCompound::new();
+                        c.put_int("X", storage.local_pos.0.x);
+                        c.put_int("Y", storage.local_pos.0.y);
+                        c.put_int("Z", storage.local_pos.0.z);
+                        NbtTag::Compound(c)
+                    })
+                    .collect(),
+            ),
+        );
         root.put_compound("Contraption", contraption);
         root
     }
@@ -646,6 +932,97 @@ impl EntityBase for ControlledContraptionEntity {
     fn send_bedrock_spawn_packet(&self, _client: &BedrockClient) {}
 }
 
+/// `ContraptionInteractionPacket.handle` (`create:contraption_interact`):
+/// opens a mounted storage container when a player right-clicks it on a moving
+/// contraption.
+pub fn handle_interact(player: &Arc<Player>, data: &[u8]) {
+    // Wire format: nullable(HAND) -> i32 target -> i64 localPos -> VarInt face.
+    let Some(&has_hand) = data.first() else {
+        return;
+    };
+    let (hand, offset) = if has_hand != 0 {
+        let Some(&is_main) = data.get(1) else {
+            return;
+        };
+        (
+            if is_main != 0 {
+                Hand::Right
+            } else {
+                Hand::Left
+            },
+            2usize,
+        )
+    } else {
+        (Hand::Right, 1usize)
+    };
+    let Some(target_bytes) = data.get(offset..offset + 4) else {
+        return;
+    };
+    let Ok(target_arr): Result<[u8; 4], _> = target_bytes.try_into() else {
+        return;
+    };
+    let target = i32::from_be_bytes(target_arr);
+    let Some(local_pos) = read_block_pos(data, offset + 4) else {
+        return;
+    };
+
+    let world = player.world();
+    let Some(entity) = world.get_entity_by_id(target) else {
+        return;
+    };
+    let Some(contraption) = entity
+        .cast_any()
+        .downcast_ref::<ControlledContraptionEntity>()
+    else {
+        return;
+    };
+    let (storage, global_pos, max_dist_sq) = {
+        let data = contraption
+            .data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if data.disassembled {
+            return;
+        }
+        let Some(storage) = data
+            .storages
+            .iter()
+            .find(|s| s.local_pos == local_pos)
+            .cloned()
+        else {
+            return;
+        };
+        let bounds_extra =
+            f64::from((data.bounds[3] - data.bounds[0]).max(data.bounds[4] - data.bounds[1]));
+        let max_dist = 4.5 + 10.0 + bounds_extra;
+        let local_center = Vector3::new(
+            f64::from(local_pos.0.x) + 0.5,
+            f64::from(local_pos.0.y) + 0.5,
+            f64::from(local_pos.0.z) + 0.5,
+        );
+        let global_pos = to_global_vec(
+            data.anchor,
+            f64::from(data.angle),
+            data.rotation_axis,
+            local_center,
+        );
+        (storage, global_pos, max_dist * max_dist)
+    };
+    if player
+        .position()
+        .squared_distance_to_vec(&contraption.entity.pos.load())
+        > max_dist_sq
+    {
+        return;
+    }
+    let open_sound = storage.open_sound;
+    let factory = MountedScreenFactory(storage);
+    if player.open_handled_screen(&factory, None).is_some() {
+        world.play_sound_fine(open_sound, SoundCategory::Blocks, &global_pos, 0.5, 1.0);
+        player.swing_hand(hand, true);
+    }
+}
+
 fn cancel_all_actors(world: &Arc<World>, actors: &mut [ActorState]) {
     for actor in actors {
         if let Some(pos) = actor.breaking_pos.take()
@@ -664,9 +1041,11 @@ fn cancel_all_actors(world: &Arc<World>, actors: &mut [ActorState]) {
 
 /// `AbstractContraptionEntity.tickActors` + `BlockBreakingMovementBehaviour`
 /// for one drill or saw actor.
+#[expect(clippy::too_many_arguments)]
 fn tick_one_actor(
     world: &Arc<World>,
     actor: &mut ActorState,
+    storages: &[Arc<MountedInventory>],
     anchor: BlockPos,
     angle: f32,
     angle_delta: f32,
@@ -715,7 +1094,7 @@ fn tick_one_actor(
         actor.first_movement = false;
     }
 
-    tick_breaker(world, actor, block_pos_containing(actor_pos));
+    tick_breaker(world, actor, storages, block_pos_containing(actor_pos));
 }
 
 #[expect(clippy::too_many_arguments)]
@@ -796,7 +1175,12 @@ fn visit_new_position(
 }
 
 /// `BlockBreakingMovementBehaviour.tickBreaker`.
-fn tick_breaker(world: &Arc<World>, actor: &mut ActorState, tool_pos: BlockPos) {
+fn tick_breaker(
+    world: &Arc<World>,
+    actor: &mut ActorState,
+    storages: &[Arc<MountedInventory>],
+    tool_pos: BlockPos,
+) {
     let Some(breaking_pos) = actor.breaking_pos else {
         actor.stall = false;
         return;
@@ -847,16 +1231,31 @@ fn tick_breaker(world: &Arc<World>, actor: &mut ActorState, tool_pos: BlockPos) 
     actor.stall = false;
 
     breaking::destroy_block_as(world, breaking_pos, 1.0, &mut |stack| {
+        let remainder = insert_into_storages(storages, stack);
+        if remainder.is_empty() {
+            return;
+        }
         let mut random = rand::rng();
         let drop_pos = Vector3::new(
             at.x + random.random_range(-0.125..0.125),
             at.y + random.random_range(-0.125..0.125),
             at.z + random.random_range(-0.125..0.125),
         );
-        world.drop_stack_at(drop_pos, Vector3::new(0.0, 0.0, 0.0), stack);
+        world.drop_stack_at(drop_pos, Vector3::new(0.0, 0.0, 0.0), remainder);
     });
     if actor.kind == ActorKind::Saw && !block.has_tag(&tag::Block::MINECRAFT_LEAVES) {
-        saw::cut_tree(world, tool_pos, breaking_pos, state_id);
+        saw::cut_tree_with(
+            world,
+            tool_pos,
+            breaking_pos,
+            state_id,
+            &mut |drop_at, motion, stack| {
+                let remainder = insert_into_storages(storages, stack);
+                if !remainder.is_empty() {
+                    world.drop_stack_at(drop_at.to_centered_f64(), motion, remainder);
+                }
+            },
+        );
     }
 }
 
@@ -909,6 +1308,7 @@ fn damage_entities(world: &Arc<World>, pos: BlockPos, relative_motion: &Vector3<
 fn place_blocks_into_world(
     world: &Arc<World>,
     blocks: &[ContraptionBlock],
+    storages: &[Arc<MountedInventory>],
     transform: StructureTransform,
 ) {
     let turns = transform.turns();
@@ -919,6 +1319,7 @@ fn place_blocks_into_world(
             if non_brittles == attachment::brittle(block, orig_state) {
                 continue;
             }
+            let mounted = storages.iter().find(|s| s.local_pos == entry.local_pos);
             let target_pos = transform.apply_pos(entry.local_pos);
             let new_state_id = transform::state(block, entry.state_id, transform.axis, turns);
             let new_state = BlockState::from_id(new_state_id);
@@ -927,6 +1328,9 @@ fn place_blocks_into_world(
                 && (new_state.get_block_collision_shapes().next().is_some()
                     || existing_state.get_block_collision_shapes().next().is_none());
             if !can_replace {
+                if let Some(storage) = mounted {
+                    storage.drop_all(world, target_pos);
+                }
                 continue;
             }
             if !existing_state.is_air() && !existing_state.is_liquid() {
@@ -945,6 +1349,14 @@ fn place_blocks_into_world(
                 nbt.put_int("y", target_pos.0.y);
                 nbt.put_int("z", target_pos.0.z);
                 if let Some(restored) = block_entity_from_nbt(&nbt) {
+                    if let Some(storage) = mounted
+                        && let Some(inv) = Arc::clone(&restored).get_inventory()
+                    {
+                        storage.write_back_to(inv.as_ref());
+                        let mut updated = NbtCompound::new();
+                        restored.write_internal(&mut updated);
+                        nbt = updated;
+                    }
                     world.add_block_entity(Arc::clone(&restored));
                     world.add_block_entity_nbt(target_pos, &nbt);
                     kinetics::reset(world, &target_pos);

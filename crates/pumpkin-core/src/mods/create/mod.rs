@@ -26,6 +26,9 @@ pub const GLUE_REMOVED: &str = "create:glue_removed";
 /// Create's `AllPackets.VALUE_SETTINGS`: the player set a block entity's
 /// value, from its value box or settings screen.
 pub const VALUE_SETTINGS: &str = "create:value_settings";
+/// Create's `AllPackets.CONTRAPTION_INTERACT`: the player interacted with a
+/// block on a moving contraption (e.g. opened a mounted chest).
+pub const CONTRAPTION_INTERACT: &str = "create:contraption_interact";
 /// Create's `AllPackets.SERVER_SPEED`: periodic tickrate pulse read by
 /// `ServerSpeedProvider` on the client.
 pub const SERVER_SPEED: &str = "create:server_speed";
@@ -83,10 +86,11 @@ pub fn register_blocks(blocks: &mut crate::block::registry::BlockRegistry) {
     contraption::chassis::register_blocks(blocks);
 }
 
-/// Create's `AllDamageTypes`: synced in `minecraft:damage_type` during
-/// configuration so client-side actors (`SawMovementBehaviour`,
-/// `DrillMovementBehaviour`, crushing wheels, etc.) resolve their damage
-/// sources without crashing.
+/// Create's `AllDamageTypes`.
+///
+/// Synced in `minecraft:damage_type` during configuration so client-side
+/// actors (`SawMovementBehaviour`, `DrillMovementBehaviour`, crushing wheels,
+/// etc.) resolve their damage sources without crashing.
 #[must_use]
 pub fn damage_type_entries() -> Vec<RegistryEntryData> {
     let entries: &[(

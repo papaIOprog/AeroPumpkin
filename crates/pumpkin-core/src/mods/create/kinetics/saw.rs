@@ -319,6 +319,20 @@ fn send_data(world: &Arc<World>, saw: &BreakingBlockEntity) {
 /// `onBlockBroken`'s tree: everything the block stood in falls towards
 /// the saw (`TreeCutter.findTree` and `Tree.destroyBlocks`).
 pub(crate) fn cut_tree(world: &Arc<World>, saw: BlockPos, cut: BlockPos, state: BlockStateId) {
+    cut_tree_with(world, saw, cut, state, &mut |at, motion, stack| {
+        world.drop_stack_at(at.to_centered_f64(), motion, stack);
+    });
+}
+
+/// Like [`cut_tree`], routing each dropped stack through `drop` (for
+/// contraption saws that store drops in mounted chests before spilling).
+pub(crate) fn cut_tree_with(
+    world: &Arc<World>,
+    saw: BlockPos,
+    cut: BlockPos,
+    state: BlockStateId,
+    drop: &mut impl FnMut(BlockPos, Vector3<f64>, ItemStack),
+) {
     let tree = find_tree(world, cut, state);
     let broken = tree
         .attachments
@@ -333,7 +347,7 @@ pub(crate) fn cut_tree(world: &Arc<World>, saw: BlockPos, cut: BlockPos, state: 
             (cut.0.z - saw.0.z) as f64,
         ) * (f64::from(at.squared_distance(&cut)).sqrt() / 20.0);
         destroy_block_as(world, at, chance, &mut |stack| {
-            world.drop_stack_at(at.to_centered_f64(), motion, stack);
+            drop(at, motion, stack);
         });
     }
 }

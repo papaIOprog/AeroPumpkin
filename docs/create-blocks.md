@@ -83,7 +83,7 @@ Create's moving assemblies. The largest system: blocks are gathered into an enti
 
 | Blocks | What it does | Status | Needs |
 |:--|:--|:--|:--|
-| `mechanical_bearing` | turned by its network, takes the contraption in front of it into a `create:stationary_contraption` entity turning about the bearing's axis at `3/10` degrees a tick per RPM, running mechanical drill and saw actors (with stall, breaking and tree felling); placed immediately when the network stops or the bearing breaks, at the movement mode the value box sets | partial | other contraption actors (harvester, plough, roller, deployer), passengers on seats, mounted item/fluid storage, stabilized sub-contraptions |
+| `mechanical_bearing` | turned by its network, takes the contraption in front of it into a `create:stationary_contraption` entity turning about the bearing's axis at `3/10` degrees a tick per RPM, running mechanical drill and saw actors (with stall, breaking, tree felling, and mounted item storage collection/interaction); placed immediately when the network stops or the bearing breaks, at the movement mode the value box sets | partial | other contraption actors (harvester, plough, roller, deployer), passengers on seats, mounted fluid storage, stabilized sub-contraptions |
 | `clockwork_bearing`, `windmill_bearing` | turn the blocks around them at set angles or as a source when sails are built on them | inert | contraptions |
 | `mechanical_piston`, `sticky_mechanical_piston`, `piston_extension_pole`, `mechanical_piston_head` | push and pull a line of blocks | inert | contraptions |
 | `rope_pulley`, `rope`, `pulley_magnet`, `elevator_pulley`, `elevator_contact` | move blocks up and down | inert | contraptions |
