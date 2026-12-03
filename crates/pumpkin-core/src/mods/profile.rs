@@ -665,17 +665,17 @@ fn items(dump: &Dump) -> Result<Items, String> {
             return Err(format!("dump has no data for item {name}"));
         };
         let mut components: Vec<(DataComponent, &'static dyn DataComponentImpl)> = Vec::new();
-        if dumped.max_stack != 64 {
-            components.push((
-                DataComponent::MaxStackSize,
-                Box::leak(
-                    MaxStackSizeImpl {
-                        size: dumped.max_stack,
-                    }
-                    .to_dyn(),
-                ),
-            ));
-        }
+        // Vanilla's items all say how high they stack, 64 included; a
+        // stack without the component does not stack at all.
+        components.push((
+            DataComponent::MaxStackSize,
+            Box::leak(
+                MaxStackSizeImpl {
+                    size: dumped.max_stack,
+                }
+                .to_dyn(),
+            ),
+        ));
         if let Some(max_damage) = dumped.max_damage {
             components.push((
                 DataComponent::MaxDamage,
@@ -1002,12 +1002,12 @@ pub(crate) mod tests {
             "game": { "version": "test" },
             "registries": {
                 "minecraft:block": { "sync": true, "entries": block_entries },
-                "minecraft:item": { "sync": true, "entries": [[0, "minecraft:air"], [item, "test:slab"]] },
+                "minecraft:item": { "sync": true, "entries": [[0, "minecraft:air"], [item, "test:slab"], [item + 1, "test:dust"]] },
                 "minecraft:entity_type": { "sync": true, "entries": [[0, "minecraft:allay"], [entity, "test:glue"]] },
                 "minecraft:block_entity_type": { "sync": true, "entries": [[BLOCK_ENTITY_TYPES.len() as u16 + 3, "test:holder"]] },
             },
             "blocks": blocks,
-            "items": { "test:slab": { "maxStack": 16, "maxDamage": 250 } },
+            "items": { "test:slab": { "maxStack": 16, "maxDamage": 250 }, "test:dust": { "maxStack": 64 } },
             "processing": [
                 { "type": "create:crushing", "id": "create:crushing/gravel", "ingredients": [["minecraft:gravel"]],
                   "results": [{ "item": "minecraft:sand", "count": 1, "chance": 1.0 }, { "item": "minecraft:flint", "count": 1, "chance": 0.25 }], "time": 150 },
@@ -1069,6 +1069,11 @@ pub(crate) mod tests {
         assert_eq!(Block::from_registry_key("test:slab"), Some(slab));
         assert_eq!(Block::from_item_id(Item::COUNT), Some(slab));
         assert_eq!(Item::from_id(Item::COUNT), Some(item));
+        // Modded items say how high they stack, 64 included: a stack without
+        // the component does not stack at all.
+        let dust = Item::from_registry_key("test:dust").map(|dust| ItemStack::new(2, dust));
+        assert_eq!(dust.map(|dust| dust.get_max_stack_size()), Some(64));
+        assert_eq!(ItemStack::new(2, item).get_max_stack_size(), 16);
         assert_eq!(
             pumpkin_data::mods::block_entity_type(entity_type),
             Some("test:holder")
