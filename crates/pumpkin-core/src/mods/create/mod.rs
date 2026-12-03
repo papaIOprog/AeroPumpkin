@@ -22,6 +22,8 @@ pub const VALUE_SETTINGS: &str = "create:value_settings";
 pub fn register_items(items: &mut ItemRegistry) {
     items.register(super_glue::SuperGlueItem);
     items.register(kinetics::belt::BeltConnectorItem);
+    items.register(kinetics::blocks::CogwheelItem::<false>);
+    items.register(kinetics::blocks::CogwheelItem::<true>);
 }
 
 /// Registers the behaviours of Create's blocks.

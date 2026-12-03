@@ -7,9 +7,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use pumpkin_data::block_properties::Axis;
-use pumpkin_data::{BlockDirection, BlockId, BlockStateId, FacingExt, mods};
+use pumpkin_data::item_stack::ItemStack;
+use pumpkin_data::sound::{Sound, SoundCategory};
+use pumpkin_data::{Block, BlockDirection, BlockId, BlockState, BlockStateId, FacingExt, mods};
 use pumpkin_nbt::compound::NbtCompound;
+use pumpkin_util::GameMode;
 use pumpkin_util::math::position::BlockPos;
+use pumpkin_util::math::vector3::Vector3;
 use pumpkin_world::world::BlockFlags;
 
 use super::belt::{BELT, BeltBlockEntity};
@@ -28,6 +32,8 @@ use crate::block::{
     OnScheduledTickArgs, PlacedArgs, SetValueSettingsArgs, UseWithItemArgs,
 };
 use crate::entity::EntityBase;
+use crate::entity::player::Player;
+use crate::item::{ItemBehaviour, ItemMetadata};
 use crate::mods::create::value_settings::feedback_sound;
 use crate::mods::create::wrench;
 use crate::mods::simulated::directional_axis::{direction_name, facing, with};
@@ -626,17 +632,22 @@ fn cogs_survive(args: &CanPlaceAtArgs<'_>) -> bool {
     let Some(own) = rotation(args.block, args.state.id) else {
         return true;
     };
+    is_valid_cogwheel_position(world, *args.position, own.cog == Cog::Large, own.axis)
+}
+
+/// `CogWheelBlock.isValidCogwheelPosition`.
+fn is_valid_cogwheel_position(world: &World, pos: BlockPos, large: bool, axis: Axis) -> bool {
     for direction in BlockDirection::all() {
-        if direction.to_axis() == own.axis {
+        if direction.to_axis() == axis {
             continue;
         }
-        let side = args.position.offset(direction.to_offset());
+        let side = pos.offset(direction.to_offset());
         let (block, state) = world.get_block_and_state(&side);
         let Some(other) = rotation(block, state.id) else {
             continue;
         };
         let along_side = other.axis == direction.to_axis();
-        let clashes = other.cog == Cog::Large || (own.cog == Cog::Large && other.cog == Cog::Small);
+        let clashes = other.cog == Cog::Large || (large && other.cog == Cog::Small);
         if !along_side && clashes {
             return false;
         }
@@ -695,6 +706,210 @@ impl BlockBehaviour for LargeCogWheelBlock {
 
     fn use_with_item(&self, args: UseWithItemArgs<'_>) -> BlockActionResult {
         wrenched(&args)
+    }
+}
+
+/// `DiagonalCogHelper.hitOnShaft`: whether `cursor` lies on the 6-voxel shaft
+/// pole of a cogwheel along `axis`.
+fn hit_on_shaft(axis: Axis, cursor: Vector3<f32>) -> bool {
+    const LO: f32 = 5.0 / 16.0 - 0.001;
+    const HI: f32 = 11.0 / 16.0 + 0.001;
+    let in_pole = |v: f32| (LO..=HI).contains(&v);
+    match axis {
+        Axis::X => in_pole(cursor.y) && in_pole(cursor.z),
+        Axis::Y => in_pole(cursor.x) && in_pole(cursor.z),
+        Axis::Z => in_pole(cursor.x) && in_pole(cursor.y),
+    }
+}
+
+/// `IPlacementHelper.orderedByDistance`: directions filtered by `keep`, sorted
+/// closest to `cursor` (relative to block centre) first.
+fn ordered_by_distance(
+    cursor: Vector3<f32>,
+    keep: impl Fn(BlockDirection) -> bool,
+) -> Vec<BlockDirection> {
+    let rel = Vector3::new(
+        f64::from(cursor.x) - 0.5,
+        f64::from(cursor.y) - 0.5,
+        f64::from(cursor.z) - 0.5,
+    );
+    let mut dirs: Vec<(BlockDirection, f64)> = BlockDirection::all()
+        .into_iter()
+        .filter(|&d| keep(d))
+        .map(|d| {
+            let n = d.to_offset().to_f64();
+            let diff = n - rel;
+            (d, diff.length_squared())
+        })
+        .collect();
+    dirs.sort_by(|a, b| a.1.total_cmp(&b.1));
+    dirs.into_iter().map(|(d, _)| d).collect()
+}
+
+fn is_replaceable(world: &World, pos: BlockPos) -> bool {
+    let (_, state) = world.get_block_and_state(&pos);
+    state.is_air() || state.replaceable()
+}
+
+/// `CogwheelBlockItem.onItemUseFirst`'s target lookup: `LargeCogHelper`,
+/// `SmallCogHelper`, `DiagonalCogHelper` and the integrated-cog helpers.
+fn cogwheel_helper_target(
+    world: &World,
+    location: BlockPos,
+    face: BlockDirection,
+    cursor: Vector3<f32>,
+    large_held: bool,
+) -> Option<(BlockPos, Axis)> {
+    let (clicked_block, clicked_state) = world.get_block_and_state(&location);
+    let clicked = rotation(clicked_block, clicked_state.id)?;
+    let dedicated = matches!(
+        clicked_block.name,
+        "create:cogwheel" | "create:large_cogwheel"
+    );
+    if dedicated {
+        if hit_on_shaft(clicked.axis, cursor) {
+            return None;
+        }
+        if large_held && clicked.cog == Cog::Large {
+            let side = *ordered_by_distance(cursor, |d| d.to_axis() == clicked.axis).first()?;
+            for dir in ordered_by_distance(cursor, |d| d.to_axis() != clicked.axis) {
+                let new_pos = location.offset(dir.to_offset()).offset(side.to_offset());
+                if is_valid_cogwheel_position(world, new_pos, true, dir.to_axis())
+                    && is_replaceable(world, new_pos)
+                {
+                    return Some((new_pos, dir.to_axis()));
+                }
+            }
+            return None;
+        }
+        if !large_held && clicked.cog == Cog::Small {
+            for dir in ordered_by_distance(cursor, |d| d.to_axis() != clicked.axis) {
+                let new_pos = location.offset(dir.to_offset());
+                if is_valid_cogwheel_position(world, new_pos, false, clicked.axis)
+                    && is_replaceable(world, new_pos)
+                {
+                    return Some((new_pos, clicked.axis));
+                }
+            }
+            return None;
+        }
+        // `DiagonalCogHelper`: small on large or large on small, same axis, diagonal.
+        let closest = *ordered_by_distance(cursor, |d| d.to_axis() != clicked.axis).first()?;
+        for dir in ordered_by_distance(cursor, |d| {
+            d.to_axis() != clicked.axis && d.to_axis() != closest.to_axis()
+        }) {
+            let new_pos = location.offset(dir.to_offset()).offset(closest.to_offset());
+            if is_replaceable(world, new_pos)
+                && is_valid_cogwheel_position(world, new_pos, large_held, clicked.axis)
+            {
+                return Some((new_pos, clicked.axis));
+            }
+        }
+        return None;
+    }
+    if clicked.cog != Cog::Small || face.to_axis() == clicked.axis {
+        return None;
+    }
+    if large_held {
+        for dir in ordered_by_distance(cursor, |d| {
+            d.to_axis() != face.to_axis() && d.to_axis() != clicked.axis
+        }) {
+            let new_pos = location.offset(face.to_offset()).offset(dir.to_offset());
+            if is_replaceable(world, new_pos) {
+                if !is_valid_cogwheel_position(world, new_pos, true, clicked.axis) {
+                    return None;
+                }
+                return Some((new_pos, clicked.axis));
+            }
+        }
+    } else {
+        for dir in ordered_by_distance(cursor, |d| d.to_axis() != clicked.axis) {
+            let new_pos = location.offset(dir.to_offset());
+            if is_replaceable(world, new_pos) {
+                if !is_valid_cogwheel_position(world, new_pos, false, clicked.axis) {
+                    return None;
+                }
+                return Some((new_pos, clicked.axis));
+            }
+        }
+    }
+    None
+}
+
+/// Create's `CogwheelBlockItem`: right-clicking an existing cogwheel places a
+/// meshing cogwheel diagonally (large on small, small on large), inline
+/// (small on small), or perpendicular (large on large).
+pub struct CogwheelItem<const LARGE: bool>;
+
+impl<const LARGE: bool> ItemMetadata for CogwheelItem<LARGE> {
+    fn ids() -> Box<[u16]> {
+        crate::mods::ported_items(
+            "create",
+            &[if LARGE {
+                "create:large_cogwheel"
+            } else {
+                "create:cogwheel"
+            }],
+        )
+    }
+}
+
+impl<const LARGE: bool> ItemBehaviour for CogwheelItem<LARGE> {
+    fn use_on_block(
+        &self,
+        item: &mut ItemStack,
+        player: &Player,
+        location: BlockPos,
+        face: BlockDirection,
+        cursor_pos: Vector3<f32>,
+        _block: &Block,
+        _server: &crate::server::Server,
+    ) -> BlockActionResult {
+        if !player.may_build() || player.get_entity().is_sneaking() {
+            return BlockActionResult::Pass;
+        }
+        let world = player.world();
+        let Some((new_pos, new_axis)) =
+            cogwheel_helper_target(&world, location, face, cursor_pos, LARGE)
+        else {
+            return BlockActionResult::Pass;
+        };
+        if !world.is_in_build_limit(new_pos) || world.is_in_spawn_protection(player, &new_pos) {
+            return BlockActionResult::Pass;
+        }
+        let Some(placed_block) = Block::from_item_id(item.item.id) else {
+            return BlockActionResult::Pass;
+        };
+        let new_state_id = with(
+            placed_block,
+            placed_block.default_state.id,
+            "axis",
+            axis_name(new_axis),
+        )
+        .unwrap_or(placed_block.default_state.id);
+        let new_state = BlockState::from_id(new_state_id);
+        for shape in new_state.get_block_collision_shapes_at(&new_pos) {
+            if !world.get_entities_at_box(&shape.at_pos(new_pos)).is_empty() {
+                return BlockActionResult::Pass;
+            }
+        }
+        world.set_block_state(&new_pos, new_state_id, BlockFlags::NOTIFY_ALL);
+        kinetics::reset(&world, &new_pos);
+        world.play_sound_fine(
+            Sound::BlockWoodPlace,
+            SoundCategory::Blocks,
+            &new_pos.to_centered_f64(),
+            1.0,
+            0.8,
+        );
+        if player.gamemode.load() != GameMode::Creative {
+            item.decrement(1);
+        }
+        BlockActionResult::Success
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
     }
 }
 
@@ -941,5 +1156,16 @@ mod tests {
         // Beyond what it can do, a speed is kept to the limit.
         motor.set_generated_value(1000);
         assert_eq!(motor.settings(), (1, MAX_MOTOR_SPEED));
+    }
+
+    #[test]
+    fn cogwheel_helper_picks_shaft_and_diagonal_directions() {
+        // Centre of a Y-axis cogwheel is its 6-voxel shaft; edge is not.
+        assert!(hit_on_shaft(Axis::Y, Vector3::new(0.5, 0.2, 0.5)));
+        assert!(!hit_on_shaft(Axis::Y, Vector3::new(0.9, 0.5, 0.85)));
+        // Clicking the south-east corner of a Y-axis cogwheel picks East and South first.
+        let dirs = ordered_by_distance(Vector3::new(0.95, 0.5, 0.8), |d| d.to_axis() != Axis::Y);
+        assert_eq!(dirs[0], BlockDirection::East);
+        assert_eq!(dirs[1], BlockDirection::South);
     }
 }
