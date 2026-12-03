@@ -589,6 +589,21 @@ fn placed(local: [f64; 3], turns: u8) -> [f64; 3] {
     [x, local[1], z]
 }
 
+/// Where the block whose corner is `local` lands, as the corner of its
+/// place: a turned block's corner is not the corner of its image, where the
+/// turn points an axis the other way.
+fn placed_block(local: [f64; 3], turns: u8) -> [f64; 3] {
+    let turned = placed(local, turns);
+    let (mut x, mut z) = (turned[0], turned[2]);
+    if turns == 1 || turns == 2 {
+        x -= 1.0;
+    }
+    if turns == 2 || turns == 3 {
+        z -= 1.0;
+    }
+    [x, turned[1], z]
+}
+
 pub struct SubLevelManager {
     physics: pumpkin_sublevel::SubLevelSystem,
     levels: Vec<SubLevel>,
@@ -3665,7 +3680,7 @@ impl World {
                         corner[1] - pivot[1],
                         corner[2] - pivot[2],
                     ];
-                    (pose[axis] + placed(local, turns)[axis]).floor()
+                    (pose[axis] + placed_block(local, turns)[axis]).floor()
                 })
             };
             let from = lands([min_x, min_y, min_z]);
@@ -4222,7 +4237,7 @@ impl World {
                     if state == Block::AIR.default_state.id {
                         continue;
                     }
-                    let place = placed(
+                    let place = placed_block(
                         [
                             f64::from(bx) - pivot[0],
                             f64::from(by) - pivot[1],
@@ -4858,5 +4873,23 @@ mod tests {
             // The upright orientation at that quarter turn is that quarter turn.
             assert_eq!(quarter_turn(quarter.upright()).turns, turns);
         }
+    }
+
+    #[test]
+    fn a_turned_block_lands_on_the_block_its_image_covers() {
+        // The block a pivot at a block's centre sits in stays in that block,
+        // every way it is turned, and its neighbours go to the blocks the
+        // turn takes them to: a block's corner is not the corner of its
+        // image.
+        let here = [-0.5, 7.0, -0.5];
+        for turns in 0..4u8 {
+            assert_eq!(placed_block(here, turns), here, "{turns}");
+        }
+        // East of the pivot: a clockwise quarter turn takes it south, half
+        // a turn west, three quarters north.
+        let east = [0.5, 7.0, -0.5];
+        assert_eq!(placed_block(east, 1), [-0.5, 7.0, 0.5]);
+        assert_eq!(placed_block(east, 2), [-1.5, 7.0, -0.5]);
+        assert_eq!(placed_block(east, 3), [-0.5, 7.0, -1.5]);
     }
 }
