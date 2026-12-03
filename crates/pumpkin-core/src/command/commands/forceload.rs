@@ -83,8 +83,8 @@ impl CommandExecutor for ForceloadAddExecutor {
             }
         }
 
-        world.update_active_chunks();
-
+        // The next tick's `update_active_chunks` takes the chunks in; calling it
+        // here would deadlock the tick, which holds the chunk set for reading.
         let dimension_name = world.dimension.minecraft_name.to_string();
 
         let text = if total_chunks == 1 {
@@ -166,8 +166,6 @@ impl CommandExecutor for ForceloadRemoveExecutor {
             }
         }
 
-        world.update_active_chunks();
-
         let dimension_name = world.dimension.minecraft_name.to_string();
 
         let text = if total_chunks == 1 {
@@ -216,8 +214,6 @@ impl CommandExecutor for ForceloadRemoveAllExecutor {
             forced.clear();
             count
         };
-
-        world.update_active_chunks();
 
         let dimension_name = world.dimension.minecraft_name.to_string();
 
