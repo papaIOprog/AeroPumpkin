@@ -49,7 +49,7 @@ use crate::entity::player::Player;
 use crate::entity::tnt::TNTEntity;
 use crate::net::java::JavaClient;
 use crate::net::java::chunk_data::CChunkData;
-use pumpkin_data::block_properties::{HorizontalFacing, blocks_movement};
+use pumpkin_data::block_properties::{Axis, HorizontalFacing, blocks_movement};
 use pumpkin_data::block_rotation::Rotation;
 use pumpkin_data::entity::EntityType;
 use pumpkin_data::sound::{Sound, SoundCategory};
@@ -137,6 +137,10 @@ struct SubLevel {
     /// one's frame, until the sub-level's first full sync: Sable's
     /// `ClientboundRecentlySplitSubLevelPacket`.
     split_from: Option<(u32, sable::Pose)>,
+    /// The quarter turn a bearing's turn leaves the sub-level at, set once
+    /// its disassembly lets the turn go; a body turned level by the
+    /// assembler is placed at the turn its pose is closest to.
+    turn: Option<Turn>,
 }
 
 /// A piece of a sub-level's content that holds together: its blocks, their
@@ -530,78 +534,153 @@ const ASSEMBLY_NEIGHBOURS: [Vector3<i32>; 18] = [
     Vector3::new(0, -1, -1),
 ];
 
-/// The quarter turn a pose is closest to: how many clockwise quarter turns
-/// it is from upright, from 0 to 3.
-struct QuarterTurn {
+/// The quarter turn a sub-level is placed at: how many right-handed quarter
+/// turns about a world axis it is from upright, from 0 to 3. Create's
+/// `StructureTransform` of a bearing's angle; about up, vanilla's `Rotation`
+/// the other way round.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Turn {
+    axis: Axis,
     turns: u8,
 }
 
-impl QuarterTurn {
-    /// Vanilla's rotation that turns blocks the same way.
+impl Turn {
+    /// The turn a turned pose is closest to. A body turned level by the
+    /// assembler is placed about up.
+    fn of_pose([_qx, qy, _qz, qw]: [f32; 4]) -> Self {
+        let yaw = 2.0 * qy.atan2(qw);
+        let turns = (yaw / std::f32::consts::FRAC_PI_2).round().rem_euclid(4.0) as u8;
+        Self {
+            axis: Axis::Y,
+            turns,
+        }
+    }
+
+    /// `StructureTransform`'s turn of an angle about `axis`: the nearest
+    /// quarter turn, as a contraption stopped between two is placed at the
+    /// nearer.
+    fn of_angle(axis: Axis, angle: f32) -> Self {
+        Self {
+            axis,
+            turns: (angle / std::f32::consts::FRAC_PI_2)
+                .round()
+                .rem_euclid(4.0) as u8,
+        }
+    }
+
+    /// The right-handed angle, in radians.
+    fn angle(self) -> f32 {
+        f32::from(self.turns) * std::f32::consts::FRAC_PI_2
+    }
+
+    /// Vanilla's rotation that turns blocks the same way: clockwise seen
+    /// from above, the other way round from a right-handed turn. Only a
+    /// turn about up or a half turn is one vanilla has.
     const fn rotation(self) -> Rotation {
-        Rotation::from_index(self.turns)
+        Rotation::from_index(4 - self.turns)
     }
 
-    /// The upright orientation at this quarter turn, as the quaternion
-    /// `(x, y, z, w)` the physics steers to.
+    /// The upright orientation at this turn, as the quaternion `(x, y, z, w)`
+    /// the physics steers to.
     fn upright(self) -> [f32; 4] {
-        // A clockwise quarter turn seen from above is a right-handed turn
-        // the other way about the up axis.
-        let half = -f32::from(self.turns) * std::f32::consts::FRAC_PI_2;
-        [0.0, (half * 0.5).sin(), 0.0, (half * 0.5).cos()]
+        let half = self.angle() * 0.5;
+        let (sin, cos) = (half.sin(), half.cos());
+        match self.axis {
+            Axis::X => [sin, 0.0, 0.0, cos],
+            Axis::Y => [0.0, sin, 0.0, cos],
+            Axis::Z => [0.0, 0.0, sin, cos],
+        }
     }
-}
 
-fn quarter_turn([_qx, qy, _qz, qw]: [f32; 4]) -> QuarterTurn {
-    let yaw = 2.0 * qy.atan2(qw);
-    let turns = (-yaw / std::f32::consts::FRAC_PI_2).round().rem_euclid(4.0) as u8;
-    QuarterTurn { turns }
+    /// The turn as an integer matrix, right-handed: the map of a sub-level's
+    /// parked points to where they are placed.
+    fn matrix(self) -> [[i64; 3]; 3] {
+        let mut matrix = std::array::from_fn(|axis| {
+            let mut row = [0; 3];
+            row[axis] = 1;
+            row
+        });
+        for _ in 0..self.turns {
+            // A right-handed quarter turn about the axis, as a map of the
+            // two rows it moves: the one further round less the other, and
+            // the other the first as it was.
+            let (a, b) = match self.axis {
+                Axis::X => (1, 2),
+                Axis::Y => (2, 0),
+                Axis::Z => (0, 1),
+            };
+            let (was_a, was_b) = (matrix[a], matrix[b]);
+            matrix[a] = was_b.map(|value| -value);
+            matrix[b] = was_a;
+        }
+        matrix
+    }
 }
 
 /// Where within its block the pivot comes to rest once the sub-level is
-/// turned by `turns` clockwise quarter turns, given where it sat at
-/// assembly: the pivot's offset from its anchor, turned with it, as a
-/// fraction of a block per axis.
-fn pivot_place(from_anchor: [f64; 3], turns: u8) -> [f32; 3] {
-    let turned = placed(from_anchor, turns);
+/// turned by `turn`, given where it sat at assembly: the pivot's offset from
+/// its anchor, turned with it, as a fraction of a block per axis.
+fn pivot_place(from_anchor: [f64; 3], turn: Turn) -> [f32; 3] {
+    let turned = placed(from_anchor, turn);
     std::array::from_fn(|axis| (turned[axis] as f32).rem_euclid(1.0))
 }
 
 /// Where the pivot of a sub-level at `position` is written back to the world
-/// once turned by `turns` clockwise quarter turns: on the block grid its
-/// alignment meant for, not where the body rests. Within the alignment's
-/// tolerance of a block boundary the live pose rounds a block off.
-fn placed_pivot(position: [f64; 3], from_anchor: Vector3<f64>, turns: u8) -> [f64; 3] {
-    let place = pivot_place([from_anchor.x, from_anchor.y, from_anchor.z], turns);
+/// once turned by `turn`: on the block grid its alignment meant for, not
+/// where the body rests. Within the alignment's tolerance of a block boundary
+/// the live pose rounds a block off.
+fn placed_pivot(position: [f64; 3], from_anchor: Vector3<f64>, turn: Turn) -> [f64; 3] {
+    let place = pivot_place([from_anchor.x, from_anchor.y, from_anchor.z], turn);
     std::array::from_fn(|axis| {
         (position[axis] - f64::from(place[axis])).round() + f64::from(place[axis])
     })
 }
 
-/// Where a point of a sub-level's parked space lands once the sub-level is
-/// turned by `turns` clockwise quarter turns: the same map as
-/// [`Rotation::rotate_offset`].
-fn placed(local: [f64; 3], turns: u8) -> [f64; 3] {
-    let (mut x, mut z) = (local[0], local[2]);
-    for _ in 0..turns {
-        (x, z) = (-z, x);
+/// The world axis a turn is about, read off its unit vector; `None` for a
+/// diagonal one.
+fn axis_of(axis: [f32; 3]) -> Option<Axis> {
+    [(Axis::X, axis[0]), (Axis::Y, axis[1]), (Axis::Z, axis[2])]
+        .into_iter()
+        .find(|(_, along)| along.abs() > 0.5)
+        .map(|(axis, _)| axis)
+}
+
+/// The state a parked block is placed with once its sub-level is turned by
+/// `turn`: vanilla's turning of the properties about up, Create's
+/// `StructureTransform.apply` about any axis.
+fn placed_state(block: &Block, state: &pumpkin_data::BlockState, turn: Turn) -> BlockStateId {
+    if turn.axis == Axis::Y {
+        state.rotate(turn.rotation()).id
+    } else {
+        crate::mods::create::contraption::transform::state(block, state.id, turn.axis, turn.turns)
     }
-    [x, local[1], z]
+}
+
+/// Where a point of a sub-level's parked space lands once the sub-level is
+/// turned by `turn`: the same map as [`Rotation::rotate_offset`] about up.
+fn placed(local: [f64; 3], turn: Turn) -> [f64; 3] {
+    let matrix = turn.matrix();
+    std::array::from_fn(|row| {
+        matrix[row]
+            .iter()
+            .zip(local)
+            .map(|(factor, value)| *factor as f64 * value)
+            .sum()
+    })
 }
 
 /// Where the block whose corner is `local` lands, as the corner of its
 /// place: a turned block's corner is not the corner of its image, where the
 /// turn points an axis the other way.
-fn placed_block(local: [f64; 3], turns: u8) -> [f64; 3] {
-    let turned = placed(local, turns);
-    let (mut x, mut z) = (turned[0], turned[2]);
-    if turns == 1 || turns == 2 {
-        x -= 1.0;
-    }
-    if turns == 2 || turns == 3 {
-        z -= 1.0;
-    }
-    [x, turned[1], z]
+fn placed_block(local: [f64; 3], turn: Turn) -> [f64; 3] {
+    let turned = placed(local, turn);
+    std::array::from_fn(|axis| {
+        if turn.matrix()[axis].iter().any(|factor| *factor < 0) {
+            turned[axis] - 1.0
+        } else {
+            turned[axis]
+        }
+    })
 }
 
 pub struct SubLevelManager {
@@ -813,6 +892,7 @@ impl SubLevelManager {
                 orientation: [0.0, 0.0, 0.0, 1.0],
                 rotation_point: [f64::from(pivot.x), f64::from(pivot.y), f64::from(pivot.z)],
             },
+            turn: None,
             networked_pose: sable::Pose::default(),
             stop_sent: false,
             tracking: FxHashSet::default(),
@@ -884,6 +964,7 @@ impl SubLevelManager {
             root: None,
             splitting: false,
             split_from: None,
+            turn: None,
         });
         id
     }
@@ -1005,6 +1086,15 @@ impl SubLevelManager {
         held
     }
 
+    /// Forgets the quarter turn a bearing's contraption was to be placed
+    /// at, its disassembly given up: the body is a sub-level like any other
+    /// again.
+    fn forget_turn(&mut self, id: u32) {
+        if let Some(level) = self.levels.iter_mut().find(|level| level.id == id) {
+            level.turn = None;
+        }
+    }
+
     /// The sub-levels being disassembled.
     pub fn disassembling(&self) -> Vec<u32> {
         self.levels
@@ -1049,6 +1139,55 @@ impl SubLevelManager {
     /// Steers sub-level `id` to `alignment` until told otherwise.
     pub fn set_alignment(&mut self, id: u32, alignment: Option<Alignment>) -> bool {
         self.physics.set_alignment(id, alignment)
+    }
+
+    /// Turns sub-level `id` about the world `axis` through its pivot at
+    /// `speed` radians per second, from its pose now, as a Create bearing
+    /// turns its contraption: it stops where the world is in its way, and
+    /// any other hold on it gives way.
+    pub fn spin(&mut self, id: u32, axis: [f32; 3], speed: f32) -> bool {
+        self.physics.spin(id, axis, speed)
+    }
+
+    /// How fast sub-level `id` is turned about its pivot, in radians per
+    /// second.
+    pub fn set_spin_speed(&mut self, id: u32, speed: f32) -> bool {
+        self.physics.set_spin_speed(id, speed)
+    }
+
+    /// Sub-level `id`'s turn; `None` when it is not being turned.
+    #[must_use]
+    pub fn spin_of(&self, id: u32) -> Option<pumpkin_sublevel::Spin> {
+        self.physics.spin_of(id)
+    }
+
+    /// The quarter turn sub-level `id` is placed at: the one its
+    /// disassembly settled on; else, turned by a bearing, the one nearest
+    /// its angle, as a contraption stopped between two is placed at the
+    /// nearer; else the one its pose is closest to.
+    fn placement_of(&self, id: u32) -> Option<Turn> {
+        let level = self.levels.iter().find(|level| level.id == id)?;
+        if let Some(turn) = level.turn {
+            return Some(turn);
+        }
+        if let Some(spin) = self.physics.spin_of(id)
+            && let Some(axis) = axis_of(spin.axis)
+        {
+            return Some(Turn::of_angle(axis, spin.angle));
+        }
+        Some(Turn::of_pose(self.pose_of(id)?.orientation))
+    }
+
+    /// Lets a turn on sub-level `id` go for its disassembly, which places it
+    /// at `turn` from here on.
+    fn settle_placement(&mut self, id: u32, turn: Turn) {
+        if self.physics.spin_of(id).is_none() {
+            return;
+        }
+        self.physics.let_go_id(id);
+        if let Some(level) = self.levels.iter_mut().find(|level| level.id == id) {
+            level.turn = Some(turn);
+        }
     }
 
     /// Sub-level `id`'s body after the last step.
@@ -2836,6 +2975,51 @@ impl World {
         self.assemble_region(min, max, None, Vec::new())
     }
 
+    /// Freezes Create's contraption of the blocks `blocks`, held together by
+    /// the glue entities `glue` by id, into a new sub-level that turns about
+    /// `pivot`: a bearing's anchor, the centre of the block in front of it.
+    /// Returns the sub-level id.
+    pub fn assemble_contraption(
+        self: &Arc<Self>,
+        blocks: &[Vector3<i32>],
+        glue: Vec<i32>,
+        pivot: Vector3<f64>,
+    ) -> Result<u32, String> {
+        let Some(&first) = blocks.first() else {
+            return Err("there is nothing to assemble".to_owned());
+        };
+        let (mut min, mut max) = (first, first);
+        for block in blocks {
+            min.x = min.x.min(block.x);
+            min.y = min.y.min(block.y);
+            min.z = min.z.min(block.z);
+            max.x = max.x.max(block.x);
+            max.y = max.y.max(block.y);
+            max.z = max.z.max(block.z);
+        }
+        let include: FxHashSet<BlockPos> = blocks.iter().copied().map(BlockPos).collect();
+        self.assemble_region_about(min, max, Some(include), glue, Some(pivot))
+    }
+
+    /// Turns sub-level `id` about the world `axis` through its pivot at
+    /// `speed` radians per second, as a Create bearing turns its
+    /// contraption: see [`pumpkin_sublevel::SubLevelSystem::spin`].
+    pub fn spin_sublevel(&self, id: u32, axis: [f32; 3], speed: f32) -> bool {
+        self.lock_sublevels().spin(id, axis, speed)
+    }
+
+    /// How fast sub-level `id` is turned about its pivot, in radians per
+    /// second.
+    pub fn set_sublevel_spin_speed(&self, id: u32, speed: f32) -> bool {
+        self.lock_sublevels().set_spin_speed(id, speed)
+    }
+
+    /// Sub-level `id`'s turn; `None` when it is not being turned.
+    #[must_use]
+    pub fn sublevel_spin(&self, id: u32) -> Option<pumpkin_sublevel::Spin> {
+        self.lock_sublevels().spin_of(id)
+    }
+
     /// Freezes the contraption around the block at `start` into a new
     /// sub-level, as Simulated's assembler gathers one: every block held to
     /// it by glue, by slime or honey, or by being fastened to what it
@@ -2968,6 +3152,19 @@ impl World {
         include: Option<FxHashSet<BlockPos>>,
         glue: Vec<i32>,
     ) -> Result<u32, String> {
+        self.assemble_region_about(min, max, include, glue, None)
+    }
+
+    /// [`Self::assemble_region`] with the body's pivot at `pivot`, the point
+    /// its content turns about; the region's centre unless given.
+    fn assemble_region_about(
+        self: &Arc<Self>,
+        min: Vector3<i32>,
+        max: Vector3<i32>,
+        include: Option<FxHashSet<BlockPos>>,
+        glue: Vec<i32>,
+        pivot: Option<Vector3<f64>>,
+    ) -> Result<u32, String> {
         let (min, max) = (
             Vector3::new(min.x.min(max.x), min.y.min(max.y), min.z.min(max.z)),
             Vector3::new(min.x.max(max.x), min.y.max(max.y), min.z.max(max.z)),
@@ -3007,11 +3204,12 @@ impl World {
         ];
         // The body sits at the region's centre; the anchor is the integer
         // block under it, so the pivot gets whatever fraction is left over.
-        let pose = Vector3::new(
+        let centre = Vector3::new(
             f64::from(min.x) + f64::from(size.x) / 2.0,
             f64::from(min.y) + f64::from(size.y) / 2.0,
             f64::from(min.z) + f64::from(size.z) / 2.0,
         );
+        let pose = pivot.unwrap_or(centre);
         let pivot_offset = pose - anchor.to_f64();
         let id = self.lock_sublevels().assemble(
             pose,
@@ -3649,8 +3847,14 @@ impl World {
     /// Brings the glue parked in a sub-level's `bounds` back into the
     /// world, its box turned and moved the way the blocks go: Simulated's
     /// `disassembleSubLevel`. The blocks' map is the pose's `pose`, the
-    /// pivot `pivot` and `turns` clockwise quarter turns.
-    fn unpark_glue(self: &Arc<Self>, bounds: [i32; 6], pivot: [f64; 3], pose: [f64; 3], turns: u8) {
+    /// pivot `pivot` and the quarter turn `turn`.
+    fn unpark_glue(
+        self: &Arc<Self>,
+        bounds: [i32; 6],
+        pivot: [f64; 3],
+        pose: [f64; 3],
+        turn: Turn,
+    ) {
         let low = [
             f64::from(bounds[0]),
             f64::from(bounds[1]),
@@ -3680,7 +3884,7 @@ impl World {
                         corner[1] - pivot[1],
                         corner[2] - pivot[2],
                     ];
-                    (pose[axis] + placed_block(local, turns)[axis]).floor()
+                    (pose[axis] + placed_block(local, turn)[axis]).floor()
                 })
             };
             let from = lands([min_x, min_y, min_z]);
@@ -3704,7 +3908,7 @@ impl World {
 
     /// Brings the entities parked in a sub-level's `bounds` back into the
     /// world, moved the way the blocks go. They keep fractional positions.
-    fn unpark_entities(&self, bounds: [i32; 6], pivot: [f64; 3], pose: [f64; 3], turns: u8) {
+    fn unpark_entities(&self, bounds: [i32; 6], pivot: [f64; 3], pose: [f64; 3], turn: Turn) {
         let parked_min = Vector3::new(bounds[0], bounds[1], bounds[2]);
         let parked_max = Vector3::new(bounds[3], bounds[4], bounds[5]);
         for entity in self.entities.load().iter() {
@@ -3720,10 +3924,7 @@ impl World {
             {
                 continue;
             }
-            let place = placed(
-                [pos.x - pivot[0], pos.y - pivot[1], pos.z - pivot[2]],
-                turns,
-            );
+            let place = placed([pos.x - pivot[0], pos.y - pivot[1], pos.z - pivot[2]], turn);
             entity.set_pos(Vector3::new(
                 pose[0] + place[0],
                 pose[1] + place[1],
@@ -3988,24 +4189,23 @@ impl World {
         stop_sound: Option<Vector3<f64>>,
         held: Vec<Vector2<i32>>,
     ) -> Result<(), String> {
-        let Some(pose) = self.lock_sublevels().pose_of(id) else {
+        let mut manager = self.lock_sublevels();
+        let Some(turn) = manager.placement_of(id) else {
             return Err(format!("No sub-level {id}"));
         };
-        let quarter = quarter_turn(pose.orientation);
         // The pivot's place within its block, as it was at assembly, turned
         // with the sub-level.
-        let offset = self
-            .lock_sublevels()
-            .from_anchor_of(id)
-            .map_or([0.5; 3], |offset| {
-                pivot_place([offset.x, offset.y, offset.z], quarter.turns)
-            });
-        let mut manager = self.lock_sublevels();
+        let offset = manager.from_anchor_of(id).map_or([0.5; 3], |offset| {
+            pivot_place([offset.x, offset.y, offset.z], turn)
+        });
+        // A bearing's turn is let go of here: from now on the body is
+        // steered to the turn's upright pose like any other.
+        manager.settle_placement(id, turn);
         manager.start_disassembly(id, stop_sound, held);
         manager.set_alignment(
             id,
             Some(Alignment {
-                orientation: quarter.upright(),
+                orientation: turn.upright(),
                 offset,
             }),
         );
@@ -4058,6 +4258,10 @@ impl World {
         let Some(body) = manager.snapshot_of(id) else {
             return Err(format!("No sub-level {id}"));
         };
+        // The turn it will be placed at, fixed before anything moves it.
+        let turn = manager
+            .placement_of(id)
+            .ok_or_else(|| format!("No sub-level {id}"))?;
         drop(manager);
         if body.linear_velocity.iter().map(|v| v * v).sum::<f32>() > MAX_SPEED * MAX_SPEED
             || body.angular_velocity.iter().map(|v| v * v).sum::<f32>()
@@ -4065,9 +4269,7 @@ impl World {
         {
             return Err("sub-level is moving too fast to disassemble".to_string());
         }
-        // The corners of the content once turned to the quarter turn it
-        // will be placed at.
-        let turns = quarter_turn(pose.orientation).turns;
+        // The corners of the content once turned to that quarter turn.
         let mut world: Option<[[f64; 3]; 2]> = None;
         for corner in 0..8 {
             let mut local = [0.0f64; 3];
@@ -4079,7 +4281,7 @@ impl World {
                 };
                 local[axis] = f64::from(edge) - pose.rotation_point[axis];
             }
-            let place = placed(local, turns);
+            let place = placed(local, turn);
             let at = [
                 (pose.position[0] + place[0]).floor() as i32,
                 (pose.position[1] + place[1]).floor() as i32,
@@ -4152,7 +4354,11 @@ impl World {
             };
             if ticks > MAX_TICKS {
                 warn!("sublevel {id}: could not align to disassemble");
-                let held = self.lock_sublevels().cancel_disassembly(id);
+                let held = {
+                    let mut manager = self.lock_sublevels();
+                    manager.forget_turn(id);
+                    manager.cancel_disassembly(id)
+                };
                 self.let_chunks_go(&held);
             } else if ready > READY_TICKS {
                 self.place_into_world(id);
@@ -4216,15 +4422,16 @@ impl World {
             self.let_chunks_go(&target);
             return;
         };
-        let quarter = quarter_turn(pose.orientation);
+        let Some(turn) = self.lock_sublevels().placement_of(id) else {
+            self.let_chunks_go(&target);
+            return;
+        };
         let pivot = [
             pose.rotation_point[0],
             pose.rotation_point[1],
             pose.rotation_point[2],
         ];
-        let pose = placed_pivot(pose.position, from_anchor, quarter.turns);
-        let turns = quarter.turns;
-        let rotation = quarter.rotation();
+        let pose = placed_pivot(pose.position, from_anchor, turn);
 
         // A parked block lands where the client renders it: turned by the
         // quarter turn and moved by the pose.
@@ -4243,7 +4450,7 @@ impl World {
                             f64::from(by) - pivot[1],
                             f64::from(bz) - pivot[2],
                         ],
-                        turns,
+                        turn,
                     );
                     let world_pos = BlockPos(Vector3::new(
                         (pose[0] + place[0]).floor() as i32,
@@ -4251,7 +4458,9 @@ impl World {
                         (pose[2] + place[2]).floor() as i32,
                     ));
                     let state = pumpkin_data::BlockState::from_id(state);
-                    self.set_block_state(&world_pos, state.rotate(rotation).id, flags);
+                    let state =
+                        placed_state(pumpkin_data::Block::from_state_id(state.id), state, turn);
+                    self.set_block_state(&world_pos, state, flags);
                     if let Some(block_entity) = self.get_block_entity(&parked) {
                         self.restore_block_entity_at(&block_entity, world_pos);
                     }
@@ -4259,8 +4468,8 @@ impl World {
             }
         }
 
-        self.unpark_glue(bounds, pivot, pose, turns);
-        self.unpark_entities(bounds, pivot, pose, turns);
+        self.unpark_glue(bounds, pivot, pose, turn);
+        self.unpark_entities(bounds, pivot, pose, turn);
 
         // Leave the plot empty for whoever reuses it.
         for bx in bounds[0]..=bounds[3] {
@@ -4856,23 +5065,41 @@ mod tests {
 
     #[test]
     fn quarter_turns_match_vanilla_rotations() {
-        let half = std::f32::consts::FRAC_PI_4;
-        for (quaternion, turns) in [
-            ([0.0, 0.0, 0.0, 1.0], 0),
-            ([0.0, half.sin(), 0.0, half.cos()], 3),
-            ([0.0, 1.0, 0.0, 0.0], 2),
-            ([0.0, -half.sin(), 0.0, half.cos()], 1),
-        ] {
-            let quarter = quarter_turn(quaternion);
-            assert_eq!(quarter.turns, turns, "{quaternion:?}");
-            let (x, z) = Rotation::from_index(turns).rotate_offset(3, 5);
+        // A right-handed quarter turn about up is vanilla's counter-clockwise
+        // one, and so on; where a point lands agrees with `rotate_offset`.
+        for turns in 0..4u8 {
+            let angle = f32::from(turns) * std::f32::consts::FRAC_PI_2;
+            let quaternion = [0.0, (angle * 0.5).sin(), 0.0, (angle * 0.5).cos()];
+            let turn = Turn::of_pose(quaternion);
+            assert_eq!(turn.turns, turns, "{quaternion:?}");
+            assert_eq!(turn.rotation(), Rotation::from_index(4 - turns));
+            let (x, z) = Rotation::from_index(4 - turns).rotate_offset(3, 5);
             assert_eq!(
-                placed([3.0, 7.0, 5.0], turns),
+                placed([3.0, 7.0, 5.0], turn),
                 [f64::from(x), 7.0, f64::from(z)]
             );
-            // The upright orientation at that quarter turn is that quarter turn.
-            assert_eq!(quarter_turn(quarter.upright()).turns, turns);
+            // The upright orientation at that turn is that turn.
+            assert_eq!(Turn::of_pose(turn.upright()).turns, turns);
         }
+    }
+
+    #[test]
+    fn a_turn_about_a_horizontal_axis_maps_like_creates() {
+        // Create's `VecHelper.rotate`, right-handed about the axis: up goes
+        // south about X, east goes up about Z, and back the other way.
+        let (east, up) = ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
+        let about = |axis, turns| Turn { axis, turns };
+        assert_eq!(placed(up, about(Axis::X, 1)), [0.0, 0.0, 1.0]);
+        assert_eq!(placed(east, about(Axis::Z, 1)), [0.0, 1.0, 0.0]);
+        assert_eq!(placed(up, about(Axis::X, 3)), [0.0, 0.0, -1.0]);
+        // A contraption stopped between quarter turns is placed at the
+        // nearer one.
+        assert_eq!(Turn::of_angle(Axis::Z, 1.4).turns, 1);
+        assert_eq!(Turn::of_angle(Axis::Z, 1.6).turns, 1);
+        assert_eq!(Turn::of_angle(Axis::Z, 2.4).turns, 2);
+        // A turn the other way counts back from a whole one.
+        assert_eq!(Turn::of_angle(Axis::Z, -0.4).turns, 0);
+        assert_eq!(Turn::of_angle(Axis::Z, -1.7).turns, 3);
     }
 
     #[test]
@@ -4881,15 +5108,58 @@ mod tests {
         // every way it is turned, and its neighbours go to the blocks the
         // turn takes them to: a block's corner is not the corner of its
         // image.
-        let here = [-0.5, 7.0, -0.5];
-        for turns in 0..4u8 {
-            assert_eq!(placed_block(here, turns), here, "{turns}");
+        let here = [-0.5, -0.5, -0.5];
+        for axis in [Axis::X, Axis::Y, Axis::Z] {
+            for turns in 0..4u8 {
+                assert_eq!(
+                    placed_block(here, Turn { axis, turns }),
+                    here,
+                    "{axis:?} {turns}"
+                );
+            }
         }
-        // East of the pivot: a clockwise quarter turn takes it south, half
-        // a turn west, three quarters north.
-        let east = [0.5, 7.0, -0.5];
-        assert_eq!(placed_block(east, 1), [-0.5, 7.0, 0.5]);
-        assert_eq!(placed_block(east, 2), [-1.5, 7.0, -0.5]);
-        assert_eq!(placed_block(east, 3), [-0.5, 7.0, -1.5]);
+        let east = [0.5, -0.5, -0.5];
+        assert_eq!(
+            placed_block(
+                east,
+                Turn {
+                    axis: Axis::Z,
+                    turns: 1
+                }
+            ),
+            [-0.5, 0.5, -0.5]
+        );
+        assert_eq!(
+            placed_block(
+                east,
+                Turn {
+                    axis: Axis::Z,
+                    turns: 2
+                }
+            ),
+            [-1.5, -0.5, -0.5]
+        );
+        // The block east of the pivot, a right-handed quarter turn about up,
+        // goes north; the other way, south.
+        assert_eq!(
+            placed_block(
+                east,
+                Turn {
+                    axis: Axis::Y,
+                    turns: 1
+                }
+            ),
+            [-0.5, -0.5, -1.5]
+        );
+        assert_eq!(
+            placed_block(
+                east,
+                Turn {
+                    axis: Axis::Y,
+                    turns: 3
+                }
+            ),
+            [-0.5, -0.5, 0.5]
+        );
     }
 }
