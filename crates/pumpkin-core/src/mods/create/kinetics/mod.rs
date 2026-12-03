@@ -10,6 +10,7 @@ pub mod belt;
 pub mod blocks;
 pub mod breaking;
 pub mod drill;
+pub mod processing;
 pub mod rotation;
 pub mod saw;
 

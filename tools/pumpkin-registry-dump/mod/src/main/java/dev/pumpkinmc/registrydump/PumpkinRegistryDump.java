@@ -7,6 +7,8 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
+import com.simibubi.create.content.processing.recipe.ProcessingOutput;
+import com.simibubi.create.content.processing.recipe.ProcessingRecipe;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -17,10 +19,16 @@ import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraft.world.item.crafting.RecipeHolder;
+import net.minecraft.world.item.crafting.RecipeManager;
+import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -35,6 +43,7 @@ import net.minecraft.world.level.block.state.properties.Property;
 import net.minecraft.world.level.material.PushReaction;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.shapes.VoxelShape;
+import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.config.ModConfig;
 import net.neoforged.fml.config.ModConfigs;
@@ -48,6 +57,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -63,7 +73,7 @@ import java.util.Map;
 public final class PumpkinRegistryDump {
     public static final String MODID = "pumpkin_registry_dump";
     /** The layout the Pumpkin server reads; bump it with the file's shape. */
-    private static final int FORMAT = 2;
+    private static final int FORMAT = 3;
     private static final String FILE_NAME = "pumpkin-registry.json";
     private static final Logger LOG = LoggerFactory.getLogger("PumpkinRegistryDump");
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
@@ -83,14 +93,14 @@ public final class PumpkinRegistryDump {
         long started = System.currentTimeMillis();
         try {
             Path path = FMLPaths.GAMEDIR.get().resolve(FILE_NAME);
-            Files.writeString(path, GSON.toJson(dump()), StandardCharsets.UTF_8);
+            Files.writeString(path, GSON.toJson(dump(event.getServer())), StandardCharsets.UTF_8);
             LOG.info("wrote {} in {} ms", path, System.currentTimeMillis() - started);
         } catch (Exception e) {
             LOG.error("could not write the registry dump", e);
         }
     }
 
-    private static JsonElement dump() {
+    private static JsonElement dump(MinecraftServer server) {
         JsonObject dump = new JsonObject();
         dump.addProperty("format", FORMAT);
         JsonObject game = new JsonObject();
@@ -179,7 +189,65 @@ public final class PumpkinRegistryDump {
             serverConfigs.add(config.getFileName());
         }
         dump.add("serverConfigs", serverConfigs);
+
+        // Create's processing recipes, the way its machines take them: the
+        // game generates them at run time, so they exist only here.
+        dump.add("processing", processing(server.getRecipeManager()));
         return dump;
+    }
+
+    /** The processing recipes the loaded mods add, as the server reads them. */
+    private static JsonElement processing(RecipeManager manager) {
+        JsonArray recipes = new JsonArray();
+        if (ModList.get().isLoaded("create")) {
+            CreateRecipes.write(manager, recipes);
+        }
+        return recipes;
+    }
+
+    /** Every `ProcessingRecipe` of the running game, by recipe type in id
+     * order and then in the recipe manager's order, which is the order its
+     * lookups go through them: `{type, id, ingredients: [[item, ...], ...],
+     * results: [{item, count, chance}, ...], time}`. Create's classes are
+     * only touched once Create is loaded, so the dump works without it. */
+    private static final class CreateRecipes {
+        static void write(RecipeManager manager, JsonArray recipes) {
+            for (RecipeType<?> type : BuiltInRegistries.RECIPE_TYPE) {
+                write(manager, type, recipes);
+            }
+        }
+
+        @SuppressWarnings({"rawtypes", "unchecked"})
+        private static void write(RecipeManager manager, RecipeType<?> type, JsonArray recipes) {
+            for (RecipeHolder<?> holder : (Collection<RecipeHolder<?>>) manager.getAllRecipesFor((RecipeType) type)) {
+                if (!(holder.value() instanceof ProcessingRecipe<?, ?> recipe)) {
+                    continue;
+                }
+                JsonObject json = new JsonObject();
+                json.addProperty("type", BuiltInRegistries.RECIPE_TYPE.getKey(type).toString());
+                json.addProperty("id", holder.id().toString());
+                JsonArray ingredients = new JsonArray();
+                for (Ingredient ingredient : recipe.getIngredients()) {
+                    JsonArray items = new JsonArray();
+                    for (ItemStack item : ingredient.getItems()) {
+                        items.add(BuiltInRegistries.ITEM.getKey(item.getItem()).toString());
+                    }
+                    ingredients.add(items);
+                }
+                json.add("ingredients", ingredients);
+                JsonArray results = new JsonArray();
+                for (ProcessingOutput output : recipe.getRollableResults()) {
+                    JsonObject result = new JsonObject();
+                    result.addProperty("item", BuiltInRegistries.ITEM.getKey(output.getStack().getItem()).toString());
+                    result.addProperty("count", output.getStack().getCount());
+                    result.addProperty("chance", output.getChance());
+                    results.add(result);
+                }
+                json.add("results", results);
+                json.addProperty("time", recipe.getProcessingDuration());
+                recipes.add(json);
+            }
+        }
     }
 
     /** Every entry of the registry as `[id, "namespace:path"]`, by id. */

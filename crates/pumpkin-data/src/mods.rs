@@ -20,6 +20,8 @@ use crate::block_state::PistonBehavior;
 use crate::entity::EntityType;
 #[cfg(feature = "item")]
 use crate::item::Item;
+#[cfg(feature = "item")]
+use crate::item_stack::ItemStack;
 #[cfg(feature = "block")]
 use crate::{Block, BlockId, BlockState, BlockStateId};
 #[cfg(feature = "block")]
@@ -46,6 +48,24 @@ pub struct Modded {
     /// The tags the mods put items in, by tag id; the items in each.
     #[cfg(feature = "item")]
     pub item_tags: HashMap<&'static str, Box<[u16]>>,
+    /// The mods' processing recipes, in the dump's order.
+    #[cfg(feature = "item")]
+    pub processing: Vec<ProcessingRecipe>,
+}
+
+/// A mod's processing recipe, Create's crushing, milling and cutting: what
+/// one input turns into, and how long that takes.
+#[cfg(feature = "item")]
+pub struct ProcessingRecipe {
+    /// The recipe type, `create:crushing` and the like.
+    pub kind: &'static str,
+    /// Per slot, the items it takes; the machines read the first.
+    pub ingredients: Box<[Box<[&'static Item]>]>,
+    /// What one input turns into, before the rolls: each stack, and the
+    /// chance that each of its items comes out.
+    pub results: Box<[(ItemStack, f32)]>,
+    /// The ticks one input takes.
+    pub time: u32,
 }
 
 /// Blocks and block states, by ids past the vanilla ones.
@@ -347,6 +367,32 @@ pub fn item_has_tag(item: &Item, tag: &str) -> bool {
             .item_tags
             .get(tag)
             .is_some_and(|items| items.contains(&item.id))
+    })
+}
+
+/// The first recipe of `kind` whose first ingredient takes `item`, as the
+/// machines that take one find it; `None` without one.
+#[cfg(feature = "item")]
+#[must_use]
+pub fn processing_recipe(kind: &str, item: &Item) -> Option<&'static ProcessingRecipe> {
+    processing_recipes(kind, item).next()
+}
+
+/// Every recipe of `kind` whose first ingredient takes `item`, in the
+/// dump's order.
+#[cfg(feature = "item")]
+pub fn processing_recipes<'a>(
+    kind: &'a str,
+    item: &'a Item,
+) -> impl Iterator<Item = &'static ProcessingRecipe> + 'a {
+    MODDED.get().into_iter().flat_map(move |modded| {
+        modded.processing.iter().filter(move |recipe| {
+            recipe.kind == kind
+                && recipe
+                    .ingredients
+                    .first()
+                    .is_some_and(|slot| slot.contains(&item))
+        })
     })
 }
 

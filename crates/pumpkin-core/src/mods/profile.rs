@@ -16,16 +16,17 @@ use pumpkin_data::data_component::DataComponent;
 use pumpkin_data::data_component_impl::{DataComponentImpl, MaxDamageImpl, MaxStackSizeImpl};
 use pumpkin_data::entity::{EntityType, MobCategory, SpawnLocation, SpawnRestriction};
 use pumpkin_data::item::Item;
-use pumpkin_data::mods::{BlockEntityTypes, Blocks, Entities, Items, Modded};
+use pumpkin_data::item_stack::ItemStack;
+use pumpkin_data::mods::{BlockEntityTypes, Blocks, Entities, Items, Modded, ProcessingRecipe};
 use pumpkin_data::{Block, BlockId, BlockState, BlockStateId, Flammable};
 use pumpkin_util::HeightMap;
 use pumpkin_util::math::boundingbox::BoundingBox;
 use pumpkin_util::math::vector3::Vector3;
 use serde::Deserialize;
 
-/// The dump format `tools/pumpkin-registry-dump/pumpkin_registry_dump.js`
-/// writes.
-const FORMAT: u32 = 2;
+/// The dump formats `tools/pumpkin-registry-dump` writes: 3 adds the
+/// processing recipes, which a server runs without.
+const FORMATS: [u32; 2] = [2, 3];
 
 #[derive(Deserialize)]
 struct Dump {
@@ -42,9 +43,29 @@ struct Dump {
     /// tag's id and the ids of its entries. Vanilla's own tags are left out.
     #[serde(default)]
     tags: HashMap<String, Vec<(String, Vec<u32>)>>,
+    /// The processing recipes of the mods, in the dump's order.
+    #[serde(default)]
+    processing: Vec<DumpRecipe>,
     /// The SERVER config files of the pack, by file name.
     #[serde(default, rename = "serverConfigs")]
     server_configs: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct DumpRecipe {
+    #[serde(rename = "type")]
+    kind: String,
+    id: String,
+    ingredients: Vec<Vec<String>>,
+    results: Vec<DumpResult>,
+    time: u32,
+}
+
+#[derive(Deserialize)]
+struct DumpResult {
+    item: String,
+    count: u8,
+    chance: f32,
 }
 
 #[derive(Deserialize)]
@@ -196,10 +217,15 @@ pub(crate) fn load(path: &Path) -> Result<Profile, String> {
         .map_err(|error| format!("could not read {}: {error}", path.display()))?;
     let dump: Dump = serde_json::from_slice(&bytes)
         .map_err(|error| format!("{} is not a registry dump: {error}", path.display()))?;
-    if dump.format != FORMAT {
+    if !FORMATS.contains(&dump.format) {
         return Err(format!(
-            "dump format {} is not the {FORMAT} this server reads",
-            dump.format
+            "dump format {} is not one of the {} this server reads",
+            dump.format,
+            FORMATS
+                .iter()
+                .map(u32::to_string)
+                .collect::<Vec<_>>()
+                .join(", ")
         ));
     }
     check_vanilla(&dump)?;
@@ -207,16 +233,18 @@ pub(crate) fn load(path: &Path) -> Result<Profile, String> {
     let types = ids_of(&dump, "minecraft:block_entity_type")?;
     let namespaces = namespaces(&dump);
     let (fitted_blocks, unfitted) = modded_blocks(&dump, &block_ids)?;
+    let items = items(&dump)?;
     let modded = Modded {
         blocks: blocks(&dump, &block_ids, &types, &fitted_blocks)?,
         block_entity_types: BlockEntityTypes {
             by_id: block_entity_types(&types, &fitted_blocks)?,
         },
-        items: items(&dump)?,
+        processing: processing(&dump, &items)?,
         entities: entities(&dump)?,
         block_tags: tags(&dump, "block", BlockId::new_or_air, BlockId::COUNT)?,
         entity_tags: tags(&dump, "entity_type", |id| id, EntityType::ALL.len() as u16)?,
         item_tags: tags(&dump, "item", |id| id, Item::COUNT)?,
+        items,
     };
     Ok(Profile {
         modded,
@@ -666,6 +694,44 @@ fn items(dump: &Dump) -> Result<Items, String> {
     Ok(Items { by_id, by_name })
 }
 
+/// The dump's processing recipes, their items resolved against vanilla's
+/// and the modded ones.
+fn processing(dump: &Dump, items: &Items) -> Result<Vec<ProcessingRecipe>, String> {
+    let item_of = |recipe: &DumpRecipe, name: &str| {
+        items
+            .by_name
+            .get(name)
+            .copied()
+            .or_else(|| Item::from_registry_key(name))
+            .ok_or_else(|| format!("recipe {} names item {name} the dump has no", recipe.id))
+    };
+    let mut recipes = Vec::with_capacity(dump.processing.len());
+    for dumped in &dump.processing {
+        let mut ingredients = Vec::with_capacity(dumped.ingredients.len());
+        for slot in &dumped.ingredients {
+            let mut items = Vec::with_capacity(slot.len());
+            for name in slot {
+                items.push(item_of(dumped, name)?);
+            }
+            ingredients.push(items.into_boxed_slice());
+        }
+        let mut results = Vec::with_capacity(dumped.results.len());
+        for result in &dumped.results {
+            results.push((
+                ItemStack::new(result.count, item_of(dumped, &result.item)?),
+                result.chance,
+            ));
+        }
+        recipes.push(ProcessingRecipe {
+            kind: leaked(&dumped.kind),
+            ingredients: ingredients.into_boxed_slice(),
+            results: results.into_boxed_slice(),
+            time: dumped.time,
+        });
+    }
+    Ok(recipes)
+}
+
 fn entities(dump: &Dump) -> Result<Entities, String> {
     let vanilla = EntityType::ALL.len();
     let mut by_id: Vec<Option<&'static EntityType>> = Vec::new();
@@ -930,7 +996,7 @@ pub(crate) mod tests {
             }
         }
         serde_json::json!({
-            "format": 2,
+            "format": 3,
             "game": { "version": "test" },
             "registries": {
                 "minecraft:block": { "sync": true, "entries": block_entries },
@@ -940,6 +1006,14 @@ pub(crate) mod tests {
             },
             "blocks": blocks,
             "items": { "test:slab": { "maxStack": 16, "maxDamage": 250 } },
+            "processing": [
+                { "type": "create:crushing", "id": "create:crushing/gravel", "ingredients": [["minecraft:gravel"]],
+                  "results": [{ "item": "minecraft:sand", "count": 1, "chance": 1.0 }, { "item": "minecraft:flint", "count": 1, "chance": 0.25 }], "time": 150 },
+                { "type": "create:crushing", "id": "create:crushing/cobblestone", "ingredients": [["minecraft:cobblestone", "test:slab"]],
+                  "results": [{ "item": "minecraft:gravel", "count": 1, "chance": 1.0 }], "time": 100 },
+                { "type": "create:cutting", "id": "create:cutting/oak_log", "ingredients": [["minecraft:oak_log"]],
+                  "results": [{ "item": "minecraft:stripped_oak_log", "count": 1, "chance": 1.0 }], "time": 50 }
+            ],
             "entities": { "test:glue": { "width": 0.5, "height": 0.5, "eye": 0.25, "tracking": 10, "interval": 2147483647u32, "summon": true } },
             "tags": {
                 "block": block_tags,
@@ -1093,6 +1167,19 @@ pub(crate) mod tests {
             ["test-server.toml", "sable-server.toml"]
         );
         assert_eq!(modded.block_entity_types.by_id, ["", "", "", "test:holder"]);
+        // The recipes keep the dump's order and take modded items as well as vanilla's.
+        let crushing =
+            pumpkin_data::mods::processing_recipes("create:crushing", &Item::COBBLESTONE)
+                .collect::<Vec<_>>();
+        assert_eq!(crushing.len(), 1);
+        assert_eq!(crushing[0].time, 100);
+        let (result, chance) = &crushing[0].results[0];
+        assert_eq!(
+            (result.item.registry_key, result.item_count, *chance),
+            ("gravel", 1, 1.0)
+        );
+        assert!(pumpkin_data::mods::processing_recipe("create:cutting", &Item::OAK_LOG).is_some());
+        assert!(pumpkin_data::mods::processing_recipe("create:crushing", &Item::DIRT).is_none());
         // The collision boxes are vanilla's; the odd outline is a new one.
         assert_eq!(modded.blocks.shapes.len(), 1);
         let entity_type = BLOCK_ENTITY_TYPES.len() as u16 + 3;

@@ -6,20 +6,22 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use pumpkin_data::block_properties::{Axis, OakLeavesLikeProperties};
+use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
+use pumpkin_data::mods::ProcessingRecipe;
 use pumpkin_data::tag::{self, Taggable};
 use pumpkin_data::{
     Block, BlockDirection, BlockState, BlockStateId, FacingExt, HorizontalFacingExt, mods,
 };
 use pumpkin_inventory::screen_handler::offer_or_drop_stack;
 use pumpkin_nbt::compound::NbtCompound;
-use pumpkin_nbt::tag::NbtTag;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
 use rustc_hash::FxHashSet;
 
 use super::belt;
 use super::breaking::{BreakingBlockEntity, Tool, destroy_block_as, entity_inside};
+use super::processing::{ProcessingInventory, apply_recipe};
 use super::rotation::nearest;
 use crate::block::registry::BlockActionResult;
 use crate::block::{
@@ -33,8 +35,8 @@ use crate::mods::create::wrench;
 use crate::mods::simulated::directional_axis::{direction_name, facing};
 use crate::world::World;
 
-/// The slots of a `ProcessingInventory`.
-const SLOTS: usize = 32;
+/// The saw's recipe type.
+const CUTTING: &str = "create:cutting";
 /// `SawBlockEntity.start`: the time a stack no recipe takes.
 const PASSING_TIME: f32 = 10.0;
 /// The time the results of a cut take before they leave.
@@ -58,91 +60,6 @@ pub struct SawState {
     /// `playEvent`: the stack the client is to play the cut sound for,
     /// sent once.
     play_event: Mutex<Option<ItemStack>>,
-}
-
-/// `ProcessingInventory`: items only ever enter the first slot, and how
-/// long the one there has been cut.
-#[derive(Clone)]
-struct ProcessingInventory {
-    stacks: Vec<ItemStack>,
-    remaining_time: f32,
-    recipe_duration: f32,
-    applied_recipe: bool,
-}
-
-impl ProcessingInventory {
-    fn new() -> Self {
-        Self {
-            stacks: vec![ItemStack::EMPTY.clone(); SLOTS],
-            remaining_time: -1.0,
-            recipe_duration: 0.0,
-            applied_recipe: false,
-        }
-    }
-
-    fn is_empty(&self) -> bool {
-        self.stacks.iter().all(ItemStack::is_empty)
-    }
-
-    /// `clear`: the stacks, and what the saw remembered of cutting them.
-    fn clear(&mut self) {
-        for stack in &mut self.stacks {
-            *stack = ItemStack::EMPTY.clone();
-        }
-        self.remaining_time = 0.0;
-        self.recipe_duration = 0.0;
-        self.applied_recipe = false;
-    }
-
-    /// `ItemStackHandler.serializeNBT` with `ProcessingInventory`'s.
-    fn nbt(&self) -> NbtCompound {
-        let mut nbt = NbtCompound::new();
-        nbt.put_int("Size", SLOTS as i32);
-        let mut items = Vec::new();
-        for (slot, stack) in self.stacks.iter().enumerate() {
-            if stack.is_empty() {
-                continue;
-            }
-            let mut item = NbtCompound::new();
-            item.put_int("Slot", slot as i32);
-            stack.write_item_stack(&mut item);
-            items.push(NbtTag::Compound(item));
-        }
-        nbt.put_list("Items", items);
-        nbt.put_float("ProcessingTime", self.remaining_time);
-        nbt.put_float("RecipeTime", self.recipe_duration);
-        nbt.put_bool("AppliedRecipe", self.applied_recipe);
-        nbt
-    }
-
-    /// The same, read back.
-    fn from_nbt(nbt: &NbtCompound) -> Self {
-        let mut inventory = Self::new();
-        if let Some(items) = nbt.get_list("Items") {
-            for tag in items {
-                let Some(item) = tag.extract_compound() else {
-                    continue;
-                };
-                // NeoForge writes the slot as an int; a byte reads the same.
-                let slot = item
-                    .get_int("Slot")
-                    .or_else(|| item.get_byte("Slot").map(i32::from))
-                    .unwrap_or(0);
-                if usize::try_from(slot).is_ok_and(|slot| slot < SLOTS)
-                    && let Some(stack) = ItemStack::read_item_stack(item)
-                {
-                    inventory.stacks[slot as usize] = stack;
-                }
-            }
-        }
-        inventory.remaining_time = nbt.get_float("ProcessingTime").unwrap_or(0.0);
-        inventory.recipe_duration = nbt.get_float("RecipeTime").unwrap_or(0.0);
-        inventory.applied_recipe = nbt.get_bool("AppliedRecipe").unwrap_or(false);
-        if inventory.is_empty() {
-            inventory.applied_recipe = false;
-        }
-        inventory
-    }
 }
 
 impl SawState {
@@ -227,13 +144,17 @@ impl SawState {
         let processing_speed = (speed.abs() / 24.0).clamp(1.0, 128.0);
         inventory.remaining_time -= processing_speed;
         if inventory.remaining_time < APPLY_BEFORE && !inventory.applied_recipe {
-            // `applyRecipe` turns the first slot into the rest by the
-            // cutting recipes; the saw knows none yet, so the stack stays.
+            let recipe = self.cutting_recipe(&inventory.stacks[0]);
             *self
                 .play_event
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) =
                 Some(inventory.stacks[0].clone());
+            // `applyRecipe`: the recipe the start picked turns the first slot
+            // into the rest; a stack without one stays.
+            if let Some(recipe) = recipe {
+                apply_recipe(&mut inventory, recipe);
+            }
             inventory.applied_recipe = true;
             inventory.recipe_duration = RESULTS_TIME;
             inventory.remaining_time = RESULTS_TIME;
@@ -289,15 +210,40 @@ impl SawState {
         send_data(world, saw);
     }
 
-    /// `start`: how long the stack in the first slot takes. The saw knows
-    /// no cutting recipes yet, so a stack is passed on in a moment.
-    fn start(&self, world: &Arc<World>, saw: &BreakingBlockEntity, _inserted: &ItemStack) {
+    /// `start`: how long the stack in the first slot takes: the cutting
+    /// recipe it goes round to, `recipeIndex`; a stack without one is
+    /// passed on in a moment.
+    fn start(&self, world: &Arc<World>, saw: &BreakingBlockEntity, inserted: &ItemStack) {
         let mut inventory = self.lock_inventory();
-        inventory.remaining_time = PASSING_TIME;
-        inventory.recipe_duration = PASSING_TIME;
+        let recipes = cutting_recipes(inserted.item).collect::<Vec<_>>();
+        let time = if recipes.is_empty() {
+            PASSING_TIME
+        } else {
+            let mut index = self.lock_recipe_index();
+            *index += 1;
+            if *index >= recipes.len() as i32 {
+                *index = 0;
+            }
+            recipes[*index as usize].time as f32 * f32::from((inserted.item_count / 5).max(1))
+        };
+        inventory.remaining_time = time;
+        inventory.recipe_duration = time;
         inventory.applied_recipe = false;
         drop(inventory);
         send_data(world, saw);
+    }
+
+    /// `getRecipes().get(recipeIndex)`: the cutting recipe the saw goes
+    /// round to for the stack in the first slot.
+    fn cutting_recipe(&self, inserted: &ItemStack) -> Option<&'static ProcessingRecipe> {
+        let index = *self.lock_recipe_index();
+        cutting_recipes(inserted.item).nth(index as usize)
+    }
+
+    fn lock_recipe_index(&self) -> MutexGuard<'_, i32> {
+        self.recipe_index
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// `SawBlockEntity.insertItem`: an item that fell on an upright saw
@@ -396,6 +342,12 @@ impl Default for SawState {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// `AllRecipeTypes.CUTTING.find` over the dump: every cutting recipe whose
+/// first ingredient takes `item`.
+fn cutting_recipes(item: &Item) -> impl Iterator<Item = &'static ProcessingRecipe> + '_ {
+    pumpkin_data::mods::processing_recipes(CUTTING, item)
 }
 
 /// `getItemMovementVec`: the way the cut results leave, by the saw's axis

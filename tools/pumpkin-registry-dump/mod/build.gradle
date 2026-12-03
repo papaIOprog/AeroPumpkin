@@ -2,7 +2,7 @@ plugins {
     id 'net.neoforged.moddev' version '2.0.78'
 }
 
-version = "1.0.0"
+version = "1.1.0"
 group = 'dev.pumpkinmc'
 
 base {
@@ -23,4 +23,11 @@ neoForge {
             sourceSet(sourceSets.main)
         }
     }
+}
+
+dependencies {
+    // Create is only needed to compile: its recipes are read from the
+    // running game, when it is loaded. Put its jar at mod/libs/create.jar
+    // or pass -PcreateJar=<path>.
+    compileOnly files(findProperty('createJar') ?: "${projectDir}/libs/create.jar")
 }

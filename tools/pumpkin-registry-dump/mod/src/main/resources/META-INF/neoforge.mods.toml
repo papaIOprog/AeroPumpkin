@@ -4,12 +4,13 @@ license = "MIT"
 
 [[mods]]
 modId = "pumpkin_registry_dump"
-version = "1.0.0"
+version = "1.1.0"
 displayName = "Pumpkin Registry Dump"
 description = '''
 Writes pumpkin-registry.json next to the game directory once a world has
 started: every registry with its numeric ids, every block state, item and
-entity type, the tags, and the server config files of the pack. A Pumpkin
+entity type, the tags, the server config files of the pack, and Create's
+processing recipes. A Pumpkin
 server reads it to know the mods' content by the ids this client uses.
 '''
 authors = "papaIOprog"
