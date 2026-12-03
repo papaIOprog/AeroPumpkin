@@ -66,6 +66,9 @@ pub fn create_block_entity(kind: &str, position: BlockPos) -> Option<Arc<dyn Blo
         BELT => Some(Arc::new(BeltBlockEntity::new(position))),
         WHEEL => Some(Arc::new(CrushingWheelBlockEntity::new(position))),
         CONTROLLER => Some(Arc::new(CrushingWheelControllerBlockEntity::new(position))),
+        crate::mods::create::contraption::chassis::CHASSIS => Some(Arc::new(
+            crate::mods::create::contraption::chassis::ChassisBlockEntity::new(position),
+        )),
         _ => None,
     }
 }
@@ -99,6 +102,9 @@ pub fn block_entity_from_nbt(
         CONTROLLER => Some(Arc::new(CrushingWheelControllerBlockEntity::read(
             nbt, position,
         ))),
+        crate::mods::create::contraption::chassis::CHASSIS => Some(Arc::new(
+            crate::mods::create::contraption::chassis::ChassisBlockEntity::from_nbt(nbt, position),
+        )),
         _ => None,
     }
 }

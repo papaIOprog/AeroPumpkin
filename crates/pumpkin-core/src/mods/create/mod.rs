@@ -2,6 +2,7 @@
 //! content is what the profile makes of it: real to the clients, inert
 //! here.
 
+pub mod contraption;
 pub mod kinetics;
 pub mod super_glue;
 pub mod value_settings;
@@ -37,4 +38,5 @@ pub fn register_blocks(blocks: &mut crate::block::registry::BlockRegistry) {
     blocks.register(kinetics::belt::BeltBlock);
     blocks.register(kinetics::crusher::CrushingWheelBlock);
     blocks.register(kinetics::crusher::CrushingWheelControllerBlock);
+    contraption::chassis::register_blocks(blocks);
 }

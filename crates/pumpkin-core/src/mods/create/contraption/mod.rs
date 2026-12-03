@@ -1,0 +1,51 @@
+//! Create's contraptions.
+//!
+//! The blocks a bearing takes along, what they become when it places them,
+//! and the bearings and chassis that turn and carry them. A contraption is a
+//! sub-level turned about its bearing's anchor, as `world::sublevel` turns
+//! one. `C:` is `com.simibubi.create.content.contraptions`.
+
+pub mod chassis;
+pub mod transform;
+
+use pumpkin_data::block_properties::Axis;
+use pumpkin_data::mods;
+use pumpkin_data::{Block, BlockDirection, BlockState};
+
+use crate::world::sublevel::attachment;
+
+/// `BlockMovementChecks.isMovementNecessary` over Simulated's: what
+/// Create's `movable_empty_collider` names moves too.
+pub(super) fn movement_necessary(block: &Block, state: &BlockState) -> bool {
+    attachment::movement_necessary(block, state)
+        || mods::block_has_tag(block, "create:movable_empty_collider")
+}
+
+fn direction(value: &str) -> Option<BlockDirection> {
+    Some(match value {
+        "up" => BlockDirection::Up,
+        "down" => BlockDirection::Down,
+        "north" => BlockDirection::North,
+        "south" => BlockDirection::South,
+        "west" => BlockDirection::West,
+        "east" => BlockDirection::East,
+        _ => return None,
+    })
+}
+
+pub(super) const fn axis_name(axis: Axis) -> &'static str {
+    match axis {
+        Axis::X => "x",
+        Axis::Y => "y",
+        Axis::Z => "z",
+    }
+}
+
+pub(super) fn axis_of(value: &str) -> Option<Axis> {
+    match value {
+        "x" => Some(Axis::X),
+        "y" => Some(Axis::Y),
+        "z" => Some(Axis::Z),
+        _ => None,
+    }
+}

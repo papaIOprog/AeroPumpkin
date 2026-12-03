@@ -922,6 +922,100 @@ pub(crate) mod tests {
                 &[("facing", "up"), ("powered", "true")],
             ],
         ),
+        // Create's contraption blocks, after the ones the tags count.
+        (
+            "create:mechanical_saw",
+            &[
+                &[
+                    ("facing", "up"),
+                    ("axis_along_first", "true"),
+                    ("flipped", "false"),
+                ],
+                &[
+                    ("facing", "up"),
+                    ("axis_along_first", "false"),
+                    ("flipped", "true"),
+                ],
+                &[
+                    ("facing", "up"),
+                    ("axis_along_first", "true"),
+                    ("flipped", "true"),
+                ],
+                &[
+                    ("facing", "up"),
+                    ("axis_along_first", "false"),
+                    ("flipped", "false"),
+                ],
+                &[
+                    ("facing", "north"),
+                    ("axis_along_first", "true"),
+                    ("flipped", "false"),
+                ],
+                &[
+                    ("facing", "west"),
+                    ("axis_along_first", "false"),
+                    ("flipped", "false"),
+                ],
+            ],
+        ),
+        (
+            "create:linear_chassis",
+            &[
+                &[
+                    ("axis", "y"),
+                    ("sticky_top", "true"),
+                    ("sticky_bottom", "false"),
+                ],
+                &[
+                    ("axis", "x"),
+                    ("sticky_top", "false"),
+                    ("sticky_bottom", "true"),
+                ],
+                &[
+                    ("axis", "y"),
+                    ("sticky_top", "false"),
+                    ("sticky_bottom", "false"),
+                ],
+                &[
+                    ("axis", "x"),
+                    ("sticky_top", "true"),
+                    ("sticky_bottom", "false"),
+                ],
+            ],
+        ),
+        (
+            "create:radial_chassis",
+            &[
+                &[
+                    ("axis", "y"),
+                    ("sticky_north", "false"),
+                    ("sticky_south", "false"),
+                    ("sticky_east", "true"),
+                    ("sticky_west", "false"),
+                ],
+                &[
+                    ("axis", "y"),
+                    ("sticky_north", "true"),
+                    ("sticky_south", "false"),
+                    ("sticky_east", "false"),
+                    ("sticky_west", "false"),
+                ],
+                &[
+                    ("axis", "y"),
+                    ("sticky_north", "false"),
+                    ("sticky_south", "true"),
+                    ("sticky_east", "false"),
+                    ("sticky_west", "false"),
+                ],
+                &[
+                    ("axis", "x"),
+                    ("sticky_north", "false"),
+                    ("sticky_south", "false"),
+                    ("sticky_east", "false"),
+                    ("sticky_west", "false"),
+                ],
+            ],
+        ),
     ];
 
     /// A dump of one modded block, item and entity type over a stub of
