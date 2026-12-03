@@ -95,6 +95,14 @@ pub fn rotation(block: &Block, state: BlockStateId) -> Option<Rotation> {
             });
         }
         "create:mechanical_saw" => return saw_rotation(state),
+        // `BearingBlock`: its shaft is on the face it looks away from.
+        "create:mechanical_bearing" | "create:windmill_bearing" | "create:clockwork_bearing" => {
+            return facing(state).map(|facing| Rotation {
+                axis: facing.to_axis(),
+                shafts: Shafts::Behind,
+                cog: Cog::None,
+            });
+        }
         "create:belt" => {
             return Some(Rotation {
                 axis: super::belt::axis(state),

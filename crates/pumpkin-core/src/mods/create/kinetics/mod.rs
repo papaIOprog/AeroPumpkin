@@ -151,6 +151,11 @@ pub fn of(entity: &Arc<dyn BlockEntity>) -> Option<&dyn KineticEntity> {
     if let Some(wheel) = any.downcast_ref::<crusher::CrushingWheelBlockEntity>() {
         return Some(wheel);
     }
+    if let Some(bearing) =
+        any.downcast_ref::<super::contraption::bearing::MechanicalBearingBlockEntity>()
+    {
+        return Some(bearing);
+    }
     any.downcast_ref::<blocks::CreativeMotorBlockEntity>()
         .map(|motor| motor as &dyn KineticEntity)
 }

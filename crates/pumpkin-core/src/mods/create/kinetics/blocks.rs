@@ -64,11 +64,14 @@ pub fn create_block_entity(kind: &str, position: BlockPos) -> Option<Arc<dyn Blo
             position,
         ))),
         BELT => Some(Arc::new(BeltBlockEntity::new(position))),
-        WHEEL => Some(Arc::new(CrushingWheelBlockEntity::new(position))),
-        CONTROLLER => Some(Arc::new(CrushingWheelControllerBlockEntity::new(position))),
+        crate::mods::create::contraption::bearing::BEARING => Some(Arc::new(
+            crate::mods::create::contraption::bearing::MechanicalBearingBlockEntity::new(position),
+        )),
         crate::mods::create::contraption::chassis::CHASSIS => Some(Arc::new(
             crate::mods::create::contraption::chassis::ChassisBlockEntity::new(position),
         )),
+        WHEEL => Some(Arc::new(CrushingWheelBlockEntity::new(position))),
+        CONTROLLER => Some(Arc::new(CrushingWheelControllerBlockEntity::new(position))),
         _ => None,
     }
 }
@@ -98,13 +101,18 @@ pub fn block_entity_from_nbt(
             position,
         ))),
         BELT => Some(Arc::new(BeltBlockEntity::read(nbt, position))),
+        crate::mods::create::contraption::bearing::BEARING => Some(Arc::new(
+            crate::mods::create::contraption::bearing::MechanicalBearingBlockEntity::from_nbt(
+                nbt, position,
+            ),
+        )),
+        crate::mods::create::contraption::chassis::CHASSIS => Some(Arc::new(
+            crate::mods::create::contraption::chassis::ChassisBlockEntity::from_nbt(nbt, position),
+        )),
         WHEEL => Some(Arc::new(CrushingWheelBlockEntity::read(nbt, position))),
         CONTROLLER => Some(Arc::new(CrushingWheelControllerBlockEntity::read(
             nbt, position,
         ))),
-        crate::mods::create::contraption::chassis::CHASSIS => Some(Arc::new(
-            crate::mods::create::contraption::chassis::ChassisBlockEntity::from_nbt(nbt, position),
-        )),
         _ => None,
     }
 }
@@ -243,7 +251,7 @@ fn along(face: BlockDirection) -> i32 {
 /// `KineticBlockEntity.tick`'s own part, before the pass: the countdown to
 /// the next validation; whether the pass has something to do for the
 /// block.
-pub(super) const fn count_down(data: &mut KineticData, reactivated: bool) -> bool {
+pub(in crate::mods::create) const fn count_down(data: &mut KineticData, reactivated: bool) -> bool {
     let look = data.update_speed || data.unjoined || data.network_dirty || reactivated;
     data.validation_countdown -= 1;
     if data.validation_countdown <= 0 {
@@ -497,7 +505,10 @@ fn preferred_axis(world: &World, position: &BlockPos) -> Option<Axis> {
 
 /// `DirectionalKineticBlock.getPreferredFacing`: the one side the shafts
 /// beside `position` face, when they all lie on one axis.
-pub(super) fn preferred_facing(world: &World, position: &BlockPos) -> Option<BlockDirection> {
+pub(in crate::mods::create) fn preferred_facing(
+    world: &World,
+    position: &BlockPos,
+) -> Option<BlockDirection> {
     let mut preferred: Option<BlockDirection> = None;
     for direction in BlockDirection::all() {
         let side = position.offset(direction.to_offset());
