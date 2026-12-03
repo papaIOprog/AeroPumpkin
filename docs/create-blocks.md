@@ -67,7 +67,7 @@ The kinetic network is ported (`mods/create/kinetics/`): every block below keeps
 | Blocks | What it does | Status | Needs |
 |:--|:--|:--|:--|
 | `turntable` | turns whatever stands on it | inert | network |
-| `mechanical_drill`, `mechanical_saw` | break the block in front while turning and hurt what stands in them; a saw fells the tree it cuts, and upright cuts the items put on it | ported | cutting recipes for the upright saw, its export onto belts, the drill's cobblestone optimisation, the saw's particles |
+| `mechanical_drill`, `mechanical_saw` | break the block in front while turning and hurt what stands in them; a saw fells the tree it cuts, and upright cuts the items put on it | ported | cutting recipes for the upright saw (until then it passes a stack on to a belt beyond it, or throws it out), the drill's cobblestone optimisation, the saw's particles |
 | `deployer` | a hand that uses its item on what is in front | inert | network, item use |
 | `encased_fan`, `nozzle` | push air along, and process items in the stream; the nozzle spreads it | inert | network, entity pushing, processing |
 | `cuckoo_clock`, `mysterious_cuckoo_clock` | chimes the hour while turning | inert | network |

@@ -18,7 +18,9 @@ use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
 use rustc_hash::FxHashSet;
 
+use super::belt;
 use super::breaking::{BreakingBlockEntity, Tool, destroy_block_as, entity_inside};
+use super::rotation::nearest;
 use crate::block::registry::BlockActionResult;
 use crate::block::{
     BlockBehaviour, BlockMetadata, OnEntityCollisionArgs, OnPlaceArgs, PathComputationType,
@@ -244,6 +246,31 @@ impl SawState {
         }
         inventory.remaining_time = 0.0;
         let movement = item_movement(saw, world, speed);
+        let offset = BlockPos::containing(movement.x, movement.y, movement.z).0;
+        let movement_facing = nearest(offset);
+        let next = saw.position().offset(offset);
+        // What the way out takes, takes the results; the belt funnels are
+        // not ported.
+        if let Some(input) = belt::direct_input_at(world, &next) {
+            if belt::can_insert_from_side(&input, world, movement_facing) {
+                let mut changed = false;
+                for stack in &mut inventory.stacks {
+                    if stack.is_empty() {
+                        continue;
+                    }
+                    let remainder = belt::insert_from_side(&input, world, stack, movement_facing);
+                    if !ItemStack::are_equal(&remainder, stack) {
+                        *stack = remainder;
+                        changed = true;
+                    }
+                }
+                drop(inventory);
+                if changed {
+                    send_data(world, saw);
+                }
+            }
+            return;
+        }
         let out_pos =
             saw.position().to_centered_f64() + movement * 0.5 + Vector3::new(0.0, 0.5, 0.0);
         let out_motion = movement * 0.0625 + Vector3::new(0.0, 0.125, 0.0);
