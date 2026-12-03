@@ -735,7 +735,16 @@ impl BeltBlockEntity {
     /// `BeltBlockEntity.tick`: the chain is found, the network is seen to,
     /// and a controller moves what is on its belt.
     fn tick_belt(&self, world: &Arc<World>) {
-        if self.lock_chain().length == 0 {
+        // The chain is found when it is not known yet, or when the segment
+        // moved with a sub-level and its controller is no longer where it
+        // remembered it.
+        let chain = self.lock_chain();
+        let unlinked = chain.length == 0
+            || chain.controller.is_some_and(|controller| {
+                controller != self.position && world.get_block(&controller).name != "create:belt"
+            });
+        drop(chain);
+        if unlinked {
             init_belt(world, &self.position);
         }
         if count_down(&mut self.lock_kinetic(), false) {
@@ -794,7 +803,7 @@ impl BeltBlockEntity {
             let mut kept = Vec::with_capacity(items.len());
             let mut before: Option<TransportedItemStack> = None;
             for mut current in items {
-                if current.removed {
+                if current.removed || current.stack.is_empty() {
                     continue;
                 }
                 let in_front = before.take();
@@ -1311,7 +1320,12 @@ impl BeltBlockEntity {
         simulate: bool,
     ) -> ItemStack {
         let segment = self.lock_chain().index;
-        let mut inventory = self.lock_inventory();
+        // The controller's inventory takes it, whichever segment it arrives at.
+        let controller = belt_at(world, &self.controller());
+        let Some(controller) = controller.as_ref().and_then(|entity| as_belt(entity)) else {
+            return transported.stack.clone();
+        };
+        let mut inventory = controller.lock_inventory();
         if !can_transport(self.state(world))
             || self.speed() == 0.0
             || !inventory.can_insert_at_from_side(self, world, segment, side)
@@ -1333,7 +1347,7 @@ impl BeltBlockEntity {
         transported.prev_belt_position = transported.belt_position;
         inventory.to_insert.push(transported.clone());
         drop(inventory);
-        self.send_data(world);
+        controller.send_data(world);
         ItemStack::EMPTY.clone()
     }
 
