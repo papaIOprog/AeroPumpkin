@@ -11,7 +11,7 @@ Status:
 - **inert**: the block exists and nothing else happens on the server.
 - **static**: nothing to port (decoration, or behaviour the client computes itself).
 
-Ports live in `crates/pumpkin-core/src/mods/create/` (kinetics in `kinetics/`), `mods/sails.rs` for the sails and `mods/glue.rs` for the glue. When a block is ported, move its status here.
+Ports live in `crates/pumpkin-core/src/mods/create/` (kinetics in `kinetics/`, contraptions in `contraption/`), `mods/sails.rs` for the sails and `mods/glue.rs` for the glue. When a block is ported, move its status here.
 
 ## Summary
 
@@ -20,7 +20,7 @@ Ports live in `crates/pumpkin-core/src/mods/create/` (kinetics in `kinetics/`), 
 | Rotational networks | 22 | 11 | 0 | 11 | 0 |
 | Generators | 26 | 0 | 0 | 26 | 0 |
 | Kinetic actors and machines | 17 | 4 | 0 | 13 | 0 |
-| Contraptions | 40 | 0 | 0 | 40 | 0 |
+| Contraptions | 40 | 3 | 1 | 36 | 0 |
 | Item logistics | 55 | 0 | 0 | 55 | 0 |
 | Fluids | 13 | 0 | 0 | 13 | 0 |
 | Redstone and displays | 35 | 0 | 0 | 35 | 0 |
@@ -29,9 +29,9 @@ Ports live in `crates/pumpkin-core/src/mods/create/` (kinetics in `kinetics/`), 
 | Trains | 8 | 0 | 0 | 8 | 0 |
 | Sails | 17 | 17 | 0 | 0 | 0 |
 | Decoration and materials | 373 | 0 | 0 | 0 | 373 |
-| **All** | **643** | **32** | **0** | **238** | **373** |
+| **All** | **643** | **35** | **1** | **234** | **373** |
 
-So 32 blocks do something, 238 are waiting, and 373 have nothing to do.
+So 35 blocks do something, 1 does part of it, 234 are waiting, and 373 have nothing to do.
 
 ## Rotational networks
 
@@ -79,14 +79,17 @@ The kinetic network is ported (`mods/create/kinetics/`): every block below keeps
 
 ## Contraptions
 
-Create's moving assemblies. The largest system: blocks are gathered into an entity that is moved, collided and put back.
+Create's moving assemblies. The largest system: blocks are gathered into an entity that is moved, collided and put back. Here a contraption is a sub-level: the bearing gathers the blocks in front of it into one, turns it about its anchor, and places it back at the nearest quarter turn when the network stops, as Create's `StructureTransform` has each block end up.
 
 | Blocks | What it does | Status | Needs |
 |:--|:--|:--|:--|
-| `mechanical_bearing`, `clockwork_bearing`, `windmill_bearing` | turn the blocks around them into a rotating contraption; the windmill one is also a source when sails are built on it | inert | contraptions |
+| `mechanical_bearing` | turned by its network, takes the contraption in front of it into a sub-level turning about the bearing's axis at `3/10` degrees a tick per RPM; placed again when the network stops, at the movement mode the value box sets | partial | contraption actors (a drill or harvester on it stalls it), passengers on seats, a bearing within the contraption turning the same way stays level in Create, a contraption stopped over solid blocks drops them in Create rather than replacing |
+| `clockwork_bearing`, `windmill_bearing` | turn the blocks around them at set angles or as a source when sails are built on them | inert | contraptions |
 | `mechanical_piston`, `sticky_mechanical_piston`, `piston_extension_pole`, `mechanical_piston_head` | push and pull a line of blocks | inert | contraptions |
 | `rope_pulley`, `rope`, `pulley_magnet`, `elevator_pulley`, `elevator_contact` | move blocks up and down | inert | contraptions |
-| `linear_chassis`, `secondary_linear_chassis`, `radial_chassis`, `sticker` | define what a contraption takes along | inert | contraptions |
+| `linear_chassis`, `secondary_linear_chassis` | take the blocks in line with them along, as far as their range, from each end slime or glue made sticky | ported | |
+| `radial_chassis` | takes the blocks around it within its range, from each sticky side | ported | |
+| `sticker` | extends towards a block on redstone and takes it along | inert | contraptions |
 | `contraption_controls` | a panel of levers on a contraption | inert | contraptions |
 | `cart_assembler`, `minecart_anchor` | mounted contraptions on minecarts | inert | contraptions, minecarts |
 | `mechanical_harvester`, `mechanical_plough`, `mechanical_roller` | only act while on a moving contraption | inert | contraptions |
