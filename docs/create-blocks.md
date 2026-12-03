@@ -17,7 +17,7 @@ Ports live in `crates/pumpkin-core/src/mods/create/` (kinetics in `kinetics/`), 
 
 | Group | Blocks | Ported | Partial | Inert | Static |
 |:--|--:|--:|--:|--:|--:|
-| Rotational networks | 22 | 10 | 0 | 12 | 0 |
+| Rotational networks | 22 | 11 | 0 | 11 | 0 |
 | Generators | 26 | 0 | 0 | 26 | 0 |
 | Kinetic actors and machines | 17 | 2 | 0 | 15 | 0 |
 | Contraptions | 40 | 0 | 0 | 40 | 0 |
@@ -29,9 +29,9 @@ Ports live in `crates/pumpkin-core/src/mods/create/` (kinetics in `kinetics/`), 
 | Trains | 8 | 0 | 0 | 8 | 0 |
 | Sails | 17 | 17 | 0 | 0 | 0 |
 | Decoration and materials | 373 | 0 | 0 | 0 | 373 |
-| **All** | **643** | **29** | **0** | **241** | **373** |
+| **All** | **643** | **30** | **0** | **240** | **373** |
 
-So 29 blocks do something, 241 are waiting, and 373 have nothing to do.
+So 30 blocks do something, 240 are waiting, and 373 have nothing to do.
 
 ## Rotational networks
 
@@ -49,7 +49,7 @@ The kinetic network is ported (`mods/create/kinetics/`): every block below keeps
 | `rotation_speed_controller` | turns the shaft above it at a set speed (scroll value) | inert | network, scroll values |
 | `encased_chain_drive`, `adjustable_chain_gearshift` | relays rotation through a line across gaps; the adjustable one's ratio follows the redstone strength (1:1 to 2:1) | inert | network |
 | `speedometer`, `stressometer` | gauges of the network they sit on | inert | network (only their block entity) |
-| `belt` | moves items and entities along | inert | network, item logistics |
+| `belt` | a chain of segments between two shafts that carries items and mobs along, hands them to the belt beyond its end or throws them out; dyed, covered by a casing, and a middle segment made a pulley with a shaft | ported | the funnels, depots and chutes that feed a belt or take from it; the belt tunnels; sloped belts carry nothing up, Pumpkin's movement has no step-up; players are moved by their own client |
 | `chain_conveyor` | moves items up and down | inert | network, item logistics |
 | `creative_motor` | a configurable source (default 16 RPM, max 256) | ported | |
 

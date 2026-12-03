@@ -12,6 +12,7 @@ use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_world::world::BlockFlags;
 
+use super::belt::{BELT, BeltBlockEntity};
 use super::breaking::{BreakingBlockEntity, DRILL, SAW, Tool};
 use super::rotation::{self, Cog, rotation};
 use super::saw::SawState;
@@ -59,6 +60,7 @@ pub fn create_block_entity(kind: &str, position: BlockPos) -> Option<Arc<dyn Blo
             Tool::Saw(SawState::new()),
             position,
         ))),
+        BELT => Some(Arc::new(BeltBlockEntity::new(position))),
         _ => None,
     }
 }
@@ -87,6 +89,7 @@ pub fn block_entity_from_nbt(
             nbt,
             position,
         ))),
+        BELT => Some(Arc::new(BeltBlockEntity::read(nbt, position))),
         _ => None,
     }
 }

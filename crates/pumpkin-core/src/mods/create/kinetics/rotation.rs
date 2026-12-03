@@ -36,6 +36,9 @@ pub enum Shafts {
     Towards,
     /// The face it looks away from: a drill, a saw on a wall.
     Behind,
+    /// Along the axis, where the segment has a shaft: a belt's ends and
+    /// pulleys.
+    Belt,
 }
 
 /// `ICogWheel`.
@@ -55,6 +58,10 @@ impl Rotation {
             Shafts::OffAxis => face.to_axis() != self.axis,
             Shafts::Towards => facing(state) == Some(face),
             Shafts::Behind => facing(state) == Some(face.opposite()),
+            Shafts::Belt => {
+                face.to_axis() == self.axis
+                    && pumpkin_data::mods::state_prop(state, "part") != Some("middle")
+            }
         }
     }
 }
@@ -88,6 +95,13 @@ pub fn rotation(block: &Block, state: BlockStateId) -> Option<Rotation> {
             });
         }
         "create:mechanical_saw" => return saw_rotation(state),
+        "create:belt" => {
+            return Some(Rotation {
+                axis: super::belt::axis(state),
+                shafts: Shafts::Belt,
+                cog: Cog::None,
+            });
+        }
         _ => return None,
     };
     axis_prop(state).map(|axis| Rotation { axis, shafts, cog })
@@ -130,6 +144,10 @@ pub fn kinetically_equivalent(from: BlockStateId, to: BlockStateId) -> bool {
     let (from_block, to_block) = (Block::from_state_id(from), Block::from_state_id(to));
     from_block == to_block
         && rotation(from_block, from).map(|it| it.axis) == rotation(to_block, to).map(|it| it.axis)
+        // `BeltBlock.areStatesKineticallyEquivalent`: the part stays too.
+        && (from_block.name != "create:belt"
+            || pumpkin_data::mods::state_prop(from, "part")
+                == pumpkin_data::mods::state_prop(to, "part"))
 }
 
 /// `Direction.getNearest`: the direction whose way lies most along `offset`.
@@ -183,6 +201,15 @@ pub fn speed_modifier(
         && from_rotation.has_shaft_towards(from_state.id, direction)
         && to_rotation.has_shaft_towards(to_state.id, direction.opposite());
     let by_gears = from_rotation.cog == Cog::Small && to_rotation.cog == Cog::Small;
+    // `BeltBlockEntity.propagateRotationTo`: the segments of one belt turn
+    // each other without shafts between them.
+    if from_rotation.shafts == Shafts::Belt && to_rotation.shafts == Shafts::Belt && !by_axis {
+        return if super::belt::same_controller(from, to) {
+            1.0
+        } else {
+            0.0
+        };
+    }
     if by_axis {
         let to_modifier = axis_modifier(world, to, direction.opposite());
         let to_modifier = if to_modifier == 0.0 {
@@ -297,18 +324,26 @@ pub fn potential_neighbours(world: &Arc<World>, position: &BlockPos) -> Vec<Bloc
             neighbours.push(relative);
         }
     }
-    let (_, state) = world.get_block_and_state(position);
-    if let Some(rotation) = rotation(Block::from_state_id(state.id), state.id)
-        && rotation.cog != Cog::None
-    {
-        // `addPropagationLocations`: a small cog's diagonals in the plane
-        // it turns in, a large one's all of them.
+    let (block, state) = world.get_block_and_state(position);
+    let Some(rotation) = rotation(block, state.id) else {
+        return neighbours;
+    };
+    // `addPropagationLocations`: a small cog's diagonals in the plane it
+    // turns in, a large one's all of them. `canPropagateDiagonally`: a belt
+    // on a slope meets its next segment diagonally.
+    let sloped_belt = block.name == "create:belt"
+        && matches!(
+            pumpkin_data::mods::state_prop(state.id, "slope"),
+            Some("upward" | "downward")
+        );
+    let every_diagonal = rotation.cog == Cog::Large;
+    if rotation.cog != Cog::None || sloped_belt {
         for x in -1..=1 {
             for y in -1..=1 {
                 for z in -1..=1 {
                     let offset = Vector3::new(x, y, z);
                     let in_plane = along(rotation.axis, offset) == 0;
-                    if x * x + y * y + z * z == 2 && (in_plane || rotation.cog == Cog::Large) {
+                    if x * x + y * y + z * z == 2 && (in_plane || every_diagonal) {
                         neighbours.push(position.offset(offset));
                     }
                 }

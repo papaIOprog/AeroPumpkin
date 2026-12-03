@@ -6,6 +6,7 @@
 //! and the propagation of speed are in [`rotation`]. `C:` is
 //! `com.simibubi.create.content.kinetics`.
 
+pub mod belt;
 pub mod blocks;
 pub mod breaking;
 pub mod drill;
@@ -141,6 +142,9 @@ pub fn of(entity: &Arc<dyn BlockEntity>) -> Option<&dyn KineticEntity> {
     }
     if let Some(breaking) = any.downcast_ref::<breaking::BreakingBlockEntity>() {
         return Some(breaking);
+    }
+    if let Some(belt) = any.downcast_ref::<belt::BeltBlockEntity>() {
+        return Some(belt);
     }
     any.downcast_ref::<blocks::CreativeMotorBlockEntity>()
         .map(|motor| motor as &dyn KineticEntity)
@@ -329,6 +333,15 @@ pub fn reset(world: &World, position: &BlockPos) {
         data.last_capacity = 0.0;
         data.update_speed = true;
     });
+}
+
+/// `attachKinetics`: the block stops waiting for the pass and is looked at
+/// now, as `initBelt` has a new chain attach directly.
+pub fn attach_now(world: &Arc<World>, position: &BlockPos) {
+    if let Some(entity) = at(world, position) {
+        edit(&entity, |data| data.update_speed = false);
+    }
+    attach(world, position);
 }
 
 /// `attachKinetics`: `RotationPropagator.handleAdded`.

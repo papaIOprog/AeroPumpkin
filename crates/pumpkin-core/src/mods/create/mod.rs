@@ -20,6 +20,7 @@ pub const VALUE_SETTINGS: &str = "create:value_settings";
 /// Registers the behaviours of Create's items.
 pub fn register_items(items: &mut ItemRegistry) {
     items.register(super_glue::SuperGlueItem);
+    items.register(kinetics::belt::BeltConnectorItem);
 }
 
 /// Registers the behaviours of Create's blocks.
@@ -33,4 +34,5 @@ pub fn register_blocks(blocks: &mut crate::block::registry::BlockRegistry) {
     blocks.register(kinetics::blocks::CreativeMotorBlock);
     blocks.register(kinetics::drill::DrillBlock);
     blocks.register(kinetics::saw::SawBlock);
+    blocks.register(kinetics::belt::BeltBlock);
 }

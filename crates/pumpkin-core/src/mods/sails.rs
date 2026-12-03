@@ -343,7 +343,7 @@ fn sound_of(world: &World, position: &BlockPos, dye: bool) {
 }
 
 /// `DyeColor.getColor`: the colour of the dye item `stack` is.
-fn dye_colour(stack: &pumpkin_data::item_stack::ItemStack) -> Option<&'static str> {
+pub(crate) fn dye_colour(stack: &pumpkin_data::item_stack::ItemStack) -> Option<&'static str> {
     COLOURS
         .iter()
         .find(|colour| is_item(stack, &format!("minecraft:{colour}_dye")))
