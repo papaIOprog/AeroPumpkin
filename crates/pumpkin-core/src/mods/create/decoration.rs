@@ -153,7 +153,7 @@ fn has_collision_shape(world: &World, pos: &BlockPos) -> bool {
         .is_some()
 }
 
-fn is_replaceable(world: &World, pos: &BlockPos) -> bool {
+pub(crate) fn is_replaceable(world: &World, pos: &BlockPos) -> bool {
     let (_, state) = world.get_block_and_state(pos);
     state.is_air() || state.replaceable()
 }

@@ -1,16 +1,20 @@
 //! Sails: Create's, which face the way they were placed, and Simulated's
 //! symmetric ones, which lie across an axis.
 //!
-//! A dye recolours either, and Create's canvas comes off with shears. How
+//! A sail in hand continues the sail it is used on, a dye recolours either,
+//! the wrench turns either, and Create's canvas comes off with shears. How
 //! they take the air is the physics' (`world::sublevel::aero`). `C:` is
 //! `com.simibubi.create.content.contraptions.bearing`, `S:` is
-//! `dev.simulated_team.simulated.content.blocks.symmetric_sail`.
+//! `dev.simulated_team.simulated.content.blocks.symmetric_sail`, `N:` is
+//! `net.createmod.catnip.placement`.
 
 use std::sync::Arc;
 
-use pumpkin_data::block_properties::{Axis, HorizontalFacing};
+use pumpkin_data::block_properties::Axis;
+use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_data::{Block, BlockDirection, BlockId, BlockState, BlockStateId, FacingExt, mods};
+use pumpkin_util::GameMode;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
 use pumpkin_world::world::BlockFlags;
@@ -22,6 +26,8 @@ use crate::block::{
     UpdateEntityMovementAfterFallOnArgs, UseWithItemArgs, bounce_entity_after_fall,
 };
 use crate::entity::EntityBase;
+use crate::mods::create::decoration::is_replaceable;
+use crate::mods::create::wrench;
 use crate::mods::is_item;
 use crate::world::World;
 
@@ -47,6 +53,12 @@ const COLOURS: [&str; 16] = [
 
 /// `C:SailBlock.bounce`: how much of their fall sails give back.
 const SAIL_BOUNCE: f64 = 0.26;
+/// `SoundType.SCAFFOLDING`, which both mods give their sails: how
+/// `N:PlacementOffset.placeInWorld` plays one placed, at the type's volume
+/// and pitch (`(1 + 1) / 2` and `1 * 0.8`).
+const SAIL_PLACE_SOUND: Sound = Sound::BlockScaffoldingPlace;
+const SAIL_PLACE_VOLUME: f32 = 1.0;
+const SAIL_PLACE_PITCH: f32 = 0.8;
 
 /// Create's `SailBlock`: a canvas on a frame.
 pub struct SailBlock;
@@ -58,12 +70,17 @@ impl BlockMetadata for SailBlock {
 }
 
 impl BlockBehaviour for SailBlock {
-    /// `WrenchableDirectionalBlock.getStateForPlacement`, turned twice: the
-    /// sail faces the way the player does.
+    /// `SailBlock.getStateForPlacement`.
     fn on_place(&self, args: OnPlaceArgs<'_>) -> BlockStateId {
-        let facing = args.player.get_entity().get_horizontal_facing();
-        mods::state_with(args.block, &[("facing", facing_name(facing))])
-            .map_or(args.block.default_state.id, |state| state.id)
+        create_sail_on_place(&args)
+    }
+
+    /// `onWrenched`, then `useItemOn`.
+    fn use_with_item(&self, mut args: UseWithItemArgs<'_>) -> BlockActionResult {
+        if wrench::is_wrench(args.item_stack) {
+            return wrench::use_on(&args);
+        }
+        create_sail_use(&mut args, false)
     }
 
     /// `fallOn`: a sail breaks the fall.
@@ -76,25 +93,6 @@ impl BlockBehaviour for SailBlock {
     /// `updateEntityAfterFallOn`: a sail gives a little of the fall back.
     fn update_entity_movement_after_fall_on(&self, args: UpdateEntityMovementAfterFallOnArgs<'_>) {
         bounce_entity_after_fall(args.entity, SAIL_BOUNCE);
-    }
-
-    /// `useItemOn`: a dye recolours the sail, and shears take its canvas.
-    fn use_with_item(&self, args: UseWithItemArgs<'_>) -> BlockActionResult {
-        let colour = match dye_colour(args.item_stack) {
-            Some(colour) => Some(colour),
-            None if is_shears(args.item_stack) => None,
-            None => return BlockActionResult::PassToDefaultBlockAction,
-        };
-        sound_of(args.world, args.position, colour.is_some());
-        dye(
-            args.world,
-            args.block,
-            args.world.get_block_state_id(args.position),
-            *args.position,
-            args.position.to_f64() + args.hit.cursor_pos.to_f64(),
-            colour,
-        );
-        BlockActionResult::Consume
     }
 
     /// `isPathfindable`: nothing finds a way over a sail.
@@ -113,6 +111,20 @@ impl BlockMetadata for SailFrameBlock {
 }
 
 impl BlockBehaviour for SailFrameBlock {
+    /// `SailBlock.getStateForPlacement`.
+    fn on_place(&self, args: OnPlaceArgs<'_>) -> BlockStateId {
+        create_sail_on_place(&args)
+    }
+
+    /// `onWrenched`, then `useItemOn`: a sail in hand continues the frame,
+    /// shears go on to the canvas about it; a frame takes no dye.
+    fn use_with_item(&self, mut args: UseWithItemArgs<'_>) -> BlockActionResult {
+        if wrench::is_wrench(args.item_stack) {
+            return wrench::use_on(&args);
+        }
+        create_sail_use(&mut args, true)
+    }
+
     /// `isPathfindable`: nothing finds a way over a sail frame.
     fn is_pathfindable(&self, _state: &BlockState, _kind: PathComputationType) -> bool {
         false
@@ -149,22 +161,117 @@ impl BlockBehaviour for SymmetricSailBlock {
         bounce_entity_after_fall(args.entity, SAIL_BOUNCE);
     }
 
-    /// `useItemOn`: a dye recolours the sail.
-    fn use_with_item(&self, args: UseWithItemArgs<'_>) -> BlockActionResult {
-        let Some(colour) = dye_colour(args.item_stack) else {
-            return BlockActionResult::PassToDefaultBlockAction;
-        };
-        sound_of(args.world, args.position, true);
-        dye(
-            args.world,
-            args.block,
-            args.world.get_block_state_id(args.position),
-            *args.position,
-            args.position.to_f64() + args.hit.cursor_pos.to_f64(),
-            Some(colour),
-        );
-        BlockActionResult::Consume
+    /// `onWrenched`, then `useItemOn`: a dye recolours the sail; a symmetric
+    /// sail in the main hand continues it, with nothing else to fall back to.
+    fn use_with_item(&self, mut args: UseWithItemArgs<'_>) -> BlockActionResult {
+        if wrench::is_wrench(args.item_stack) {
+            return wrench::use_on(&args);
+        }
+        let state = args.world.get_block_state_id(args.position);
+        let hit = args.position.to_f64() + args.hit.cursor_pos.to_f64();
+        if let Some(colour) = dye_colour(args.item_stack) {
+            sound_of(args.world, args.position, true);
+            dye(
+                args.world,
+                args.block,
+                state,
+                *args.position,
+                hit,
+                Some(colour),
+            );
+            return BlockActionResult::Success;
+        }
+        continue_sail(&mut args, Sail::Symmetric, &hit)
+            .unwrap_or(BlockActionResult::PassToDefaultBlockAction)
     }
+}
+
+/// `SailBlock.getStateForPlacement`: `WrenchableDirectionalBlock` sets the
+/// facing to the direction nearest to where the player looks, of all six, and
+/// the sail takes the opposite of it.
+fn create_sail_on_place(args: &OnPlaceArgs<'_>) -> BlockStateId {
+    let nearest = args.player.get_entity().get_entity_facing_order()[0].to_block_direction();
+    mods::state_with(
+        args.block,
+        &[("facing", direction_name(nearest.opposite()))],
+    )
+    .map_or(args.block.default_state.id, |state| state.id)
+}
+
+/// `SailBlock.useItemOn`: a sail in hand continues the clicked one, shears
+/// take its canvas, a dye recolours it; the frame has no canvas to dye.
+fn create_sail_use(args: &mut UseWithItemArgs<'_>, frame: bool) -> BlockActionResult {
+    let state = args.world.get_block_state_id(args.position);
+    let hit = args.position.to_f64() + args.hit.cursor_pos.to_f64();
+    if let Some(continued) = continue_sail(args, Sail::Create, &hit) {
+        return continued;
+    }
+    let colour = match dye_colour(args.item_stack) {
+        Some(colour) => Some(colour),
+        None if is_shears(args.item_stack) => None,
+        None => return BlockActionResult::PassToDefaultBlockAction,
+    };
+    if frame && colour.is_some() {
+        return BlockActionResult::PassToDefaultBlockAction;
+    }
+    sound_of(args.world, args.position, colour.is_some());
+    dye(args.world, args.block, state, *args.position, hit, colour);
+    BlockActionResult::Success
+}
+
+/// The sails' placement helpers, `SailBlock.PlacementHelper` and
+/// `S:SymmetricSailPlacementHelper`: a sail in hand goes at the replaceable
+/// neighbour of the one used, across the way it lies, nearest to where it was
+/// used, lying the same way; `N:PlacementOffset.placeInWorld` places it and
+/// the hand loses one. `None` where the helper does not apply; otherwise the
+/// use is consumed whether or not the sail found room, as both `useItemOn`s
+/// return success for it.
+fn continue_sail(
+    args: &mut UseWithItemArgs<'_>,
+    family: Sail,
+    hit: &Vector3<f64>,
+) -> Option<BlockActionResult> {
+    // Create's helper stands back for a sneaking player who may not build,
+    // and looks at the hand used; `S:SymmetricSailBlock` looks at the main
+    // hand, whatever hand acted.
+    let held = if family == Sail::Symmetric {
+        args.player.inventory().held_item()
+    } else if args.player.get_entity().is_sneaking() || !args.player.may_build() {
+        return None;
+    } else {
+        args.item_stack.clone()
+    };
+    let held_block = Block::from_item_id(held.item.id)?;
+    if Sail::of(held_block) != Some(family) {
+        return None;
+    }
+    let lies = family.lies(args.world.get_block_state_id(args.position))?;
+    for direction in nearest_first(*args.position, *hit, lies.axis) {
+        let target = args.position.offset(direction.to_offset());
+        if !is_replaceable(args.world, &target) {
+            continue;
+        }
+        // `Level.mayInteract`: spawn protection leaves the sail unplaced.
+        if args.world.is_in_spawn_protection(args.player, &target) {
+            break;
+        }
+        let next = mods::state_with(held_block, &[(sail_property(family), lies.value)])
+            .map_or(held_block.default_state.id, |state| state.id);
+        args.world
+            .set_block_state(&target, next, BlockFlags::NOTIFY_ALL);
+        args.world.play_sound_fine(
+            SAIL_PLACE_SOUND,
+            SoundCategory::Blocks,
+            &target.to_centered_f64(),
+            SAIL_PLACE_VOLUME,
+            SAIL_PLACE_PITCH,
+        );
+        if args.player.gamemode.load() != GameMode::Creative {
+            args.item_stack.decrement(1);
+        }
+        break;
+    }
+    Some(BlockActionResult::Success)
 }
 
 /// `S:SymmetricSailBlock.applyDye` and `C:SailBlock.applyDye`: the sail at
@@ -286,13 +393,7 @@ impl Sail {
 
     /// How the sail in `state` lies.
     fn lies(self, state: BlockStateId) -> Option<Bearing> {
-        let value = mods::state_prop(
-            state,
-            match self {
-                Self::Symmetric => "axis",
-                Self::Create => "facing",
-            },
-        )?;
+        let value = mods::state_prop(state, sail_property(self))?;
         let axis = match value {
             "x" | "east" | "west" => Axis::X,
             "y" | "up" | "down" => Axis::Y,
@@ -308,6 +409,14 @@ impl Sail {
         Self::of(other) == Some(self)
             && self.lies(other_state) == Some(lies)
             && (frame || other.name != "create:sail_frame")
+    }
+}
+
+/// The property a sail of the family lies by.
+const fn sail_property(family: Sail) -> &'static str {
+    match family {
+        Sail::Symmetric => "axis",
+        Sail::Create => "facing",
     }
 }
 
@@ -364,12 +473,14 @@ fn coloured(namespace: &str, suffix: &str) -> Vec<&'static str> {
         .collect()
 }
 
-const fn facing_name(facing: HorizontalFacing) -> &'static str {
-    match facing {
-        HorizontalFacing::North => "north",
-        HorizontalFacing::South => "south",
-        HorizontalFacing::West => "west",
-        HorizontalFacing::East => "east",
+const fn direction_name(direction: BlockDirection) -> &'static str {
+    match direction {
+        BlockDirection::Up => "up",
+        BlockDirection::Down => "down",
+        BlockDirection::North => "north",
+        BlockDirection::South => "south",
+        BlockDirection::West => "west",
+        BlockDirection::East => "east",
     }
 }
 

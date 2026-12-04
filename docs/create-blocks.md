@@ -167,8 +167,8 @@ Create's moving assemblies. The largest system: blocks are gathered into an enti
 
 | Blocks | What it does | Status | Needs |
 |:--|:--|:--|:--|
-| `*_sail` | Create's canvas: faces the player when placed, takes a dye, shears take the canvas off, bounces; on a sub-level it is a lift surface (`world/sublevel/aero.rs`) | ported | |
-| `sail_frame` | the frame; nothing finds a path over it | ported | |
+| `*_sail` | Create's canvas: faces the way opposite to where the player looks when placed (of all six directions, so looking down lays it flat), a sail in hand continues the one used, the wrench turns it, a dye recolours it (on to its plane), shears take the canvas off, it bounces; on a sub-level it is a lift surface (`world/sublevel/aero.rs`) | ported | |
+| `sail_frame` | the frame: placed, continued and turned like a sail, and shears on it go on to the canvas about it | ported | |
 
 ## Decoration and materials
 
