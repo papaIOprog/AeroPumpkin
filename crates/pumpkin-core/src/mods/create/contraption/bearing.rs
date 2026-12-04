@@ -1,10 +1,10 @@
-//! Create's mechanical bearing.
+//! Create's mechanical and windmill bearings.
 //!
-//! Turned by its network, `MechanicalBearingBlockEntity` takes the
-//! contraption in front of it into a `create:stationary_contraption` entity
-//! (`ControlledContraptionEntity`) and turns it about the way it faces, until
-//! the network stops or the bearing breaks and the contraption is placed
-//! again. `C:` is `com.simibubi.create.content.contraptions.bearing`.
+//! Turned by its network (or generating power from its sails for a windmill),
+//! `MechanicalBearingBlockEntity` takes the contraption in front of it into a
+//! `create:stationary_contraption` entity (`ControlledContraptionEntity`) and
+//! turns it about the way it faces, until stopped or broken. `C:` is
+//! `com.simibubi.create.content.contraptions.bearing`.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -27,9 +27,16 @@ use crate::mods::glue::play_named_sound;
 use crate::world::World;
 
 pub const BEARING: &str = "create:mechanical_bearing";
+pub const WINDMILL_BEARING: &str = "create:windmill_bearing";
 /// `getLazyTickRate`: every so many ticks the clients hear the angle the
 /// contraption is at, which keeps client prediction in lockstep.
 const SYNC_TICKS: u32 = 3;
+/// `CKinetics.minimumWindmillSails`.
+const MIN_WINDMILL_SAILS: i32 = 8;
+/// `CKinetics.windmillSailsPerRPM`.
+const WINDMILL_SAILS_PER_RPM: i32 = 8;
+/// `CStress` default capacity of `create:windmill_bearing` (SU per RPM).
+const WINDMILL_CAPACITY: f32 = 512.0;
 
 /// `IControlContraption.RotationMode`, as the scroll option's index: what
 /// the bearing does with its contraption when the network stops.
@@ -63,14 +70,16 @@ impl RotationMode {
     }
 }
 
-/// `MechanicalBearingBlockEntity`.
+/// `MechanicalBearingBlockEntity` and `WindmillBearingBlockEntity`.
 pub struct MechanicalBearingBlockEntity {
     position: BlockPos,
+    windmill: bool,
     kinetic: KineticCell,
     /// `angle`, in degrees.
     angle: Mutex<f32>,
     running: AtomicBool,
     assemble_next_tick: AtomicBool,
+    re_activate: AtomicBool,
     mode: Mutex<RotationMode>,
     /// `movedContraption`: the `create:stationary_contraption` turned while running.
     contraption: Mutex<Option<Arc<ControlledContraptionEntity>>>,
@@ -83,12 +92,23 @@ pub struct MechanicalBearingBlockEntity {
 impl MechanicalBearingBlockEntity {
     #[must_use]
     pub fn new(position: BlockPos) -> Self {
+        Self::new_kind(position, false)
+    }
+
+    #[must_use]
+    pub fn new_windmill(position: BlockPos) -> Self {
+        Self::new_kind(position, true)
+    }
+
+    fn new_kind(position: BlockPos, windmill: bool) -> Self {
         Self {
             position,
+            windmill,
             kinetic: Mutex::new(KineticData::default()),
             angle: Mutex::new(0.0),
             running: AtomicBool::new(false),
             assemble_next_tick: AtomicBool::new(false),
+            re_activate: AtomicBool::new(false),
             mode: Mutex::new(RotationMode::RotatePlace),
             contraption: Mutex::new(None),
             last_exception: Mutex::new(None),
@@ -96,8 +116,18 @@ impl MechanicalBearingBlockEntity {
         }
     }
 
-    fn read(nbt: &NbtCompound, position: BlockPos) -> Self {
-        let bearing = Self::new(position);
+    #[must_use]
+    pub fn read(nbt: &NbtCompound, position: BlockPos) -> Self {
+        Self::read_kind(nbt, position, false)
+    }
+
+    #[must_use]
+    pub fn read_windmill(nbt: &NbtCompound, position: BlockPos) -> Self {
+        Self::read_kind(nbt, position, true)
+    }
+
+    fn read_kind(nbt: &NbtCompound, position: BlockPos, windmill: bool) -> Self {
+        let bearing = Self::new_kind(position, windmill);
         *bearing
             .kinetic
             .lock()
@@ -145,15 +175,29 @@ impl MechanicalBearingBlockEntity {
         super::facing_of(world.get_block_state_id(&self.position))
     }
 
+    /// `WindmillBearingBlockEntity.getGeneratedSpeed`.
+    fn windmill_speed(&self) -> f32 {
+        if !self.windmill || !self.running() {
+            return 0.0;
+        }
+        let Some(contraption) = self.contraption() else {
+            return 0.0;
+        };
+        let rpm = (contraption.sail_blocks() / WINDMILL_SAILS_PER_RPM).clamp(1, 16) as f32;
+        let sign = if self.mode().index() == 0 { 1.0 } else { -1.0 };
+        rpm * sign
+    }
+
     /// `getAngularSpeed`: `convertToAngular(speed)` in degrees per tick.
     fn angular_speed(&self, world: &Arc<World>) -> f32 {
-        kinetics::data_at(world, &self.position).map_or(0.0, |data| {
-            if data.over_stressed {
-                0.0
-            } else {
-                data.speed * 360.0 / 60.0 / 20.0
-            }
-        })
+        let speed = if self.windmill {
+            self.windmill_speed()
+        } else {
+            kinetics::data_at(world, &self.position).map_or(0.0, |data| {
+                if data.over_stressed { 0.0 } else { data.speed }
+            })
+        };
+        speed * 360.0 / 60.0 / 20.0
     }
 
     /// `isNearInitialAngle`.
@@ -173,17 +217,20 @@ impl MechanicalBearingBlockEntity {
             return;
         };
         let anchor = self.position.offset(facing.to_offset());
-        let assembled = super::gather::search(world, anchor.0, self.position.0).map(|gathered| {
-            gathered.and_then(|gathered| {
-                ControlledContraptionEntity::assemble(
-                    world,
-                    self.position,
-                    anchor,
-                    facing,
-                    &gathered,
-                )
-            })
-        });
+        let min_sails = if self.windmill { MIN_WINDMILL_SAILS } else { 0 };
+        let assembled =
+            super::gather::search(world, anchor.0, self.position.0).and_then(|gathered| {
+                gathered.map_or(Ok(None), |gathered| {
+                    ControlledContraptionEntity::assemble(
+                        world,
+                        self.position,
+                        anchor,
+                        facing,
+                        &gathered,
+                        min_sails,
+                    )
+                })
+            });
         let exception = match assembled {
             Ok(Some(entity)) => {
                 *self
@@ -218,6 +265,14 @@ impl MechanicalBearingBlockEntity {
             .angle
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = 0.0;
+        if self.windmill {
+            self.request_reactivation();
+            world
+                .kinetics
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .attend(self.position);
+        }
         self.tell(world);
     }
 
@@ -250,6 +305,14 @@ impl MechanicalBearingBlockEntity {
         }
         self.running.store(false, Ordering::Relaxed);
         self.assemble_next_tick.store(false, Ordering::Relaxed);
+        if self.windmill {
+            self.request_reactivation();
+            world
+                .kinetics
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .attend(self.position);
+        }
         self.tell(world);
     }
 
@@ -288,10 +351,32 @@ impl KineticEntity for MechanicalBearingBlockEntity {
         &self.kinetic
     }
 
+    fn generated_speed(&self, _world: &Arc<World>, _entity: &Arc<dyn BlockEntity>) -> f32 {
+        self.windmill_speed()
+    }
+
+    fn stress_capacity(&self, _world: &Arc<World>, _entity: &Arc<dyn BlockEntity>) -> f32 {
+        if self.windmill {
+            WINDMILL_CAPACITY
+        } else {
+            0.0
+        }
+    }
+
+    fn request_reactivation(&self) {
+        self.re_activate.store(true, Ordering::Relaxed);
+    }
+
+    fn take_reactivation(&self) -> bool {
+        self.re_activate.swap(false, Ordering::Relaxed)
+    }
+
     /// `onSpeedChanged`: the bearing assembles or disassembles next tick,
     /// and reversing direction rounds the angle and resets actor stalls.
     fn speed_changed(&self, world: &Arc<World>, previous: f32) {
-        self.assemble_next_tick.store(true, Ordering::Relaxed);
+        if !self.windmill {
+            self.assemble_next_tick.store(true, Ordering::Relaxed);
+        }
         let current = kinetics::data_at(world, &self.position).map_or(0.0, |d| d.speed);
         if let Some(contraption) = self.contraption()
             && previous != 0.0
@@ -312,14 +397,15 @@ impl KineticEntity for MechanicalBearingBlockEntity {
 }
 
 impl BlockEntity for MechanicalBearingBlockEntity {
-    /// `MechanicalBearingBlockEntity.tick`.
+    /// `MechanicalBearingBlockEntity.tick` + `WindmillBearingBlockEntity.tick`.
     fn tick(&self, world: &Arc<World>) {
+        let reactivated = self.re_activate.load(Ordering::Relaxed);
         let attend = {
             let mut data = self
                 .kinetic
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            kinetics::blocks::count_down(&mut data, false)
+            kinetics::blocks::count_down(&mut data, reactivated)
         };
         if attend {
             world
@@ -328,8 +414,9 @@ impl BlockEntity for MechanicalBearingBlockEntity {
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .attend(self.position);
         }
-        let stopped = kinetics::data_at(world, &self.position)
-            .is_none_or(|data| data.speed == 0.0 || data.over_stressed);
+        let stopped = !self.windmill
+            && kinetics::data_at(world, &self.position)
+                .is_none_or(|data| data.speed == 0.0 || data.over_stressed);
         if self.assemble_next_tick.swap(false, Ordering::Relaxed) {
             if self.running() {
                 let can_disassemble = self.mode() == RotationMode::RotatePlace
@@ -381,6 +468,9 @@ impl BlockEntity for MechanicalBearingBlockEntity {
         nbt.put_bool("Running", self.running());
         nbt.put_float("Angle", self.angle());
         nbt.put_int("ScrollValue", self.mode().index());
+        if self.windmill {
+            nbt.put_float("LastGenerated", self.windmill_speed());
+        }
         kinetics::write_nbt(
             &self
                 .kinetic
@@ -398,7 +488,11 @@ impl BlockEntity for MechanicalBearingBlockEntity {
     }
 
     fn resource_location(&self) -> &'static str {
-        BEARING
+        if self.windmill {
+            WINDMILL_BEARING
+        } else {
+            BEARING
+        }
     }
 
     fn get_position(&self) -> BlockPos {
@@ -416,6 +510,64 @@ impl BlockEntity for MechanicalBearingBlockEntity {
     }
 }
 
+fn use_bearing_with_item(args: &UseWithItemArgs<'_>) -> BlockActionResult {
+    if wrench::is_wrench(args.item_stack) {
+        let result = wrench::use_on(args);
+        if result == BlockActionResult::Success
+            && let Some(bearing) = bearing_at(args.world, args.position)
+            && let Some(bearing) = bearing_of(&bearing)
+        {
+            bearing.disassemble(args.world);
+        }
+        return result;
+    }
+    if !args.player.may_build()
+        || args.player.get_entity().is_sneaking()
+        || !args.item_stack.is_empty()
+    {
+        return BlockActionResult::PassToDefaultBlockAction;
+    }
+    let Some(bearing) = bearing_at(args.world, args.position) else {
+        return BlockActionResult::PassToDefaultBlockAction;
+    };
+    let Some(bearing) = bearing_of(&bearing) else {
+        return BlockActionResult::PassToDefaultBlockAction;
+    };
+    if bearing.running() {
+        bearing.disassemble(args.world);
+    } else {
+        bearing.assemble_next_tick.store(true, Ordering::Relaxed);
+    }
+    BlockActionResult::Success
+}
+
+fn set_bearing_value(args: &SetValueSettingsArgs<'_>) {
+    if args.behaviour != 0 {
+        return;
+    }
+    let Some(bearing) = bearing_at(args.world, args.position) else {
+        return;
+    };
+    let Some(bearing) = bearing_of(&bearing) else {
+        return;
+    };
+    let mode = RotationMode::from_index(args.settings.value);
+    *bearing
+        .mode
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = mode;
+    if bearing.windmill && bearing.running() {
+        bearing.request_reactivation();
+        args.world
+            .kinetics
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .attend(*args.position);
+    }
+    bearing.tell(args.world);
+    feedback_sound(args.world, args.position);
+}
+
 /// Create's `MechanicalBearingBlock`.
 pub struct MechanicalBearingBlock;
 
@@ -426,7 +578,6 @@ impl BlockMetadata for MechanicalBearingBlock {
 }
 
 impl BlockBehaviour for MechanicalBearingBlock {
-    /// `DirectionalKineticBlock.getStateForPlacement`.
     fn on_place(&self, args: OnPlaceArgs<'_>) -> BlockStateId {
         kinetics::blocks::directional_kinetic_on(&args)
     }
@@ -435,57 +586,38 @@ impl BlockBehaviour for MechanicalBearingBlock {
         kinetics::reset(args.world, args.position);
     }
 
-    /// `useItemOn`: an empty hand assembles a still bearing and disassembles
-    /// a running one; the wrench turns it, which places its contraption.
     fn use_with_item(&self, args: UseWithItemArgs<'_>) -> BlockActionResult {
-        if wrench::is_wrench(args.item_stack) {
-            let result = wrench::use_on(&args);
-            if result == BlockActionResult::Success
-                && let Some(bearing) = bearing_at(args.world, args.position)
-                && let Some(bearing) = bearing_of(&bearing)
-            {
-                bearing.disassemble(args.world);
-            }
-            return result;
-        }
-        if !args.player.may_build()
-            || args.player.get_entity().is_sneaking()
-            || !args.item_stack.is_empty()
-        {
-            return BlockActionResult::PassToDefaultBlockAction;
-        }
-        let Some(bearing) = bearing_at(args.world, args.position) else {
-            return BlockActionResult::PassToDefaultBlockAction;
-        };
-        let Some(bearing) = bearing_of(&bearing) else {
-            return BlockActionResult::PassToDefaultBlockAction;
-        };
-        if bearing.running() {
-            bearing.disassemble(args.world);
-        } else {
-            bearing.assemble_next_tick.store(true, Ordering::Relaxed);
-        }
-        BlockActionResult::Success
+        use_bearing_with_item(&args)
     }
 
-    /// `ScrollOptionBehaviour<RotationMode>`: the value box sets the
-    /// movement mode.
     fn set_value_settings(&self, args: SetValueSettingsArgs<'_>) {
-        if args.behaviour != 0 {
-            return;
-        }
-        let Some(bearing) = bearing_at(args.world, args.position) else {
-            return;
-        };
-        let Some(bearing) = bearing_of(&bearing) else {
-            return;
-        };
-        let mode = RotationMode::from_index(args.settings.value);
-        *bearing
-            .mode
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = mode;
-        bearing.tell(args.world);
-        feedback_sound(args.world, args.position);
+        set_bearing_value(&args);
+    }
+}
+
+/// Create's `WindmillBearingBlock`.
+pub struct WindmillBearingBlock;
+
+impl BlockMetadata for WindmillBearingBlock {
+    fn ids() -> Box<[BlockId]> {
+        crate::mods::ported_blocks("create", &[WINDMILL_BEARING])
+    }
+}
+
+impl BlockBehaviour for WindmillBearingBlock {
+    fn on_place(&self, args: OnPlaceArgs<'_>) -> BlockStateId {
+        kinetics::blocks::directional_kinetic_on(&args)
+    }
+
+    fn placed(&self, args: PlacedArgs<'_>) {
+        kinetics::reset(args.world, args.position);
+    }
+
+    fn use_with_item(&self, args: UseWithItemArgs<'_>) -> BlockActionResult {
+        use_bearing_with_item(&args)
+    }
+
+    fn set_value_settings(&self, args: SetValueSettingsArgs<'_>) {
+        set_bearing_value(&args);
     }
 }

@@ -5,6 +5,7 @@
 //! bearings and chassis that drive and stick them. `C:` is
 //! `com.simibubi.create.content.contraptions`.
 
+pub mod actors;
 pub mod bearing;
 pub mod chassis;
 pub mod entity;

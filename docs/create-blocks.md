@@ -20,7 +20,7 @@ Ports live in `crates/pumpkin-core/src/mods/create/` (kinetics in `kinetics/`, c
 | Rotational networks | 22 | 11 | 0 | 11 | 0 |
 | Generators | 26 | 0 | 0 | 26 | 0 |
 | Kinetic actors and machines | 17 | 4 | 0 | 13 | 0 |
-| Contraptions | 40 | 3 | 1 | 36 | 0 |
+| Contraptions | 40 | 6 | 1 | 33 | 0 |
 | Item logistics | 55 | 0 | 0 | 55 | 0 |
 | Fluids | 13 | 0 | 0 | 13 | 0 |
 | Redstone and displays | 35 | 1 | 0 | 34 | 0 |
@@ -29,9 +29,9 @@ Ports live in `crates/pumpkin-core/src/mods/create/` (kinetics in `kinetics/`, c
 | Trains | 8 | 0 | 0 | 8 | 0 |
 | Sails | 17 | 17 | 0 | 0 | 0 |
 | Decoration and materials | 373 | 245 | 0 | 0 | 128 |
-| **All** | **643** | **293** | **1** | **221** | **128** |
+| **All** | **643** | **296** | **1** | **218** | **128** |
 
-So 293 blocks do something, 1 does part of it, 221 are waiting, and 128 are pure static full blocks.
+So 296 blocks do something, 1 does part of it, 218 are waiting, and 128 are pure static full blocks.
 
 ## Rotational networks
 
@@ -83,8 +83,9 @@ Create's moving assemblies. The largest system: blocks are gathered into an enti
 
 | Blocks | What it does | Status | Needs |
 |:--|:--|:--|:--|
-| `mechanical_bearing` | turned by its network, takes the contraption in front of it into a `create:stationary_contraption` entity turning about the bearing's axis at `3/10` degrees a tick per RPM, running mechanical drill and saw actors (with stall, breaking, tree felling, and mounted item storage collection/interaction); placed immediately when the network stops or the bearing breaks, at the movement mode the value box sets | partial | other contraption actors (harvester, plough, roller, deployer), passengers on seats, mounted fluid storage, stabilized sub-contraptions |
-| `clockwork_bearing`, `windmill_bearing` | turn the blocks around them at set angles or as a source when sails are built on them | inert | contraptions |
+| `mechanical_bearing` | turned by its network, takes the contraption in front of it into a `create:stationary_contraption` entity turning about the bearing's axis at `3/10` degrees a tick per RPM, running drill, saw, harvester and plough actors (with stall, breaking, tree felling, crop harvest/replant, tilling, and mounted item storage collection/interaction); placed immediately when the network stops or the bearing breaks, at the movement mode the value box sets | partial | roller and deployer actors, passengers on seats, mounted fluid storage, stabilized sub-contraptions |
+| `windmill_bearing` | assembles its sails on an empty-hand click (needs `minimumWindmillSails` = 8 sail blocks) and generates `clamp(sails / 8, 1, 16)` RPM, direction set on its value box; the network turns the contraption | ported | |
+| `clockwork_bearing` | turns the blocks around it at set angles | inert | contraptions |
 | `mechanical_piston`, `sticky_mechanical_piston`, `piston_extension_pole`, `mechanical_piston_head` | push and pull a line of blocks | inert | contraptions |
 | `rope_pulley`, `rope`, `pulley_magnet`, `elevator_pulley`, `elevator_contact` | move blocks up and down | inert | contraptions |
 | `linear_chassis`, `secondary_linear_chassis` | take the blocks in line with them along, as far as their range, from each end slime or glue made sticky | ported | |
@@ -92,7 +93,8 @@ Create's moving assemblies. The largest system: blocks are gathered into an enti
 | `sticker` | extends towards a block on redstone and takes it along | inert | contraptions |
 | `contraption_controls` | a panel of levers on a contraption | inert | contraptions |
 | `cart_assembler`, `minecart_anchor` | mounted contraptions on minecarts | inert | contraptions, minecarts |
-| `mechanical_harvester`, `mechanical_plough`, `mechanical_roller` | only act while on a moving contraption | inert | contraptions |
+| `mechanical_harvester`, `mechanical_plough` | only act while on a moving contraption: the harvester reaps mature crops (replanting one seed), sugar cane, kelp, bamboo, flowers, grass and leaves into mounted storage; the plough tills dirt/grass/path beneath its sweep into farmland and breaks non-solid blocks (snow, tracks) | ported | Farmers' Delight mushrooms |
+| `mechanical_roller` | only acts while on a moving contraption | inert | contraptions |
 | `portable_storage_interface`, `portable_fluid_interface` | pass items or fluids between a contraption and the world | inert | contraptions, logistics |
 | `*_seat` | sit on it, also on contraptions | inert | seat entity |
 

@@ -73,6 +73,11 @@ pub fn create_block_entity(kind: &str, position: BlockPos) -> Option<Arc<dyn Blo
         crate::mods::create::contraption::bearing::BEARING => Some(Arc::new(
             crate::mods::create::contraption::bearing::MechanicalBearingBlockEntity::new(position),
         )),
+        crate::mods::create::contraption::bearing::WINDMILL_BEARING => Some(Arc::new(
+            crate::mods::create::contraption::bearing::MechanicalBearingBlockEntity::new_windmill(
+                position,
+            ),
+        )),
         crate::mods::create::contraption::chassis::CHASSIS => Some(Arc::new(
             crate::mods::create::contraption::chassis::ChassisBlockEntity::new(position),
         )),
@@ -109,6 +114,11 @@ pub fn block_entity_from_nbt(
         BELT => Some(Arc::new(BeltBlockEntity::read(nbt, position))),
         crate::mods::create::contraption::bearing::BEARING => Some(Arc::new(
             crate::mods::create::contraption::bearing::MechanicalBearingBlockEntity::from_nbt(
+                nbt, position,
+            ),
+        )),
+        crate::mods::create::contraption::bearing::WINDMILL_BEARING => Some(Arc::new(
+            crate::mods::create::contraption::bearing::MechanicalBearingBlockEntity::read_windmill(
                 nbt, position,
             ),
         )),

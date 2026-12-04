@@ -83,6 +83,8 @@ struct ContraptionBlock {
 enum ActorKind {
     Drill,
     Saw,
+    Harvester,
+    Plough,
 }
 
 impl ActorKind {
@@ -90,7 +92,16 @@ impl ActorKind {
         match block.name {
             "create:mechanical_drill" => Some(Self::Drill),
             "create:mechanical_saw" => Some(Self::Saw),
+            "create:mechanical_harvester" => Some(Self::Harvester),
+            "create:mechanical_plough" => Some(Self::Plough),
             _ => None,
+        }
+    }
+
+    const fn active_offset_scale(self) -> f64 {
+        match self {
+            Self::Drill | Self::Saw => 0.65,
+            Self::Harvester | Self::Plough => 0.45,
         }
     }
 }
@@ -576,8 +587,11 @@ impl ControlledContraptionEntity {
         anchor: BlockPos,
         facing: BlockDirection,
         gathered: &Gathered,
-    ) -> Option<Arc<Self>> {
-        let entity_type = EntityType::from_name(CONTRAPTION_ENTITY)?;
+        min_sails: i32,
+    ) -> Result<Option<Arc<Self>>, String> {
+        let Some(entity_type) = EntityType::from_name(CONTRAPTION_ENTITY) else {
+            return Ok(None);
+        };
         let axis = facing.to_axis();
 
         let mut blocks = Vec::with_capacity(gathered.blocks.len());
@@ -621,7 +635,12 @@ impl ControlledContraptionEntity {
             });
         }
         if blocks.is_empty() {
-            return None;
+            return Ok(None);
+        }
+        if sail_blocks < min_sails {
+            return Err(format!(
+                "not enough windmill sails ({sail_blocks}/{min_sails})"
+            ));
         }
 
         let seats: Vec<BlockPos> = gathered
@@ -669,7 +688,16 @@ impl ControlledContraptionEntity {
             }),
         });
         world.spawn_entity(contraption.clone());
-        Some(contraption)
+        Ok(Some(contraption))
+    }
+
+    /// Number of `create:windmill_sails` blocks on this contraption.
+    #[must_use]
+    pub fn sail_blocks(&self) -> i32 {
+        self.data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .sail_blocks
     }
 
     /// Entity id.
@@ -1193,7 +1221,7 @@ fn tick_one_actor(
         return;
     };
     let facing_offset = facing.to_offset().to_f64();
-    let active_offset = facing_offset * 0.65;
+    let active_offset = facing_offset * actor.kind.active_offset_scale();
     let local_center = Vector3::new(
         f64::from(actor.local_pos.0.x) + 0.5 + active_offset.x,
         f64::from(actor.local_pos.0.y) + 0.5 + active_offset.y,
@@ -1217,21 +1245,29 @@ fn tick_one_actor(
         );
     actor.position = Some(actor_pos);
 
-    // `SawMovementBehaviour.isActive`: saws do not cut backwards.
+    // Saws, harvesters, and ploughs do not act while moving backwards.
     let active = match actor.kind {
         ActorKind::Drill => true,
-        ActorKind::Saw => !is_vec_pointing_towards(actor.relative_motion, facing.opposite()),
+        ActorKind::Saw | ActorKind::Harvester | ActorKind::Plough => {
+            !is_vec_pointing_towards(actor.relative_motion, facing.opposite())
+        }
     };
     if !active {
         return;
     }
 
     if new_pos_visited && !actor.stall {
-        visit_new_position(world, actor, grid_pos, facing, angle, axis);
+        if actor.kind == ActorKind::Harvester {
+            harvest_at(world, grid_pos, storages);
+        } else {
+            visit_new_position(world, actor, grid_pos, facing, angle, axis);
+        }
         actor.first_movement = false;
     }
 
-    tick_breaker(world, actor, storages, block_pos_containing(actor_pos));
+    if actor.kind != ActorKind::Harvester {
+        tick_breaker(world, actor, storages, block_pos_containing(actor_pos));
+    }
 }
 
 #[expect(clippy::too_many_arguments)]
@@ -1282,7 +1318,7 @@ fn should_actor_trigger(
     }
 }
 
-/// `BlockBreakingMovementBehaviour.visitNewPosition` + `SawMovementBehaviour.visitNewPosition`.
+/// `BlockBreakingMovementBehaviour.visitNewPosition` + `Saw`/`Plough`.
 fn visit_new_position(
     world: &Arc<World>,
     actor: &mut ActorState,
@@ -1292,7 +1328,7 @@ fn visit_new_position(
     axis: Axis,
 ) {
     let (_, state) = world.get_block_and_state(&pos);
-    if !state.is_solid() {
+    if !state.is_solid() && actor.kind != ActorKind::Plough {
         damage_entities(world, pos, &actor.relative_motion);
     }
     if can_break_actor(world, &pos, actor.kind).is_some() {
@@ -1300,6 +1336,10 @@ fn visit_new_position(
         actor.progress = 0;
         actor.ticks_until_next_progress = 0;
         actor.stall = true;
+    }
+    // `PloughMovementBehaviour.visitNewPosition`: tills dirt/grass/path below.
+    if actor.kind == ActorKind::Plough {
+        plough_till_below(world, pos);
     }
     // A saw pointing vertically does not cut blocks.
     if actor.kind == ActorKind::Saw && actor.breaking_pos.is_some() {
@@ -1309,6 +1349,158 @@ fn visit_new_position(
             actor.stall = false;
         }
     }
+}
+
+/// `PloughMovementBehaviour`: hoes `dirt`, `grass_block` and `dirt_path`
+/// under `pos` into farmland (or coarse dirt into dirt).
+fn plough_till_below(world: &Arc<World>, pos: BlockPos) {
+    let below = pos.down();
+    let (block, _) = world.get_block_and_state(&below);
+    let above_empty = world
+        .get_block_state(&pos)
+        .get_block_collision_shapes()
+        .next()
+        .is_none();
+    if !above_empty {
+        return;
+    }
+    let next =
+        if block == &Block::DIRT || block == &Block::GRASS_BLOCK || block == &Block::DIRT_PATH {
+            Block::FARMLAND.default_state.id
+        } else if block == &Block::COARSE_DIRT {
+            Block::DIRT.default_state.id
+        } else {
+            return;
+        };
+    world.set_block_state(&below, next, BlockFlags::NOTIFY_ALL);
+    world.play_sound_fine(
+        Sound::ItemHoeTill,
+        SoundCategory::Blocks,
+        &below.to_centered_f64(),
+        1.0,
+        1.0,
+    );
+}
+
+/// `HarvesterMovementBehaviour.visitNewPosition`: harvests mature crops
+/// (replanting at age 0 and subtracting one seed) as well as sugar cane,
+/// kelp, bamboo, vines, mushrooms, flowers, grass, and leaves.
+fn harvest_at(world: &Arc<World>, pos: BlockPos, storages: &[Arc<MountedInventory>]) {
+    let (block, state) = world.get_block_and_state(&pos);
+    if state.is_air() || mods::block_has_tag(block, "create:non_harvestable") {
+        return;
+    }
+    let crop_replant = harvest_crop_replant(block, state.id);
+    let valid_other = crop_replant.is_none() && is_valid_harvest_other(block, state);
+    if crop_replant.is_none() && !valid_other {
+        return;
+    }
+    let seed_item = crop_seed_item(block);
+    let mut seed_subtracted = crop_replant.is_none();
+    let effect_chance = if block.has_tag(&tag::Block::MINECRAFT_LEAVES) {
+        0.45
+    } else {
+        1.0
+    };
+    let at = pos.to_centered_f64();
+    breaking::destroy_block_as(world, pos, effect_chance, &mut |mut stack| {
+        if !seed_subtracted
+            && let Some(seed) = seed_item
+            && stack.item.id == seed.id
+        {
+            stack.decrement(1);
+            seed_subtracted = true;
+        }
+        if stack.is_empty() {
+            return;
+        }
+        let remainder = insert_into_storages(storages, stack);
+        if !remainder.is_empty() {
+            world.drop_stack_at(at, Vector3::new(0.0, 0.0, 0.0), remainder);
+        }
+    });
+    if let Some(replanted) = crop_replant {
+        world.set_block_state(&pos, replanted, BlockFlags::NOTIFY_ALL);
+    }
+}
+
+/// Returns the replanted `BlockStateId` if `(block, state)` is a mature
+/// replantable crop (`HarvesterMovementBehaviour.isValidCrop` + `cutCrop`).
+fn harvest_crop_replant(block: &Block, state: BlockStateId) -> Option<BlockStateId> {
+    let (max_age, reset_age) = match block.name {
+        "wheat" | "carrots" | "potatoes" => ("7", "0"),
+        "beetroots" | "nether_wart" => ("3", "0"),
+        "sweet_berry_bush" => ("3", "1"),
+        "cocoa" => ("2", "0"),
+        "torchflower_crop" => ("1", "0"),
+        _ => return None,
+    };
+    let props = block.properties(state)?.to_props();
+    let is_mature = props.iter().any(|(k, v)| *k == "age" && *v == max_age);
+    if !is_mature {
+        return None;
+    }
+    let next_props: Vec<(&str, &str)> = props
+        .iter()
+        .map(|(k, v)| (*k, if *k == "age" { reset_age } else { *v }))
+        .collect();
+    Some(block.from_properties(&next_props).to_state_id(block))
+}
+
+fn crop_seed_item(block: &Block) -> Option<&'static pumpkin_data::item::Item> {
+    use pumpkin_data::item::Item;
+    match block.name {
+        "wheat" => Some(&Item::WHEAT_SEEDS),
+        "carrots" => Some(&Item::CARROT),
+        "potatoes" => Some(&Item::POTATO),
+        "beetroots" => Some(&Item::BEETROOT_SEEDS),
+        "nether_wart" => Some(&Item::NETHER_WART),
+        "sweet_berry_bush" => Some(&Item::SWEET_BERRIES),
+        "cocoa" => Some(&Item::COCOA_BEANS),
+        "torchflower_crop" => Some(&Item::TORCHFLOWER_SEEDS),
+        _ => None,
+    }
+}
+
+/// `HarvesterMovementBehaviour.isValidOther`.
+fn is_valid_harvest_other(block: &Block, state: &BlockState) -> bool {
+    if block == &Block::SUGAR_CANE
+        || block == &Block::BAMBOO
+        || block == &Block::KELP
+        || block == &Block::KELP_PLANT
+        || block.has_tag(&tag::Block::MINECRAFT_LEAVES)
+    {
+        return true;
+    }
+    if state.get_block_collision_shapes().next().is_some() {
+        return false;
+    }
+    if block.has_tag(&tag::Block::MINECRAFT_FLOWERS)
+        || block.has_tag(&tag::Block::MINECRAFT_REPLACEABLE_BY_TREES)
+        || matches!(
+            block.name,
+            "brown_mushroom"
+                | "red_mushroom"
+                | "crimson_fungus"
+                | "warped_fungus"
+                | "short_grass"
+                | "tall_grass"
+                | "fern"
+                | "large_fern"
+                | "dead_bush"
+                | "seagrass"
+                | "tall_seagrass"
+                | "weeping_vines"
+                | "weeping_vines_plant"
+                | "twisting_vines"
+                | "twisting_vines_plant"
+                | "cave_vines"
+                | "cave_vines_plant"
+        )
+    {
+        return true;
+    }
+    false
 }
 
 /// `BlockBreakingMovementBehaviour.tickBreaker`.
@@ -1411,6 +1603,21 @@ fn can_break_actor(world: &Arc<World>, pos: &BlockPos, kind: ActorKind) -> Optio
         }
         ActorKind::Saw => {
             if !saw::is_sawable(block, state) {
+                return None;
+            }
+        }
+        ActorKind::Harvester => return None,
+        ActorKind::Plough => {
+            if world.get_block(&pos.down()) == &Block::FARMLAND
+                || block == &Block::BUBBLE_COLUMN
+                || mods::block_has_tag(block, "create:plough_blacklist")
+            {
+                return None;
+            }
+            if !mods::block_has_tag(block, "create:plough_whitelist")
+                && !mods::block_has_tag(block, "create:tracks")
+                && state.get_block_collision_shapes().next().is_some()
+            {
                 return None;
             }
         }

@@ -238,8 +238,21 @@ pub(super) fn is_linear(block: &Block) -> bool {
     )
 }
 
-fn is_radial(block: &Block) -> bool {
+pub(super) fn is_radial(block: &Block) -> bool {
     block.name == "create:radial_chassis"
+}
+
+/// `AbstractChassisBlock.canStickTo`: a chassis sticks to what touches one
+/// of its sticky faces.
+pub(super) fn sticks_to(block: &Block, state: BlockStateId, face: BlockDirection) -> bool {
+    if !is_linear(block) && !is_radial(block) {
+        return false;
+    }
+    let Some(axis) = axis_of(state) else {
+        return false;
+    };
+    glueable_side(is_radial(block), axis, face)
+        .is_some_and(|key| mods::state_prop(state, key) == Some("true"))
 }
 
 const fn positive_of(axis: Axis) -> BlockDirection {

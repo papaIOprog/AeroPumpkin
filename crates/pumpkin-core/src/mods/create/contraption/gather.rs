@@ -15,6 +15,7 @@ use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
 use rustc_hash::FxHashSet;
 
+use super::chassis;
 use super::{facing_of, movement_necessary};
 use crate::mods::create::kinetics::belt;
 use crate::mods::glue::{GlueBox, glue_boxes};
@@ -250,7 +251,9 @@ impl Search<'_> {
                 .collect::<Vec<_>>();
             let attached = attachment::attached_towards(next_block, next_state, offset.opposite());
             let can_stick = !attachment::brittle(next_block, next_state)
-                && attachment::stuck(block, next_block)
+                && (attachment::stuck(block, next_block)
+                    || chassis::sticks_to(block, state.id, offset)
+                    || chassis::sticks_to(next_block, next_state.id, offset.opposite()))
                 && state.piston_behavior != PistonBehavior::PushOnly
                 && next_state.piston_behavior != PistonBehavior::PushOnly
                 && !attachment::not_supportive(block, state, offset)
