@@ -14,6 +14,7 @@
 pub mod aero;
 pub mod attachment;
 mod magnet;
+pub(crate) mod propeller;
 pub mod sable;
 mod spring;
 
@@ -2546,6 +2547,8 @@ impl World {
     pub fn tick_sublevels(self: &Arc<Self>) {
         let springs = self.spring_links();
         let magnets = self.magnet_pairs();
+        let thrusts = self.propeller_thrusts();
+        self.push_propeller_air();
         let (dirty, requests, step, news) = {
             let mut manager = self.lock_sublevels();
             self.has_sublevels
@@ -2563,6 +2566,7 @@ impl World {
             }
             manager.set_springs(&springs.links);
             manager.physics.set_magnets(&magnets);
+            manager.physics.set_thrusts(&thrusts);
             let (requests, step) = manager.step_physics();
             (
                 manager.take_dirty(),

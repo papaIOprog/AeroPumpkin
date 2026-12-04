@@ -157,6 +157,21 @@ pub fn of(entity: &Arc<dyn BlockEntity>) -> Option<&dyn KineticEntity> {
     {
         return Some(bearing);
     }
+    if let Some(clockwork) =
+        any.downcast_ref::<super::contraption::clockwork::ClockworkBearingBlockEntity>()
+    {
+        return Some(clockwork);
+    }
+    if let Some(propeller) =
+        any.downcast_ref::<super::contraption::propeller::PropellerBlockEntity>()
+    {
+        return Some(propeller);
+    }
+    if let Some(bearing) =
+        any.downcast_ref::<super::contraption::propeller::PropellerBearingBlockEntity>()
+    {
+        return Some(bearing);
+    }
     any.downcast_ref::<blocks::CreativeMotorBlockEntity>()
         .map(|motor| motor as &dyn KineticEntity)
 }

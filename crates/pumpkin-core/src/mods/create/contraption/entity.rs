@@ -553,6 +553,55 @@ fn insert_into_storages(storages: &[Arc<MountedInventory>], mut stack: ItemStack
     stack
 }
 
+/// Which kind of bearing's contraption an entity carries: the entity it
+/// is, the NBT `Contraption`'s `Type` and what else it says of itself.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum ContraptionKind {
+    /// `create:bearing`, of a mechanical or windmill bearing.
+    Bearing,
+    /// `create:bearing` in Aeronautics' own entity: the sails a propeller
+    /// bearing turns.
+    PropellerBearing,
+    /// `create:clockwork`: one hand of a clockwork bearing, whose blocks
+    /// start `offset` blocks along the bearing's facing.
+    Clockwork { hand: ClockHand, offset: i32 },
+}
+
+/// `ClockworkContraption.HandType`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ClockHand {
+    Hour,
+    Minute,
+}
+
+impl ClockHand {
+    /// `NBTHelper.writeEnum`: the enum's own name.
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Hour => "HOUR",
+            Self::Minute => "MINUTE",
+        }
+    }
+}
+
+impl ContraptionKind {
+    /// `AllContraptionTypes`: the `Type` the clients read.
+    const fn type_name(self) -> &'static str {
+        match self {
+            Self::Bearing | Self::PropellerBearing => "create:bearing",
+            Self::Clockwork { .. } => "create:clockwork",
+        }
+    }
+
+    /// `AllEntityTypes`: the entity a client renders it by.
+    const fn entity_type(self) -> &'static str {
+        match self {
+            Self::PropellerBearing => super::propeller::PROPELLER_CONTRAPTION_ENTITY,
+            Self::Bearing | Self::Clockwork { .. } => CONTRAPTION_ENTITY,
+        }
+    }
+}
+
 struct ContraptionData {
     controller_pos: BlockPos,
     anchor: BlockPos,
@@ -563,6 +612,7 @@ struct ContraptionData {
     angle_delta: f32,
     stalled: bool,
     disassembled: bool,
+    kind: ContraptionKind,
     blocks: Vec<ContraptionBlock>,
     actors: Vec<ActorState>,
     storages: Vec<Arc<MountedInventory>>,
@@ -589,7 +639,30 @@ impl ControlledContraptionEntity {
         gathered: &Gathered,
         min_sails: i32,
     ) -> Result<Option<Arc<Self>>, String> {
-        let Some(entity_type) = EntityType::from_name(CONTRAPTION_ENTITY) else {
+        Self::assemble_kind(
+            world,
+            controller_pos,
+            anchor,
+            facing,
+            gathered,
+            min_sails,
+            ContraptionKind::Bearing,
+        )
+    }
+
+    /// The same, for a contraption of `kind`: a clockwork bearing's hand
+    /// differs in what its NBT says of itself, and Aeronautics' propeller
+    /// bearing's is an entity of its own.
+    pub(super) fn assemble_kind(
+        world: &Arc<World>,
+        controller_pos: BlockPos,
+        anchor: BlockPos,
+        facing: BlockDirection,
+        gathered: &Gathered,
+        min_sails: i32,
+        kind: ContraptionKind,
+    ) -> Result<Option<Arc<Self>>, String> {
+        let Some(entity_type) = EntityType::from_name(kind.entity_type()) else {
             return Ok(None);
         };
         let axis = facing.to_axis();
@@ -678,6 +751,7 @@ impl ControlledContraptionEntity {
                 angle_delta: 0.0,
                 stalled: false,
                 disassembled: false,
+                kind,
                 blocks,
                 actors,
                 storages,
@@ -698,6 +772,74 @@ impl ControlledContraptionEntity {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .sail_blocks
+    }
+
+    /// `PropellerBearingBlockEntity.findSails`: the rings of sails, as
+    /// their offset along the way the bearing faces (`offset + 1`) and
+    /// their outer radius: the furthest sail's distance from the axis, and
+    /// half a block more.
+    #[must_use]
+    pub fn sail_layers(&self) -> Vec<(f64, f64)> {
+        let data = self
+            .data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let axis = data.rotation_axis;
+        let mut rings: Vec<(i32, i32)> = Vec::new();
+        for block in &data.blocks {
+            if !mods::block_has_tag(
+                Block::from_state_id(block.state_id),
+                "create:windmill_sails",
+            ) {
+                continue;
+            }
+            let (offset, radius) = split_along(&block.local_pos.0, axis);
+            match rings.iter_mut().find(|(ring, _)| *ring == offset) {
+                Some((_, furthest)) => *furthest = (*furthest).max(radius),
+                None => rings.push((offset, radius)),
+            }
+        }
+        rings
+            .into_iter()
+            .map(|(offset, radius)| (f64::from(offset + 1), f64::from(radius).sqrt() + 0.5))
+            .collect()
+    }
+
+    /// `BearingSlowdownController.getSymmetry` as an angle: 90 when the
+    /// contraption looks the same every quarter turn about its axis, 180
+    /// every half, else 360.
+    #[must_use]
+    pub fn symmetry_angle(&self) -> f32 {
+        let data = self
+            .data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let axis = data.rotation_axis;
+        let state_at = |at: &Vector3<i32>| {
+            data.blocks
+                .iter()
+                .find(|block| &block.local_pos.0 == at)
+                .map(|block| block.state_id)
+        };
+        let mut quarter = true;
+        let mut half = true;
+        for block in &data.blocks {
+            let once = quarter_turn(&block.local_pos.0, axis);
+            let twice = quarter_turn(&once, axis);
+            if state_at(&once) != Some(block.state_id) {
+                quarter = false;
+            }
+            if state_at(&twice) != Some(block.state_id) {
+                half = false;
+            }
+        }
+        if quarter {
+            90.0
+        } else if half {
+            180.0
+        } else {
+            360.0
+        }
     }
 
     /// Entity id.
@@ -886,7 +1028,13 @@ impl ControlledContraptionEntity {
         root.put_bool("Initialized", true);
 
         let mut contraption = NbtCompound::new();
-        contraption.put_string("Type", "create:bearing".to_owned());
+        contraption.put_string("Type", data.kind.type_name().to_owned());
+        if let ContraptionKind::Clockwork { hand, offset } = data.kind {
+            // `ClockworkContraption.writeNBT`.
+            contraption.put_int("facing", super::direction_3d(data.facing));
+            contraption.put_int("offset", offset);
+            contraption.put_string("HandType", hand.name().to_owned());
+        }
         contraption.put_int("Sails", data.sail_blocks);
         contraption.put_int("Facing", i32::from(data.facing.to_index()));
         contraption.put(
@@ -970,18 +1118,14 @@ impl EntityBase for ControlledContraptionEntity {
             return;
         }
         // Discard if the bearing that owns us is gone (matches
-        // `ControlledContraptionEntity.tickContraption`).
+        // `ControlledContraptionEntity.tickContraption`): the block entity
+        // there must be a bearing that holds this contraption.
         if world
             .level
             .is_chunk_loaded(&controller_pos.chunk_position())
-            && world
+            && !world
                 .get_block_entity(&controller_pos)
-                .and_then(|be| {
-                    be.as_any()
-                        .downcast_ref::<super::bearing::MechanicalBearingBlockEntity>()
-                        .map(|_| ())
-                })
-                .is_none()
+                .is_some_and(|be| super::holds_contraption(be.as_ref(), self))
         {
             self.disassemble(&world);
         }
@@ -1761,6 +1905,26 @@ fn write_blocks_compound(blocks: &[ContraptionBlock]) -> NbtCompound {
     compound
 }
 
+/// A block's place along `axis`, and its squared distance from it.
+fn split_along(at: &Vector3<i32>, axis: Axis) -> (i32, i32) {
+    let (along, across) = match axis {
+        Axis::X => (at.x, [at.y, at.z]),
+        Axis::Y => (at.y, [at.x, at.z]),
+        Axis::Z => (at.z, [at.x, at.y]),
+    };
+    (along, across.iter().map(|value| value * value).sum())
+}
+
+/// `BearingSlowdownController.Rotate90`: `at` turned a quarter turn about
+/// `axis` through the origin.
+const fn quarter_turn(at: &Vector3<i32>, axis: Axis) -> Vector3<i32> {
+    match axis {
+        Axis::X => Vector3::new(at.x, -at.z, at.y),
+        Axis::Y => Vector3::new(at.z, at.y, -at.x),
+        Axis::Z => Vector3::new(-at.y, at.x, at.z),
+    }
+}
+
 /// `NbtUtils.writeBlockState`.
 pub(in crate::mods::create) fn block_state_to_nbt(id: BlockStateId) -> NbtTag {
     let block = Block::from_state_id(id);
@@ -2110,6 +2274,7 @@ mod tests {
             angle_delta: 0.0,
             stalled: false,
             disassembled: false,
+            kind: ContraptionKind::Bearing,
             blocks: vec![
                 ContraptionBlock {
                     local_pos: left_pos,

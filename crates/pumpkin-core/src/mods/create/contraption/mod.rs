@@ -8,8 +8,10 @@
 pub mod actors;
 pub mod bearing;
 pub mod chassis;
+pub mod clockwork;
 pub mod entity;
 pub mod gather;
+pub mod propeller;
 pub mod seat;
 pub mod transform;
 
@@ -17,7 +19,31 @@ use pumpkin_data::block_properties::Axis;
 use pumpkin_data::mods;
 use pumpkin_data::{Block, BlockDirection, BlockState, BlockStateId};
 
+use crate::block::entities::BlockEntity;
 use crate::world::sublevel::attachment;
+
+/// `ControlledContraptionEntity.isController`'s question of the block
+/// entity at `ControllerRelative`: whether it is a bearing holding
+/// `contraption` (`IBearingBlockEntity.isAttachedTo`).
+pub(super) fn holds_contraption(
+    entity: &dyn BlockEntity,
+    contraption: &entity::ControlledContraptionEntity,
+) -> bool {
+    bearing::holds(entity, contraption) || propeller::holds(entity, contraption)
+}
+
+/// `Direction.get3DDataValue`: down 0, up 1, north 2, south 3, west 4,
+/// east 5.
+pub(super) const fn direction_3d(direction: BlockDirection) -> i32 {
+    match direction {
+        BlockDirection::Down => 0,
+        BlockDirection::Up => 1,
+        BlockDirection::North => 2,
+        BlockDirection::South => 3,
+        BlockDirection::West => 4,
+        BlockDirection::East => 5,
+    }
+}
 
 /// `BlockMovementChecks.isMovementNecessary` over Simulated's: what
 /// Create's `movable_empty_collider` names moves too.

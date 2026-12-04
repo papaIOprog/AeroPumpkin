@@ -80,6 +80,32 @@ pub fn create_block_entity(kind: &str, position: BlockPos) -> Option<Arc<dyn Blo
                 position,
             ),
         )),
+        crate::mods::create::contraption::clockwork::CLOCKWORK_BEARING => Some(Arc::new(
+            crate::mods::create::contraption::clockwork::ClockworkBearingBlockEntity::new(position),
+        )),
+        crate::mods::create::contraption::propeller::WOODEN_PROPELLER
+        | crate::mods::create::contraption::propeller::ANDESITE_PROPELLER
+        | crate::mods::create::contraption::propeller::SMART_PROPELLER => {
+            crate::mods::create::contraption::propeller::PropellerKind::of(kind).map(|kind| {
+                Arc::new(
+                    crate::mods::create::contraption::propeller::PropellerBlockEntity::new(
+                        kind, position,
+                    ),
+                ) as Arc<dyn BlockEntity>
+            })
+        }
+        crate::mods::create::contraption::propeller::PROPELLER_BEARING => Some(Arc::new(
+            crate::mods::create::contraption::propeller::PropellerBearingBlockEntity::new(
+                false, position,
+            ),
+        )),
+        crate::mods::create::contraption::propeller::GYROSCOPIC_PROPELLER_BEARING => {
+            Some(Arc::new(
+                crate::mods::create::contraption::propeller::PropellerBearingBlockEntity::new(
+                    true, position,
+                ),
+            ))
+        }
         crate::mods::create::contraption::chassis::CHASSIS => Some(Arc::new(
             crate::mods::create::contraption::chassis::ChassisBlockEntity::new(position),
         )),
@@ -126,6 +152,34 @@ pub fn block_entity_from_nbt(
                 nbt, position,
             ),
         )),
+        crate::mods::create::contraption::clockwork::CLOCKWORK_BEARING => Some(Arc::new(
+            crate::mods::create::contraption::clockwork::ClockworkBearingBlockEntity::read(
+                nbt, position,
+            ),
+        )),
+        crate::mods::create::contraption::propeller::WOODEN_PROPELLER
+        | crate::mods::create::contraption::propeller::ANDESITE_PROPELLER
+        | crate::mods::create::contraption::propeller::SMART_PROPELLER => {
+            crate::mods::create::contraption::propeller::PropellerKind::of(kind).map(|kind| {
+                Arc::new(
+                    crate::mods::create::contraption::propeller::PropellerBlockEntity::read(
+                        kind, nbt, position,
+                    ),
+                ) as Arc<dyn BlockEntity>
+            })
+        }
+        crate::mods::create::contraption::propeller::PROPELLER_BEARING => Some(Arc::new(
+            crate::mods::create::contraption::propeller::PropellerBearingBlockEntity::read(
+                false, nbt, position,
+            ),
+        )),
+        crate::mods::create::contraption::propeller::GYROSCOPIC_PROPELLER_BEARING => {
+            Some(Arc::new(
+                crate::mods::create::contraption::propeller::PropellerBearingBlockEntity::read(
+                    true, nbt, position,
+                ),
+            ))
+        }
         crate::mods::create::contraption::chassis::CHASSIS => Some(Arc::new(
             crate::mods::create::contraption::chassis::ChassisBlockEntity::from_nbt(nbt, position),
         )),

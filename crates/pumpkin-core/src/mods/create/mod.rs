@@ -89,6 +89,11 @@ pub fn register_blocks(blocks: &mut crate::block::registry::BlockRegistry) {
     blocks.register(kinetics::crusher::CrushingWheelControllerBlock);
     blocks.register(contraption::bearing::MechanicalBearingBlock);
     blocks.register(contraption::bearing::WindmillBearingBlock);
+    blocks.register(contraption::clockwork::ClockworkBearingBlock);
+    blocks.register(contraption::propeller::PropellerBlock::<false>);
+    blocks.register(contraption::propeller::PropellerBlock::<true>);
+    blocks.register(contraption::propeller::PropellerBearingBlock::<false>);
+    blocks.register(contraption::propeller::PropellerBearingBlock::<true>);
     blocks.register(contraption::actors::AttachedActorBlock);
     blocks.register(contraption::seat::SeatBlock);
     contraption::chassis::register_blocks(blocks);

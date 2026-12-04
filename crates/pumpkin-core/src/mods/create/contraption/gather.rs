@@ -4,7 +4,7 @@
 //! glue held them and which seats are among them. `C:` is
 //! `com.simibubi.create.content.contraptions`.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::sync::Arc;
 
 use pumpkin_data::block_state::PistonBehavior;
@@ -47,6 +47,18 @@ pub fn search(
     anchor: Vector3<i32>,
     anchoring: Vector3<i32>,
 ) -> Result<Option<Gathered>, String> {
+    search_ignoring(world, anchor, anchoring, &FxHashSet::default())
+}
+
+/// The same, leaving the blocks in `ignore` where they are: a clockwork
+/// bearing's minute hand does not take its hour hand's blocks
+/// (`ClockworkContraption.moveBlock` over `ignoreBlocks`).
+pub fn search_ignoring<H: std::hash::BuildHasher>(
+    world: &Arc<World>,
+    anchor: Vector3<i32>,
+    anchoring: Vector3<i32>,
+    ignore: &HashSet<Vector3<i32>, H>,
+) -> Result<Option<Gathered>, String> {
     let anchor_pos = BlockPos(anchor);
     if !world.is_in_build_limit(anchor_pos) {
         return Err("the block is outside the build limit".to_owned());
@@ -60,6 +72,7 @@ pub fn search(
         glue: glue_boxes(world),
         frontier: VecDeque::new(),
         visited: FxHashSet::default(),
+        ignore: ignore.iter().copied().collect(),
         gathered: Gathered::default(),
     };
     let (block, state) = world.get_block_and_state(&anchor_pos);
@@ -86,6 +99,8 @@ struct Search<'a> {
     glue: Vec<GlueBox>,
     frontier: VecDeque<Vector3<i32>>,
     visited: FxHashSet<Vector3<i32>>,
+    /// Blocks another contraption of the same bearing already took.
+    ignore: FxHashSet<Vector3<i32>>,
     gathered: Gathered,
 }
 
@@ -96,6 +111,9 @@ impl Search<'_> {
     fn move_block(&mut self, at: Vector3<i32>) -> Result<bool, String> {
         let pos = BlockPos(at);
         if !self.visited.insert(at) {
+            return Ok(true);
+        }
+        if self.ignore.contains(&at) {
             return Ok(true);
         }
         if !self.world.is_in_build_limit(pos) {

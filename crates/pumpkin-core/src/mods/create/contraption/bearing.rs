@@ -171,6 +171,13 @@ impl MechanicalBearingBlockEntity {
             .clone()
     }
 
+    /// The `create:stationary_contraption` this bearing turns, while it
+    /// runs.
+    #[must_use]
+    pub fn held_contraption(&self) -> Option<Arc<ControlledContraptionEntity>> {
+        self.contraption()
+    }
+
     fn facing(&self, world: &Arc<World>) -> Option<BlockDirection> {
         super::facing_of(world.get_block_state_id(&self.position))
     }
@@ -344,6 +351,20 @@ fn bearing_at(world: &Arc<World>, position: &BlockPos) -> Option<Arc<dyn BlockEn
 
 fn bearing_of(entity: &Arc<dyn BlockEntity>) -> Option<&MechanicalBearingBlockEntity> {
     entity.as_any().downcast_ref()
+}
+
+/// `MechanicalBearingBlockEntity.isAttachedTo`: the block entity is a
+/// mechanical or windmill bearing and `contraption` is the one it turns.
+pub(super) fn holds(entity: &dyn BlockEntity, contraption: &ControlledContraptionEntity) -> bool {
+    if let Some(bearing) = entity
+        .as_any()
+        .downcast_ref::<MechanicalBearingBlockEntity>()
+    {
+        return bearing
+            .held_contraption()
+            .is_some_and(|held| std::ptr::eq(Arc::as_ptr(&held), std::ptr::from_ref(contraption)));
+    }
+    super::clockwork::holds(entity, contraption)
 }
 
 impl KineticEntity for MechanicalBearingBlockEntity {

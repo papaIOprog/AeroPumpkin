@@ -41,6 +41,8 @@ pub enum Shafts {
     Belt,
     /// The face below: a turntable.
     Down,
+    /// The face above: a smart propeller hanging from the ceiling.
+    Up,
 }
 
 /// `ICogWheel`.
@@ -65,6 +67,7 @@ impl Rotation {
                     && pumpkin_data::mods::state_prop(state, "part") != Some("middle")
             }
             Shafts::Down => face == BlockDirection::Down,
+            Shafts::Up => face == BlockDirection::Up,
         }
     }
 }
@@ -99,10 +102,35 @@ pub fn rotation(block: &Block, state: BlockStateId) -> Option<Rotation> {
         }
         "create:mechanical_saw" => return saw_rotation(state),
         // `BearingBlock`: its shaft is on the face it looks away from.
-        "create:mechanical_bearing" | "create:windmill_bearing" | "create:clockwork_bearing" => {
+        "create:mechanical_bearing"
+        | "create:windmill_bearing"
+        | "create:clockwork_bearing"
+        | "aeronautics:propeller_bearing"
+        | "aeronautics:gyroscopic_propeller_bearing" => {
             return facing(state).map(|facing| Rotation {
                 axis: facing.to_axis(),
                 shafts: Shafts::Behind,
+                cog: Cog::None,
+            });
+        }
+        // `BasePropellerBlock`: turned about the way it faces, from behind it.
+        "aeronautics:wooden_propeller" | "aeronautics:andesite_propeller" => {
+            return facing(state).map(|facing| Rotation {
+                axis: facing.to_axis(),
+                shafts: Shafts::Behind,
+                cog: Cog::None,
+            });
+        }
+        // `SmartPropellerBlock`: about Y, turned from the floor, or the
+        // ceiling it hangs from.
+        "aeronautics:smart_propeller" => {
+            return Some(Rotation {
+                axis: Axis::Y,
+                shafts: if pumpkin_data::mods::state_prop(state, "ceiling") == Some("true") {
+                    Shafts::Up
+                } else {
+                    Shafts::Down
+                },
                 cog: Cog::None,
             });
         }
