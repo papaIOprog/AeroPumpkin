@@ -11,7 +11,7 @@ Status:
 - **inert**: the block exists and nothing else happens on the server.
 - **static**: nothing to port (decoration, or behaviour the client computes itself).
 
-Ports live in `crates/pumpkin-core/src/mods/create/` (kinetics in `kinetics/`, contraptions in `contraption/`), `mods/sails.rs` for the sails and `mods/glue.rs` for the glue. When a block is ported, move its status here.
+Ports live in `crates/pumpkin-core/src/mods/create/` (kinetics in `kinetics/`, contraptions in `contraption/`, redstone in `redstone.rs`), `mods/sails.rs` for the sails and `mods/glue.rs` for the glue. When a block is ported, move its status here.
 
 ## Summary
 
@@ -23,15 +23,15 @@ Ports live in `crates/pumpkin-core/src/mods/create/` (kinetics in `kinetics/`, c
 | Contraptions | 40 | 6 | 1 | 33 | 0 |
 | Item logistics | 55 | 0 | 0 | 55 | 0 |
 | Fluids | 13 | 0 | 0 | 13 | 0 |
-| Redstone and displays | 35 | 1 | 0 | 34 | 0 |
+| Redstone and displays | 35 | 8 | 0 | 27 | 0 |
 | Processing | 3 | 0 | 0 | 3 | 0 |
 | Utility blocks | 34 | 12 | 0 | 22 | 0 |
 | Trains | 8 | 0 | 0 | 8 | 0 |
 | Sails | 17 | 17 | 0 | 0 | 0 |
 | Decoration and materials | 373 | 245 | 0 | 0 | 128 |
-| **All** | **643** | **296** | **1** | **218** | **128** |
+| **All** | **643** | **303** | **1** | **211** | **128** |
 
-So 296 blocks do something, 1 does part of it, 218 are waiting, and 128 are pure static full blocks.
+So 303 blocks do something, 1 does part of it, 211 are waiting, and 128 are pure static full blocks.
 
 ## Rotational networks
 
@@ -125,9 +125,9 @@ Create's moving assemblies. The largest system: blocks are gathered into an enti
 
 | Blocks | What it does | Status | Needs |
 |:--|:--|:--|:--|
-| `analog_lever` | a lever with 0 to 15 | inert | redstone |
-| `rose_quartz_lamp` | lights up when powered | inert | redstone |
-| `pulse_repeater`, `pulse_extender`, `pulse_timer`, `powered_latch`, `powered_toggle_latch` | brass diodes | inert | redstone |
+| `analog_lever` | a lever with 0 to 15: a click steps it up, sneaking down, and the output follows 15 ticks after the last change | ported | |
+| `rose_quartz_lamp` | lights up when powered; of a cluster the lamp powered last keeps the signal until another one is powered, and a comparator reads the distance to the lit lamp | ported | |
+| `pulse_repeater`, `pulse_extender`, `pulse_timer`, `powered_latch`, `powered_toggle_latch` | brass diodes: the repeater gives a 2-tick pulse, the extender holds the signal for the interval, the timer pulses on its own every interval (set on the value box in ticks, seconds or minutes); the latches follow their back and side input, or flip on each pulse | ported | |
 | `redstone_link`, `lectern_controller` | wireless redstone on two items as frequency | inert | redstone, frequency packets |
 | `content_observer`, `stockpile_switch` | watch a slot or a tank and signal | inert | redstone, logistics |
 | `nixie_tube`, `*_nixie_tube`, `display_link`, `display_board` | show numbers and text | inert | display packets |
@@ -191,8 +191,8 @@ Create's moving assemblies. The largest system: blocks are gathered into an enti
 
 1. The rest of the rotational networks, which only need what is there: encased cogwheels, sequenced gearshift, rotation speed controller, chain drives, gauges, hand crank and valve handles.
 2. Generators that read the world: water wheels, steam engine with flywheel and powered shaft.
-3. Standalone redstone: analog lever, rose quartz lamp, diodes, doors, seats, experience block, copycats.
-4. Kinetic actors: turntable, drill and saw, encased fan and nozzle.
+3. Standalone redstone: seats, experience block.
+4. Kinetic actors: turntable, encased fan and nozzle.
 5. Belts and item logistics, then fluids, then processing.
 6. Contraptions, trains and schematics last: each is a system of its own.
 

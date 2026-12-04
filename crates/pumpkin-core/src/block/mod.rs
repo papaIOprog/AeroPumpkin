@@ -3,6 +3,7 @@ use pumpkin_data::tag::{self, Taggable};
 use pumpkin_data::{Block, BlockId, BlockState};
 
 use pumpkin_data::BlockStateId;
+use pumpkin_util::Hand;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::random::{RandomGenerator, get_seed, xoroshiro128::Xoroshiro};
 
@@ -102,6 +103,12 @@ pub trait BlockBehaviour: Send + Sync {
     /// box on the `side` face.
     fn set_value_settings(&self, _args: SetValueSettingsArgs<'_>) {}
 
+    /// Create's `ValueSettingsBehaviour.onShortInteract`: the player tapped
+    /// the block's value box with the `hand`.
+    fn on_short_interact(&self, _args: OnShortInteractArgs<'_>) -> BlockActionResult {
+        BlockActionResult::Pass
+    }
+
     fn on_entity_collision(&self, _args: OnEntityCollisionArgs<'_>) {}
 
     fn on_projectile_hit(&self, _args: OnProjectileHitArgs<'_>) {}
@@ -185,6 +192,12 @@ pub trait BlockBehaviour: Send + Sync {
     /// Strong redstone power. this can power a block that then gives power
     fn get_strong_redstone_power(&self, _args: GetRedstonePowerArgs<'_>) -> u8 {
         0
+    }
+
+    /// `NeoForge` `Block.shouldCheckWeakPower`: whether the redstone behind a
+    /// solid block reaches through it.
+    fn should_check_weak_power(&self, state: &BlockState) -> bool {
+        state.is_solid_block()
     }
 
     fn get_comparator_output(&self, _args: GetComparatorOutputArgs<'_>) -> Option<u8> {
@@ -279,6 +292,17 @@ pub struct SetValueSettingsArgs<'a> {
     pub ctrl_down: bool,
     /// Which of the block entity's values, counted from zero.
     pub behaviour: i32,
+}
+
+pub struct OnShortInteractArgs<'a> {
+    pub world: &'a Arc<World>,
+    pub block: &'a Block,
+    pub position: &'a BlockPos,
+    pub player: &'a Arc<Player>,
+    /// The hand the player tapped with.
+    pub hand: Hand,
+    /// The face the value box was on.
+    pub side: BlockDirection,
 }
 
 pub struct BlockHitResult<'a> {

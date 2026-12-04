@@ -48,11 +48,16 @@ const PLACEMENT_ASSIST_RANGE: i32 = 12;
 // Property helpers for modded block states.
 // ---------------------------------------------------------------------------
 
-fn flag(state: BlockStateId, name: &str) -> bool {
+pub(super) fn flag(state: BlockStateId, name: &str) -> bool {
     mods::state_prop(state, name) == Some("true")
 }
 
-fn set_flag(block: &Block, state: BlockStateId, name: &str, value: bool) -> Option<BlockStateId> {
+pub(super) fn set_flag(
+    block: &Block,
+    state: BlockStateId,
+    name: &str,
+    value: bool,
+) -> Option<BlockStateId> {
     set_prop(block, state, name, if value { "true" } else { "false" })
 }
 
@@ -64,7 +69,11 @@ fn set_prop(block: &Block, state: BlockStateId, name: &str, way: &str) -> Option
     mods::state_with(block, &props).map(|next| next.id)
 }
 
-fn set_props(block: &Block, state: BlockStateId, updates: &[(&str, &str)]) -> BlockStateId {
+pub(super) fn set_props(
+    block: &Block,
+    state: BlockStateId,
+    updates: &[(&str, &str)],
+) -> BlockStateId {
     let props: Vec<(&str, &str)> = mods::state_props(state)
         .iter()
         .map(|(k, v)| {
@@ -78,14 +87,14 @@ fn set_props(block: &Block, state: BlockStateId, updates: &[(&str, &str)]) -> Bl
     mods::state_with(block, &props).map_or(state, |next| next.id)
 }
 
-fn facing_of(state: BlockStateId) -> Option<BlockDirection> {
+pub(super) fn facing_of(state: BlockStateId) -> Option<BlockDirection> {
     let name = mods::state_prop(state, "facing")?;
     BlockDirection::all()
         .into_iter()
         .find(|direction| direction_name(*direction) == name)
 }
 
-const fn direction_name(direction: BlockDirection) -> &'static str {
+pub(super) const fn direction_name(direction: BlockDirection) -> &'static str {
     match direction {
         BlockDirection::Up => "up",
         BlockDirection::Down => "down",
@@ -117,13 +126,13 @@ fn axis_prop(state: BlockStateId) -> Option<Axis> {
     mods::state_prop(state, "axis").and_then(axis_of)
 }
 
-const fn bool_str(v: bool) -> &'static str {
+pub(super) const fn bool_str(v: bool) -> &'static str {
     if v { "true" } else { "false" }
 }
 
 /// `FaceAttachedHorizontalDirectionalBlock.getConnectedDirection`: the way
 /// the block points OUT of its support surface.
-fn connected_direction(state: BlockStateId) -> Option<BlockDirection> {
+pub(super) fn connected_direction(state: BlockStateId) -> Option<BlockDirection> {
     let facing = facing_of(state)?;
     match mods::state_prop(state, "face")? {
         "floor" => Some(BlockDirection::Up),

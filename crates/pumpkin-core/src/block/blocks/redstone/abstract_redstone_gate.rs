@@ -190,12 +190,16 @@ pub trait RedstoneGateBlock<T: Send + Sync + BlockProperties + RedstoneGateBlock
         let facing = props.get_facing().opposite();
         let (target_block, target_state) =
             world.get_block_and_state(&pos.offset(facing.to_offset()));
+        // `DiodeBlock.shouldPrioritize` goes by `isDiode`, which Create's are too.
         if target_block == &Block::COMPARATOR {
             let props = ComparatorLikeProperties::from_state_id(target_state.id);
             props.facing != facing
         } else if target_block == &Block::REPEATER {
             let props = RepeaterLikeProperties::from_state_id(target_state.id);
             props.facing != facing
+        } else if crate::mods::create::redstone::is_diode(target_block) {
+            crate::mods::create::redstone::facing(target_state.id)
+                != Some(facing.to_block_direction())
         } else {
             false
         }

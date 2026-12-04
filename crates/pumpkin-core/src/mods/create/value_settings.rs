@@ -10,8 +10,8 @@ use std::sync::Arc;
 use pumpkin_data::BlockDirection;
 use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_protocol::codec::var_int::VarInt;
-use pumpkin_util::GameMode;
 use pumpkin_util::math::position::BlockPos;
+use pumpkin_util::{GameMode, Hand};
 
 use crate::entity::player::Player;
 use crate::mods::packets::{read_block_pos, read_vector};
@@ -37,6 +37,9 @@ pub struct ValueSettingsPacket {
     pub ctrl_down: bool,
     /// Which of the block entity's values, counted from zero.
     pub behaviour: i32,
+    /// The hand of a tap on the value box, which is `onShortInteract` and
+    /// not a value (`ValueSettingsClient` sends the packet with it).
+    pub hand: Option<Hand>,
 }
 
 /// A `VarInt` read off the front of `rest`, which moves past it.
@@ -47,21 +50,24 @@ fn var_int(rest: &mut &[u8]) -> Option<i32> {
 impl ValueSettingsPacket {
     /// The payload as its stream codec writes it: a block position, the row
     /// and the value, the hand, a hit result, the face, whether ctrl was
-    /// held, and the value's number. `None` when the bytes are not a packet,
-    /// and when a hand is given: that is a fake player's short interact,
-    /// which is the block item's business.
+    /// held, and the value's number. `None` when the bytes are not a packet.
     #[must_use]
     pub fn read(data: &[u8]) -> Option<Self> {
         let position = read_block_pos(data, 0)?;
         let mut rest: &[u8] = data.get(8..)?;
         let row = var_int(&mut rest)?;
         let value = var_int(&mut rest)?;
-        // `C:CatnipStreamCodecBuilders.nullable`: a flag, then the value.
-        let (&hand, after) = rest.split_first()?;
+        // `C:CatnipStreamCodecBuilders.nullable`: a flag, then the value;
+        // `CatnipStreamCodecs.HAND` is a bool, true for the main hand.
+        let (&has_hand, after) = rest.split_first()?;
         rest = after;
-        if hand != 0 {
-            return None;
-        }
+        let hand = if has_hand != 0 {
+            let (&main, after) = rest.split_first()?;
+            rest = after;
+            Some(if main != 0 { Hand::Right } else { Hand::Left })
+        } else {
+            None
+        };
         let (&hit, after) = rest.split_first()?;
         rest = after;
         if hit != 0 {
@@ -86,6 +92,7 @@ impl ValueSettingsPacket {
             side,
             ctrl_down: ctrl_down != 0,
             behaviour,
+            hand,
         })
     }
 }
@@ -108,6 +115,12 @@ pub fn set(player: &Arc<Player>, data: &[u8]) {
         return;
     }
     let (block, state) = world.get_block_and_state(&position);
+    if let Some(hand) = packet.hand {
+        world
+            .block_registry
+            .on_short_interact(block, &position, player, &world, hand, packet.side);
+        return;
+    }
     world.block_registry.set_value_settings(
         block,
         state.id,
@@ -179,6 +192,7 @@ mod tests {
                 side: BlockDirection::South,
                 ctrl_down: true,
                 behaviour: 0,
+                hand: None,
             })
         );
         // A hit result left out, and a cut payload.
@@ -186,11 +200,18 @@ mod tests {
         shorter.push(0);
         shorter.push(0);
         shorter.extend_from_slice(&[3, 1, 0]);
-        assert!(ValueSettingsPacket::read(&shorter).is_some());
+        assert_eq!(
+            ValueSettingsPacket::read(&shorter).map(|packet| (packet.side, packet.ctrl_down)),
+            Some((BlockDirection::South, true))
+        );
         assert!(ValueSettingsPacket::read(&data[..data.len() - 1]).is_none());
-        // A fake player's short interact is not a value set.
-        let mut tapped = data.clone();
-        tapped[10] = 1;
-        assert_eq!(ValueSettingsPacket::read(&tapped), None);
+        // A tap on the value box carries the off hand instead of a value.
+        let mut tapped = data[..10].to_vec();
+        tapped.extend_from_slice(&[1, 0]);
+        tapped.extend_from_slice(&data[11..]);
+        assert_eq!(
+            ValueSettingsPacket::read(&tapped).map(|packet| packet.hand),
+            Some(Some(Hand::Left))
+        );
     }
 }

@@ -83,7 +83,8 @@ pub fn create_block_entity(kind: &str, position: BlockPos) -> Option<Arc<dyn Blo
         )),
         WHEEL => Some(Arc::new(CrushingWheelBlockEntity::new(position))),
         CONTROLLER => Some(Arc::new(CrushingWheelControllerBlockEntity::new(position))),
-        _ => crate::mods::create::decoration::create_block_entity(kind, position),
+        _ => crate::mods::create::decoration::create_block_entity(kind, position)
+            .or_else(|| crate::mods::create::redstone::create_block_entity(kind, position)),
     }
 }
 
@@ -129,7 +130,8 @@ pub fn block_entity_from_nbt(
         CONTROLLER => Some(Arc::new(CrushingWheelControllerBlockEntity::read(
             nbt, position,
         ))),
-        _ => crate::mods::create::decoration::block_entity_from_nbt(kind, nbt, position),
+        _ => crate::mods::create::decoration::block_entity_from_nbt(kind, nbt, position)
+            .or_else(|| crate::mods::create::redstone::block_entity_from_nbt(kind, nbt, position)),
     }
 }
 

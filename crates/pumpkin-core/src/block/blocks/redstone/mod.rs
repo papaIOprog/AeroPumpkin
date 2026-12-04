@@ -51,13 +51,13 @@ pub fn get_redstone_power(
     pos: &BlockPos,
     facing: BlockDirection,
 ) -> u8 {
-    if state.is_solid_block() {
-        return std::cmp::max(
-            get_max_strong_power(world, pos, true),
-            get_weak_power(block, state, world, pos, facing, true),
-        );
+    if !world.block_registry.should_check_weak_power(block, state) {
+        return get_weak_power(block, state, world, pos, facing, true);
     }
-    get_weak_power(block, state, world, pos, facing, true)
+    std::cmp::max(
+        get_max_strong_power(world, pos, true),
+        get_weak_power(block, state, world, pos, facing, true),
+    )
 }
 
 pub fn get_redstone_power_no_dust(
@@ -67,13 +67,13 @@ pub fn get_redstone_power_no_dust(
     pos: BlockPos,
     facing: BlockDirection,
 ) -> u8 {
-    if state.is_solid_block() {
-        return std::cmp::max(
-            get_max_strong_power(world, &pos, false),
-            get_weak_power(block, state, world, &pos, facing, false),
-        );
+    if !world.block_registry.should_check_weak_power(block, state) {
+        return get_weak_power(block, state, world, &pos, facing, false);
     }
-    get_weak_power(block, state, world, &pos, facing, false)
+    std::cmp::max(
+        get_max_strong_power(world, &pos, false),
+        get_weak_power(block, state, world, &pos, facing, false),
+    )
 }
 
 pub fn get_max_strong_power(world: &World, pos: &BlockPos, dust_power: bool) -> u8 {
@@ -166,7 +166,9 @@ pub fn block_receives_redstone_power(world: &World, pos: &BlockPos) -> bool {
 
 #[must_use]
 pub fn is_diode(block: &Block) -> bool {
-    block == &Block::REPEATER || block == &Block::COMPARATOR
+    block == &Block::REPEATER
+        || block == &Block::COMPARATOR
+        || crate::mods::create::redstone::is_diode(block)
 }
 
 pub fn diode_get_input_strength(world: &World, pos: &BlockPos, facing: BlockDirection) -> u8 {

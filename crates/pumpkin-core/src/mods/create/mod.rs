@@ -6,6 +6,7 @@ pub mod contraption;
 pub mod decoration;
 pub mod kinetics;
 pub mod palette;
+pub mod redstone;
 pub mod super_glue;
 pub mod value_settings;
 pub mod wrench;
@@ -91,6 +92,7 @@ pub fn register_blocks(blocks: &mut crate::block::registry::BlockRegistry) {
     contraption::chassis::register_blocks(blocks);
     decoration::register_blocks(blocks);
     palette::register_blocks(blocks);
+    redstone::register_blocks(blocks);
 }
 
 /// Create's `AllDamageTypes`.

@@ -198,8 +198,8 @@ use super::fluid::FluidBehaviour;
 use super::{
     BrokenArgs, CanPlaceAtArgs, CanUpdateAtArgs, EmitsRedstonePowerArgs, ExplodeArgs,
     GetRedstonePowerArgs, GetStateForNeighborUpdateArgs, NormalUseArgs, OnNeighborUpdateArgs,
-    OnPlaceArgs, OnStateReplacedArgs, OnSyncedBlockEventArgs, PlacedArgs, PlayerPlacedArgs,
-    PrepareArgs, SetValueSettingsArgs, UseWithItemArgs,
+    OnPlaceArgs, OnShortInteractArgs, OnStateReplacedArgs, OnSyncedBlockEventArgs, PlacedArgs,
+    PlayerPlacedArgs, PrepareArgs, SetValueSettingsArgs, UseWithItemArgs,
 };
 use crate::block::blocks::blast_furnace::BlastFurnaceBlock;
 use crate::block::blocks::chain::ChainBlock;
@@ -1056,6 +1056,41 @@ impl BlockRegistry {
             return pumpkin_fluid.use_with_item(fluid, player, position, item, server, world);
         }
         BlockActionResult::Pass
+    }
+
+    /// Carries a tap on a Create block's value box to the block
+    /// (`ValueSettingsBehaviour.onShortInteract`).
+    pub fn on_short_interact(
+        &self,
+        block: &Block,
+        position: &BlockPos,
+        player: &Arc<Player>,
+        world: &Arc<World>,
+        hand: pumpkin_util::Hand,
+        side: BlockDirection,
+    ) -> BlockActionResult {
+        let pumpkin_block = self.get_pumpkin_block(block.id);
+        if let Some(pumpkin_block) = pumpkin_block {
+            return pumpkin_block.on_short_interact(OnShortInteractArgs {
+                world,
+                block,
+                position,
+                player,
+                hand,
+                side,
+            });
+        }
+        BlockActionResult::Pass
+    }
+
+    /// `NeoForge` `Block.shouldCheckWeakPower`: whether the redstone behind a
+    /// solid block reaches through it.
+    #[must_use]
+    pub fn should_check_weak_power(&self, block: &Block, state: &BlockState) -> bool {
+        self.get_pumpkin_block(block.id).map_or_else(
+            || state.is_solid_block(),
+            |pumpkin_block| pumpkin_block.should_check_weak_power(state),
+        )
     }
 
     #[expect(clippy::too_many_arguments)]
