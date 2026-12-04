@@ -1676,6 +1676,31 @@ impl SubLevelManager {
         self.snapshot_of(id).map(|body| body.rotation)
     }
 
+    /// How fast sub-level `id` moves, in blocks a second.
+    #[must_use]
+    pub fn velocity_of(&self, id: u32) -> Option<Vector3<f64>> {
+        self.snapshot_of(id).map(|body| {
+            Vector3::new(
+                f64::from(body.linear_velocity[0]),
+                f64::from(body.linear_velocity[1]),
+                f64::from(body.linear_velocity[2]),
+            )
+        })
+    }
+
+    /// The air pressure at world height `y`.
+    #[must_use]
+    pub fn air_pressure_at(&self, y: f32) -> f32 {
+        self.physics.air_pressure_at(y)
+    }
+
+    /// The orientation of the sub-level the block `block` is parked on; `None`
+    /// for a block in the world.
+    #[must_use]
+    pub fn orientation_at(&self, block: &BlockPos) -> Option<[f32; 4]> {
+        self.orientation_of(self.containing(block)?)
+    }
+
     /// Whether `player` may punch a sub-level now, with `cooldown` ticks
     /// between punches: not if their last one was more recent than that.
     pub fn try_punch(&mut self, player: Uuid, cooldown: i32) -> bool {
@@ -2442,6 +2467,13 @@ impl World {
         self.sublevels
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// The orientation of the sub-level `block` is parked on, as
+    /// `orientation_of` gives it; `None` for a block in the world.
+    #[must_use]
+    pub fn sublevel_orientation_at(&self, block: &BlockPos) -> Option<[f32; 4]> {
+        self.lock_sublevels().orientation_at(block)
     }
 
     /// Spawns a stone slab sub-level, `width` blocks on a side and one block

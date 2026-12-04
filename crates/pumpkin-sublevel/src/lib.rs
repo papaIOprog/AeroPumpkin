@@ -374,6 +374,18 @@ pub enum MagnetEnd {
 /// `MagnetPair.canConnect`: magnets less than eight blocks apart act on
 /// each other.
 const MAGNET_RANGE: f32 = 8.0;
+
+/// A propeller's push on its sub-level, as `BlockEntitySubLevelPropellerActor
+/// .applyForces` queues it: a force in the world, at a point in the world,
+/// for as long as the host keeps handing it over.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Thrust {
+    pub sublevel: u32,
+    /// The middle of the propeller's block, in the world.
+    pub point: [f32; 3],
+    /// `getScaledThrust` along the way the propeller faces, in the world.
+    pub force: [f32; 3],
+}
 /// `redstoneMagnetLinearAccelerationClamping` and
 /// `redstoneMagnetAngularAccelerationClamping`: the most a pair may speed
 /// its ends up, or set them turning, in a second.
@@ -557,6 +569,8 @@ pub struct SubLevelSystem {
     snapping: Vec<f32>,
     /// The magnet pairs, which the host replaces every tick.
     magnets: Vec<MagnetPair>,
+    /// The propellers' pushes, which the host replaces every tick.
+    thrusts: Vec<Thrust>,
     sublevels: Vec<SubLevel>,
     next_id: u32,
     impacts: ImpactCollector,
@@ -597,6 +611,7 @@ impl SubLevelSystem {
             springs: Vec::new(),
             snapping: Vec::new(),
             magnets: Vec::new(),
+            thrusts: Vec::new(),
             next_id: 1,
             impacts: ImpactCollector::default(),
         };
@@ -1304,6 +1319,39 @@ impl SubLevelSystem {
         self.magnets.extend_from_slice(magnets);
     }
 
+    /// Replaces the propellers' pushes, which every physics step then
+    /// applies, in the order the host gave them.
+    pub fn set_thrusts(&mut self, thrusts: &[Thrust]) {
+        self.thrusts.clear();
+        self.thrusts.extend_from_slice(thrusts);
+    }
+
+    /// The air pressure at height `y`, as Sable's `DimensionPhysicsData
+    /// .getAirPressure` gives it for the overworld.
+    #[must_use]
+    pub fn air_pressure_at(&self, y: f32) -> f32 {
+        self.air.pressure(y)
+    }
+
+    /// One physics step of every propeller, as `applyForces` runs them:
+    /// `applyAndRecordPointForce` at the propeller, an impulse over the step.
+    /// The point is already in the world.
+    fn apply_thrusts(&mut self) {
+        for thrust in &self.thrusts {
+            let Some(body) = self
+                .body_of(thrust.sublevel)
+                .and_then(|body| self.bodies.get_mut(body))
+            else {
+                continue;
+            };
+            body.apply_impulse_at_point(
+                Vector::from(thrust.force) * SUBSTEP_DT,
+                Point::from(thrust.point),
+                true,
+            );
+        }
+    }
+
     /// One physics step of every magnet pair, as `MagnetMap.physicsTick`
     /// runs them.
     fn apply_magnets(&mut self) {
@@ -1655,6 +1703,7 @@ impl SubLevelSystem {
             }
             self.apply_springs();
             self.apply_magnets();
+            self.apply_thrusts();
             self.note_entering_velocities();
             self.pipeline.step(
                 &self.gravity,
@@ -3442,6 +3491,43 @@ mod tests {
         let (_, request) = requests[0];
         assert!(system.set_surroundings(id, request, &[]));
         id
+    }
+
+    #[test]
+    fn a_thrust_at_the_body_turns_it_not_at_all() {
+        // A propeller's push is given where its block is in the world: at
+        // the body's own middle it speeds the body up and sets it turning
+        // not at all, however far from the origin the body is. (A point
+        // taken as body-local instead once flung a sub-level at a thousand
+        // blocks a second.) A twin without the push shows what gravity alone
+        // does.
+        let mut system = SubLevelSystem::new(Air::default());
+        let at = [3000.5, 100.0, -4000.5];
+        let pushed = airborne(&mut system, slab(3, 3), at);
+        let twin = airborne(&mut system, slab(3, 3), [at[0] + 100.0, at[1], at[2]]);
+        system.set_thrusts(&[Thrust {
+            sublevel: pushed,
+            point: at,
+            force: [0.0, 50.0, 0.0],
+        }]);
+        system.step();
+        let bodies = system.snapshots();
+        let of = |id| {
+            bodies
+                .iter()
+                .find(|body| body.id == id)
+                .map(|body| body.linear_velocity)
+        };
+        let (pushed, twin) = (of(pushed).unwrap_or_default(), of(twin).unwrap_or_default());
+        assert!(
+            pushed[1] > twin[1] + 1e-3,
+            "pushed {pushed:?} against {twin:?}"
+        );
+        assert!(
+            bodies
+                .iter()
+                .all(|body| body.angular_velocity[0].abs() < 1e-4)
+        );
     }
 
     #[test]
