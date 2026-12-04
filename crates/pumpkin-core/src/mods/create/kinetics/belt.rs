@@ -469,7 +469,20 @@ impl BeltInventory {
             }
     }
 
-    fn nbt(&self) -> NbtCompound {
+    /// `BeltInventory.write` / `tick`: apply pending inserts and removals.
+    fn flush(&mut self) -> bool {
+        if self.to_insert.is_empty() && !self.items.iter().any(|item| item.removed) {
+            return false;
+        }
+        for item in std::mem::take(&mut self.to_insert) {
+            self.insert(item);
+        }
+        self.items.retain(|item| !item.removed);
+        true
+    }
+
+    fn nbt(&mut self) -> NbtCompound {
+        self.flush();
         let mut nbt = NbtCompound::new();
         let items: Vec<NbtTag> = self
             .items
@@ -582,17 +595,19 @@ impl BeltBlockEntity {
             controller: if nbt.get_bool("IsController").unwrap_or(false) {
                 Some(position)
             } else {
-                nbt.get_compound("Controller").and_then(read_block_pos)
+                read_block_pos(nbt, "Controller")
             },
             length: nbt.get_int("Length").unwrap_or(0),
             index: nbt.get_int("Index").unwrap_or(0),
         };
-        *belt.lock_color() = nbt
-            .get_string("Dye")
-            .and_then(|dye| DYED.iter().find(|name| **name == dye).copied());
-        *belt.lock_casing() = match nbt.get_string("Casing").unwrap_or("none") {
-            "andesite" => Casing::Andesite,
-            "brass" => Casing::Brass,
+        *belt.lock_color() = nbt.get_string("Dye").and_then(|dye| {
+            DYED.iter()
+                .find(|name| name.eq_ignore_ascii_case(dye))
+                .copied()
+        });
+        *belt.lock_casing() = match nbt.get_string("Casing").unwrap_or("NONE") {
+            name if name.eq_ignore_ascii_case("andesite") => Casing::Andesite,
+            name if name.eq_ignore_ascii_case("brass") => Casing::Brass,
             _ => Casing::None,
         };
         belt.covered
@@ -759,11 +774,11 @@ impl BeltBlockEntity {
             return;
         }
         self.tick_inventory(world);
-        if self.speed() == 0.0 {
-            return;
+        let moving = self.speed() != 0.0;
+        self.collide_entities(world, moving);
+        if moving {
+            self.carry_passengers(world);
         }
-        self.collide_entities(world);
-        self.carry_passengers(world);
     }
 
     /// `BeltInventory.tick`, from the controller.
@@ -778,11 +793,7 @@ impl BeltBlockEntity {
                 lazy.locked = true;
             }
         }
-        if !inventory.to_insert.is_empty() || inventory.items.iter().any(|item| item.removed) {
-            for item in std::mem::take(&mut inventory.to_insert) {
-                inventory.insert(item);
-            }
-            inventory.items.retain(|item| !item.removed);
+        if inventory.flush() {
             notify = true;
         }
         let speed = self.speed();
@@ -805,6 +816,7 @@ impl BeltBlockEntity {
             let mut before: Option<TransportedItemStack> = None;
             for mut current in items {
                 if current.removed || current.stack.is_empty() {
+                    notify = true;
                     continue;
                 }
                 let in_front = before.take();
@@ -885,7 +897,13 @@ impl BeltBlockEntity {
         if no_movement {
             return false;
         }
-        if self.check_for_crushers(world, current, current.belt_position + limited, positive) {
+        if self.check_for_crushers(
+            world,
+            current,
+            current.belt_position + limited,
+            positive,
+            &mut tick.notify,
+        ) {
             return false;
         }
         current.belt_position += limited;
@@ -1003,8 +1021,8 @@ impl BeltBlockEntity {
     /// `BeltBlock.entityInside` over the whole belt, the way an entity's
     /// own tick has it: everything in the belt's blocks, each block its box
     /// covers in a level's order. An item is taken by the belt under it,
-    /// anything else remembered as a passenger there.
-    fn collide_entities(&self, world: &Arc<World>) {
+    /// anything else remembered as a passenger there while the belt moves.
+    fn collide_entities(&self, world: &Arc<World>, moving: bool) {
         let chain = self.lock_chain();
         let (controller, length) = (chain.controller.unwrap_or(self.position), chain.length);
         drop(chain);
@@ -1050,13 +1068,14 @@ impl BeltBlockEntity {
                     continue;
                 };
                 if let Some(item) = entity.get_item_entity() {
-                    if item.get_entity().velocity.load().y <= 0.0 {
+                    if !item.get_entity().is_removed() && item.get_entity().velocity.load().y <= 0.0
+                    {
                         let index = belt.lock_chain().index;
                         carrier.insert_item_entity(world, item, index);
                     }
                     continue;
                 }
-                if !can_be_transported(&entity) {
+                if !moving || !can_be_transported(&entity) {
                     continue;
                 }
                 let mut passengers = carrier.lock_passengers();
@@ -1323,6 +1342,7 @@ impl BeltBlockEntity {
         current: &mut TransportedItemStack,
         next_offset: f32,
         positive: bool,
+        notify: &mut bool,
     ) -> bool {
         let chain = self.lock_chain();
         let (controller, length) = (chain.controller.unwrap_or(self.position), chain.length);
@@ -1369,6 +1389,7 @@ impl BeltBlockEntity {
                     } else {
                         ItemStack::EMPTY.clone()
                     };
+                    *notify = true;
                 }
                 return true;
             }
@@ -1669,20 +1690,22 @@ impl BeltBlockEntity {
     }
 }
 
-/// `NbtUtils.writeBlockPos`.
+/// `NbtUtils.writeBlockPos` (1.21.1 `IntArrayTag([x, y, z])`).
 fn write_block_pos(at: BlockPos, key: &str, nbt: &mut NbtCompound) {
-    let mut at_nbt = NbtCompound::new();
-    at_nbt.put_int("X", at.0.x);
-    at_nbt.put_int("Y", at.0.y);
-    at_nbt.put_int("Z", at.0.z);
-    nbt.put_compound(key, at_nbt);
+    nbt.put(key, NbtTag::IntArray(vec![at.0.x, at.0.y, at.0.z]));
 }
 
-fn read_block_pos(nbt: &NbtCompound) -> Option<BlockPos> {
+/// `NBTHelper.readBlockPos`: 1.21.1 `[x, y, z]` int array, or the older
+/// `{X, Y, Z}` compound.
+fn read_block_pos(nbt: &NbtCompound, key: &str) -> Option<BlockPos> {
+    if let Some([x, y, z]) = nbt.get_int_array(key) {
+        return Some(BlockPos::new(*x, *y, *z));
+    }
+    let compound = nbt.get_compound(key)?;
     Some(BlockPos::new(
-        nbt.get_int("X")?,
-        nbt.get_int("Y")?,
-        nbt.get_int("Z")?,
+        compound.get_int("X")?,
+        compound.get_int("Y")?,
+        compound.get_int("Z")?,
     ))
 }
 
@@ -1727,15 +1750,15 @@ impl BlockEntity for BeltBlockEntity {
         nbt.put_string(
             "Casing",
             match *self.lock_casing() {
-                Casing::None => "none",
-                Casing::Andesite => "andesite",
-                Casing::Brass => "brass",
+                Casing::None => "NONE",
+                Casing::Andesite => "ANDESITE",
+                Casing::Brass => "BRASS",
             }
             .to_owned(),
         );
         nbt.put_bool("Covered", self.covered.load(Ordering::Relaxed));
         if let Some(dye) = *self.lock_color() {
-            nbt.put_string("Dye", dye.to_owned());
+            nbt.put_string("Dye", dye.to_ascii_uppercase());
         }
         if self.is_controller() {
             nbt.put_compound("Inventory", self.lock_inventory().nbt());
@@ -2345,5 +2368,58 @@ const fn part_name(part: Part) -> &'static str {
         Part::Middle => "middle",
         Part::End => "end",
         Part::Pulley => "pulley",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BeltBlockEntity, BeltInventory, Casing, TransportedItemStack};
+    use crate::block::entities::BlockEntity;
+    use pumpkin_data::item::Item;
+    use pumpkin_data::item_stack::ItemStack;
+    use pumpkin_nbt::compound::NbtCompound;
+    use pumpkin_util::math::position::BlockPos;
+
+    #[test]
+    fn belt_inventory_nbt_flushes_pending_inserts_and_removals() {
+        let mut inventory = BeltInventory::default();
+        let mut removed = TransportedItemStack::new(ItemStack::new(1, &Item::DIRT));
+        removed.removed = true;
+        inventory.items.push(removed);
+        inventory
+            .to_insert
+            .push(TransportedItemStack::new(ItemStack::new(2, &Item::STONE)));
+
+        let nbt = inventory.nbt();
+        let items = nbt.get_list("Items");
+        assert!(items.is_some_and(|list| list.len() == 1));
+        assert!(inventory.to_insert.is_empty());
+        assert_eq!(inventory.items.len(), 1);
+    }
+
+    #[test]
+    fn belt_nbt_writes_uppercase_enums_and_int_array_controller() {
+        let pos = BlockPos::new(1, 64, 2);
+        let belt = BeltBlockEntity::new(pos);
+        let mut chain = belt.lock_chain();
+        chain.controller = Some(BlockPos::new(1, 64, 0));
+        chain.length = 3;
+        chain.index = 2;
+        drop(chain);
+        *belt.lock_casing() = Casing::Brass;
+        *belt.lock_color() = Some("red");
+
+        let mut nbt = NbtCompound::new();
+        belt.write_nbt(&mut nbt);
+        assert_eq!(nbt.get_string("Casing"), Some("BRASS"));
+        assert_eq!(nbt.get_string("Dye"), Some("RED"));
+        assert_eq!(nbt.get_int_array("Controller"), Some(&[1, 64, 0][..]));
+        let read_back = BeltBlockEntity::read(&nbt, pos);
+        assert_eq!(
+            read_back.lock_chain().controller,
+            Some(BlockPos::new(1, 64, 0))
+        );
+        assert_eq!(*read_back.lock_casing(), Casing::Brass);
+        assert_eq!(*read_back.lock_color(), Some("red"));
     }
 }

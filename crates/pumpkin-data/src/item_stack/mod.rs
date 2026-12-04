@@ -98,6 +98,20 @@ impl Default for ItemStackIdGenerator {
 
 static ITEM_STACK_ID_GEN: ItemStackIdGenerator = ItemStackIdGenerator::new();
 
+impl Item {
+    /// The item's registry key as the game names it on the wire and in NBT:
+    /// vanilla keys get the `minecraft:` namespace, a mod's own key is
+    /// already namespaced.
+    #[must_use]
+    pub fn namespaced_key(&self) -> Cow<'_, str> {
+        if self.registry_key.contains(':') {
+            Cow::Borrowed(self.registry_key)
+        } else {
+            Cow::Owned(format!("minecraft:{}", self.registry_key))
+        }
+    }
+}
+
 impl ItemStack {
     #[must_use]
     pub fn new(item_count: u8, item: &'static Item) -> Self {
@@ -818,8 +832,8 @@ impl ItemStack {
     }
 
     pub fn write_item_stack(&self, compound: &mut NbtCompound) {
-        // Minecraft 1.21.4 uses "id" as string with namespaced ID (minecraft:diamond_sword)
-        compound.put_string("id", format!("minecraft:{}", self.item.registry_key));
+        // Minecraft 1.21.4 uses "id" as string with namespaced ID (minecraft:diamond_sword).
+        compound.put_string("id", self.item.namespaced_key().into_owned());
         compound.put_int("count", self.item_count as i32);
 
         // Create a tag compound for additional data
@@ -1138,6 +1152,24 @@ mod tests {
             components.get("minecraft:map_decorations"),
             Some(NbtTag::Compound(_))
         ));
+    }
+
+    #[test]
+    fn write_item_stack_preserves_modded_namespace() {
+        let vanilla = ItemStack::new(2, &Item::IRON_ORE);
+        let mut compound = NbtCompound::new();
+        vanilla.write_item_stack(&mut compound);
+        assert_eq!(compound.get_string("id"), Some("minecraft:iron_ore"));
+
+        let modded_item: &'static Item = Box::leak(Box::new(Item {
+            id: Item::COUNT,
+            registry_key: "create:crushed_raw_iron",
+            components: &[],
+        }));
+        let modded = ItemStack::new(3, modded_item);
+        let mut compound = NbtCompound::new();
+        modded.write_item_stack(&mut compound);
+        assert_eq!(compound.get_string("id"), Some("create:crushed_raw_iron"));
     }
 
     // ── damage_item ───────────────────────────────────────────────
