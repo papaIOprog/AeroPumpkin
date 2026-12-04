@@ -114,15 +114,21 @@ pub fn add_modded_recipes(recipes: &mut Vec<pumpkin_protocol::codec::recipe::Dyn
     let mut added = 0;
     let mut forwarded = 0;
     for recipe in &installed.recipes {
-        if let profile::ModdedRecipe::Json { id, json } = recipe {
+        if let profile::ModdedRecipe::Json {
+            id,
+            serializer,
+            json,
+        } = recipe
+        {
             if taken.iter().any(|taken| taken == id) {
                 continue;
             }
             let Some((namespace, path)) = id.split_once(':') else {
                 continue;
             };
+            let typed = with_type(json, serializer);
             if let Some(parsed) =
-                crate::data::datapack::recipe_loader::parse_recipe(namespace, path, json)
+                crate::data::datapack::recipe_loader::parse_recipe(namespace, path, &typed)
             {
                 recipes.push(parsed);
                 added += 1;
@@ -155,6 +161,19 @@ pub fn add_modded_recipes(recipes: &mut Vec<pumpkin_protocol::codec::recipe::Dyn
     if added + forwarded > 0 {
         info!("Mods: {added} recipes to run and {forwarded} to pass on to the clients");
     }
+}
+
+/// The dump's JSON of a recipe with the `type` a data pack's file carries:
+/// a serializer's codec writes its own fields only, so the type comes from
+/// the dump's serializer column. JSON that has one keeps it.
+fn with_type(json: &str, serializer: &str) -> String {
+    let Ok(serde_json::Value::Object(mut fields)) = serde_json::from_str(json) else {
+        return json.to_owned();
+    };
+    fields
+        .entry("type")
+        .or_insert_with(|| serde_json::Value::String(serializer.to_owned()));
+    serde_json::Value::Object(fields).to_string()
 }
 
 /// Registers the behaviours of the mods' blocks whose ports are
@@ -265,4 +284,35 @@ pub fn server_config_files() -> Vec<&'static str> {
         files.extend(known);
     }
     files
+}
+
+#[cfg(test)]
+mod tests {
+    use pumpkin_protocol::codec::recipe::DynamicRecipe;
+    use serde_json::Value;
+
+    use super::with_type;
+    use crate::data::datapack::recipe_loader::parse_recipe;
+
+    /// What `ShapedRecipe.Serializer.codec` writes for Create's andesite
+    /// alloy: its own fields, no `type`.
+    const DUMPED: &str = r#"{"category":"misc","key":{"A":{"item":"minecraft:iron_nugget"}},"pattern":["A A"," A "],"result":{"id":"create:andesite_alloy","count":1}}"#;
+
+    #[test]
+    fn a_dumped_recipe_takes_its_type_from_the_serializer_column() {
+        assert!(parse_recipe("create", "crafting/andesite_alloy", DUMPED).is_none());
+        let typed = with_type(DUMPED, "minecraft:crafting_shaped");
+        assert!(matches!(
+            parse_recipe("create", "crafting/andesite_alloy", &typed),
+            Some(DynamicRecipe::Crafting(_))
+        ));
+    }
+
+    #[test]
+    fn a_type_the_dump_wrote_is_kept() {
+        let typed = r#"{"type":"minecraft:crafting_shapeless","category":"misc","ingredients":[{"item":"minecraft:iron_nugget"}],"result":{"id":"create:andesite_alloy","count":1}}"#;
+        let again: Value = serde_json::from_str(&with_type(typed, "minecraft:crafting_shaped"))
+            .unwrap_or(Value::Null);
+        assert_eq!(again, serde_json::from_str(typed).unwrap_or(Value::Null));
+    }
 }

@@ -275,8 +275,13 @@ pub(crate) fn load(path: &Path) -> Result<Profile, String> {
 
 /// A recipe of the dump's `recipes`, the way the server uses it.
 pub(crate) enum ModdedRecipe {
-    /// A vanilla serializer's recipe, as the JSON the client would load.
-    Json { id: String, json: String },
+    /// A vanilla serializer's recipe: the JSON its serializer wrote, which
+    /// has no `type` of its own, and that serializer's id.
+    Json {
+        id: String,
+        serializer: String,
+        json: String,
+    },
     /// A mod's own serializer: the client's bytes for `CUpdateRecipes`.
     Forwarded {
         id: String,
@@ -292,6 +297,7 @@ fn other_recipes(dump: &Dump) -> Box<[ModdedRecipe]> {
             if let Some(json) = &recipe.json {
                 return Some(ModdedRecipe::Json {
                     id: recipe.id.clone(),
+                    serializer: recipe.serializer.clone(),
                     json: json.clone(),
                 });
             }
