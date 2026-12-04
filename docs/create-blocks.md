@@ -20,7 +20,7 @@ Ports live in `crates/pumpkin-core/src/mods/create/` (kinetics in `kinetics/`, c
 | Rotational networks | 22 | 11 | 0 | 11 | 0 |
 | Generators | 26 | 0 | 0 | 26 | 0 |
 | Kinetic actors and machines | 17 | 5 | 0 | 12 | 0 |
-| Contraptions | 40 | 6 | 17 | 17 | 0 |
+| Contraptions | 40 | 7 | 17 | 16 | 0 |
 | Item logistics | 55 | 0 | 0 | 55 | 0 |
 | Fluids | 13 | 0 | 0 | 13 | 0 |
 | Redstone and displays | 35 | 8 | 0 | 27 | 0 |
@@ -29,9 +29,9 @@ Ports live in `crates/pumpkin-core/src/mods/create/` (kinetics in `kinetics/`, c
 | Trains | 8 | 0 | 0 | 8 | 0 |
 | Sails | 17 | 17 | 0 | 0 | 0 |
 | Decoration and materials | 374 | 245 | 0 | 0 | 129 |
-| **All** | **643** | **304** | **17** | **193** | **129** |
+| **All** | **643** | **305** | **17** | **192** | **129** |
 
-So 304 blocks do something, 17 do part of it (the seats, on a contraption), 193 are waiting, and 129 are pure static full blocks.
+So 305 blocks do something, 17 do part of it (the seats, on a contraption), 192 are waiting, and 129 are pure static full blocks.
 
 ## Rotational networks
 
@@ -85,7 +85,7 @@ Create's moving assemblies. The largest system: blocks are gathered into an enti
 |:--|:--|:--|:--|
 | `mechanical_bearing` | turned by its network, takes the contraption in front of it into a `create:stationary_contraption` entity turning about the bearing's axis at `3/10` degrees a tick per RPM, running drill, saw, harvester and plough actors (with stall, breaking, tree felling, crop harvest/replant, tilling, and mounted item storage collection/interaction); placed immediately when the network stops or the bearing breaks, at the movement mode the value box sets | partial | roller and deployer actors, passengers on seats, mounted fluid storage, stabilized sub-contraptions |
 | `windmill_bearing` | assembles its sails on an empty-hand click (needs `minimumWindmillSails` = 8 sail blocks) and generates `clamp(sails / 8, 1, 16)` RPM, direction set on its value box; the network turns the contraption | ported | |
-| `clockwork_bearing` | turns the blocks around it at set angles | inert | contraptions |
+| `clockwork_bearing` | turned by its network, takes the line of blocks in front of it (up to 16) as its hour hand and the next line behind them as its minute hand, two `create:stationary_contraption` entities whose angles follow the world time at `3/10` degrees a tick per RPM; the value box picks the hour hand or both; placed back when the network stops or the bearing breaks | ported | |
 | `mechanical_piston`, `sticky_mechanical_piston`, `piston_extension_pole`, `mechanical_piston_head` | push and pull a line of blocks | inert | contraptions |
 | `rope_pulley`, `rope`, `pulley_magnet`, `elevator_pulley`, `elevator_contact` | move blocks up and down | inert | contraptions |
 | `linear_chassis`, `secondary_linear_chassis` | take the blocks in line with them along, as far as their range, from each end slime or glue made sticky | ported | |
@@ -97,6 +97,13 @@ Create's moving assemblies. The largest system: blocks are gathered into an enti
 | `mechanical_roller` | only acts while on a moving contraption | inert | contraptions |
 | `portable_storage_interface`, `portable_fluid_interface` | pass items or fluids between a contraption and the world | inert | contraptions, logistics |
 | `*_seat` | a click seats the player, or the mob they lead on a leash, on a `create:seat` entity until they sneak; a mob that can sit lands sitting, a dye recolours the seat | partial | on a moving contraption (the seat mapping packets) |
+
+Aeronautics' propellers are not `create:` blocks and are not counted above; they are tracked here because the propeller bearing is a bearing. They live in `contraption/propeller.rs`, and their physics is handed to the sub-level they stand on by `world/sublevel/propeller.rs`. The physics constants are Aeronautics' server config defaults.
+
+| Blocks | What it does | Status | Needs |
+|:--|:--|:--|:--|
+| `aeronautics:wooden_propeller`, `andesite_propeller`, `smart_propeller` | turned from behind (the smart one from the floor or the ceiling it hangs from), spool towards `speed × 3/10` degrees a tick and push their sub-level back along the way they face, by `1.0 × speed × 10/3` less what its own motion through the air takes and by the air pressure; their airflow pushes entities standing in it, sneaking players less; a wrench on the blades flips `reversed`; the smart one swivels with its sub-level's tilt | ported | |
+| `aeronautics:propeller_bearing`, `gyroscopic_propeller_bearing` | takes the sails in front of it, glued or stuck as any contraption, into an `aeronautics:propeller_bearing_contraption` entity (2 sails or more) that turns the slower the more sails there are; thrust `sails^1.5 × speed × 10/3 × 0.2` along its facing, its airflow pushes entities; the value box picks the thrust direction; it stays assembled when its network stops, and an empty-hand click winds it down to where its sails look the same and places them back; the gyroscopic one turns its thrust with its sub-level's tilt, within 12 degrees, unless powered | ported | |
 
 ## Item logistics
 
