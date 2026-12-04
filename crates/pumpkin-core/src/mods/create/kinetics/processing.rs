@@ -99,7 +99,9 @@ impl ProcessingInventory {
 /// Crafting remainders are not kept.
 pub(super) fn apply_recipe(inventory: &mut ProcessingInventory, recipe: &ProcessingRecipe) {
     let rolls = inventory.stacks[0].item_count;
-    inventory.clear();
+    for stack in &mut inventory.stacks {
+        *stack = ItemStack::EMPTY.clone();
+    }
     let mut list: Vec<ItemStack> = Vec::new();
     for _ in 0..rolls {
         for (stack, chance) in &recipe.results {
@@ -154,6 +156,7 @@ mod tests {
     #[test]
     fn a_recipe_turns_every_item_of_the_first_slot_into_results() {
         let recipe = ProcessingRecipe {
+            id: "create:crushing/test",
             kind: "create:crushing",
             ingredients: vec![vec![&Item::COBBLESTONE].into_boxed_slice()].into_boxed_slice(),
             results: vec![(ItemStack::new(1, &Item::GRAVEL), 1.0)].into_boxed_slice(),

@@ -72,6 +72,7 @@ pub fn install_test_profile() {
             block_tags: HashMap::new(),
             entity_tags: HashMap::new(),
             item_tags: HashMap::new(),
+            ..Modded::default()
         });
     });
 }

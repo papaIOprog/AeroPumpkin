@@ -7,8 +7,10 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
+import com.mojang.serialization.JsonOps;
 import com.simibubi.create.content.processing.recipe.ProcessingOutput;
 import com.simibubi.create.content.processing.recipe.ProcessingRecipe;
+import io.netty.buffer.Unpooled;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -17,6 +19,7 @@ import net.minecraft.core.IdMap;
 import net.minecraft.core.Registry;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -26,8 +29,10 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.item.crafting.RecipeManager;
+import net.minecraft.world.item.crafting.RecipeSerializer;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Block;
@@ -57,6 +62,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
@@ -73,7 +79,7 @@ import java.util.Map;
 public final class PumpkinRegistryDump {
     public static final String MODID = "pumpkin_registry_dump";
     /** The layout the Pumpkin server reads; bump it with the file's shape. */
-    private static final int FORMAT = 3;
+    private static final int FORMAT = 4;
     private static final String FILE_NAME = "pumpkin-registry.json";
     private static final Logger LOG = LoggerFactory.getLogger("PumpkinRegistryDump");
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
@@ -193,7 +199,94 @@ public final class PumpkinRegistryDump {
         // Create's processing recipes, the way its machines take them: the
         // game generates them at run time, so they exist only here.
         dump.add("processing", processing(server.getRecipeManager()));
+
+        // Every recipe the mods add or override, in the recipe manager's
+        // order: vanilla's serializers as their JSON, which the server runs,
+        // and any other serializer as the bytes the game itself sends it to
+        // clients with, which the server passes on unchanged.
+        dump.add("recipes", recipes(server));
         return dump;
+    }
+
+    /** The first serializer id past vanilla's: a recipe whose serializer
+     * ids from here is a mod's, as is one a mod registered under its own
+     * namespace. */
+    private static final int VANILLA_RECIPE_SERIALIZERS = 23;
+
+    /** The mods' recipes, in the manager's order: `{id, serializer, json}`
+     * for a vanilla serializer, `{id, serializer, bytes}` (base64 of
+     * `RecipeHolder.STREAM_CODEC`, the recipe id left out) otherwise. */
+    private static JsonElement recipes(MinecraftServer server) {
+        JsonArray recipes = new JsonArray();
+        RecipeManager manager = server.getRecipeManager();
+        Registry<RecipeSerializer<?>> serializers = BuiltInRegistries.RECIPE_SERIALIZER;
+        RegistryFriendlyByteBuf buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), server.registryAccess());
+        for (RecipeHolder<?> holder : manager.getAllRecipesFor(RecipeType.CRAFTING)) {
+            write(holder, serializers, buffer, recipes);
+        }
+        for (RecipeType<?> type : BuiltInRegistries.RECIPE_TYPE) {
+            if (type == RecipeType.CRAFTING) {
+                continue;
+            }
+            for (RecipeHolder<?> holder : allOf(manager, type)) {
+                write(holder, serializers, buffer, recipes);
+            }
+        }
+        return recipes;
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private static Collection<RecipeHolder<?>> allOf(RecipeManager manager, RecipeType<?> type) {
+        return (Collection) manager.getAllRecipesFor((RecipeType) type);
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private static void write(
+        RecipeHolder<?> holder, Registry<RecipeSerializer<?>> serializers, RegistryFriendlyByteBuf buffer, JsonArray out
+    ) {
+        Recipe<?> recipe = holder.value();
+        RecipeSerializer<?> serializer = recipe.getSerializer();
+        ResourceLocation serializerId = serializers.getKey(serializer);
+        if (serializerId == null) {
+            return;
+        }
+        boolean vanillaSerializer = serializerId.getNamespace().equals("minecraft")
+            && serializers.getId(serializer) < VANILLA_RECIPE_SERIALIZERS;
+        if (vanillaSerializer && holder.id().getNamespace().equals("minecraft")) {
+            return;
+        }
+        JsonObject json = new JsonObject();
+        json.addProperty("id", holder.id().toString());
+        json.addProperty("serializer", serializerId.toString());
+        if (vanillaSerializer) {
+            JsonElement encoded = jsonOf((RecipeSerializer) serializer, recipe);
+            if (encoded == null) {
+                LOG.warn("could not write recipe {}", holder.id());
+                return;
+            }
+            json.addProperty("json", encoded.toString());
+        } else {
+            buffer.clear();
+            encode((RecipeSerializer) serializer, buffer, recipe);
+            json.addProperty("bytes", Base64.getEncoder().encodeToString(copyOfWritten(buffer)));
+        }
+        out.add(json);
+    }
+
+    /** The recipe as its serializer's JSON, or `null` if it has none (the
+     * crafting specials, which cannot be written). */
+    private static <T extends Recipe<?>> JsonElement jsonOf(RecipeSerializer<T> serializer, Recipe<?> recipe) {
+        return serializer.codec().encoder().encodeStart(JsonOps.INSTANCE, (T) recipe).result().orElse(null);
+    }
+
+    private static <T extends Recipe<?>> void encode(RecipeSerializer<T> serializer, RegistryFriendlyByteBuf buffer, Recipe<?> recipe) {
+        serializer.streamCodec().encode(buffer, (T) recipe);
+    }
+
+    private static byte[] copyOfWritten(RegistryFriendlyByteBuf buffer) {
+        byte[] bytes = new byte[buffer.readableBytes()];
+        buffer.getBytes(0, bytes);
+        return bytes;
     }
 
     /** The processing recipes the loaded mods add, as the server reads them. */

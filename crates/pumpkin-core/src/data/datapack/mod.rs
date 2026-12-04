@@ -176,6 +176,7 @@ impl DatapackManager {
 
         let damage_type_registry = build_damage_type_registry(all_damage_type_defs);
 
+        crate::mods::add_modded_recipes(&mut all_recipes);
         recipe_manager.set_recipes(all_recipes);
         *self
             .loaded_packs

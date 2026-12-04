@@ -21,15 +21,12 @@ impl OwnedRecipeIngredient {
     #[must_use]
     pub fn match_item(&self, item: &Item) -> bool {
         match self {
-            Self::Simple(id) => {
-                let name = format!("minecraft:{}", item.registry_key);
-                name == *id
+            Self::Simple(id) => *id == *item.namespaced_key(),
+            Self::Tagged(tag) => {
+                item.is_tagged_with(tag).unwrap_or(false)
+                    || pumpkin_data::mods::item_in_modded_tag(item, tag)
             }
-            Self::Tagged(tag) => item.is_tagged_with(tag).unwrap_or(false),
-            Self::OneOf(ids) => {
-                let name = format!("minecraft:{}", item.registry_key);
-                ids.contains(&name)
-            }
+            Self::OneOf(ids) => ids.iter().any(|id| *id == *item.namespaced_key()),
         }
     }
 }
@@ -143,6 +140,16 @@ pub struct OwnedSpecialRecipe {
 }
 
 #[derive(Clone, Debug)]
+pub struct OwnedForwardedRecipe {
+    pub id: String,
+    /// The client's `minecraft:recipe_serializer` id, from the pack profile.
+    pub serializer_id: i32,
+    /// What the mod's serializer writes after the id: its recipe, encoded
+    /// by a client of the pack.
+    pub payload: Box<[u8]>,
+}
+
+#[derive(Clone, Debug)]
 pub enum DynamicRecipe {
     Crafting(OwnedCraftingRecipe),
     Cooking(OwnedCookingRecipeType),
@@ -153,6 +160,9 @@ pub enum DynamicRecipe {
     SmithingTransform(OwnedSmithingTransformRecipe),
     SmithingTrim(OwnedSmithingTrimRecipe),
     Special(OwnedSpecialRecipe),
+    /// A mod's own recipe, which the server cannot run but passes on to the
+    /// mod's clients for JEI and the like.
+    Forwarded(OwnedForwardedRecipe),
 }
 
 impl DynamicRecipe {
@@ -176,13 +186,14 @@ impl DynamicRecipe {
             Self::SmithingTransform(recipe) => Some(&recipe.recipe_id),
             Self::SmithingTrim(recipe) => Some(&recipe.recipe_id),
             Self::Special(recipe) => Some(&recipe.recipe_id),
+            Self::Forwarded(recipe) => Some(&recipe.id),
         }
     }
 
     /// Vanilla `Recipe#isSpecial`: no recipe book entry and never unlocked.
     #[must_use]
     pub const fn is_special(&self) -> bool {
-        matches!(self, Self::Special(_))
+        matches!(self, Self::Special(_) | Self::Forwarded(_))
     }
 }
 
@@ -276,11 +287,114 @@ pub fn encode_update_recipes(recipes: &[DynamicRecipe], version: &JavaMinecraftV
             let _ = count_writer.write_slice(&encoded.payload);
         }
     }
+    if *version >= JavaMinecraftVersion::V_1_20_5 {
+        // A pack profile of format 4 forwards its processing recipes as the
+        // clients' own bytes; an older one has the server spell them out.
+        let forwarded: Vec<i32> = recipes
+            .iter()
+            .filter_map(|recipe| match recipe {
+                DynamicRecipe::Forwarded(recipe) => Some(recipe.serializer_id),
+                _ => None,
+            })
+            .collect();
+        for recipe in pumpkin_data::mods::all_processing_recipes() {
+            if let Some(encoded) = encode_standard_processing_recipe(recipe, *version)
+                && !forwarded.contains(&encoded.serializer_id)
+            {
+                count_writer.count += 1;
+                let _ = count_writer.write_string(&encoded.id.to_string());
+                let _ = count_writer.write_var_int(&VarInt(encoded.serializer_id));
+                let _ = count_writer.write_slice(&encoded.payload);
+            }
+        }
+    }
 
     let mut out = Vec::with_capacity(count_writer.buffer.len() + 5);
     let _ = out.write_var_int(&VarInt(count_writer.count));
     let _ = out.write_slice(&count_writer.buffer);
     out
+}
+
+/// Create's item-only `StandardProcessingRecipe` types (zero fluid slots and
+/// `HeatCondition.NONE`): `ProcessingRecipeParams.STREAM_CODEC`.
+const STANDARD_PROCESSING_KINDS: [&str; 7] = [
+    "create:crushing",
+    "create:milling",
+    "create:cutting",
+    "create:pressing",
+    "create:splashing",
+    "create:haunting",
+    "create:sandpaper_polishing",
+];
+
+fn encode_standard_processing_recipe(
+    recipe: &pumpkin_data::mods::ProcessingRecipe,
+    version: JavaMinecraftVersion,
+) -> Option<EncodedRecipe> {
+    if !STANDARD_PROCESSING_KINDS.contains(&recipe.kind) {
+        return None;
+    }
+    let serializer_id = pumpkin_data::mods::recipe_serializer_id(recipe.kind)?;
+    encode_processing_recipe_payload(recipe, serializer_id, version)
+}
+
+/// Mirrors Create's `ProcessingRecipeParams.encode` and `ProcessingOutput.STREAM_CODEC`.
+fn encode_processing_recipe_payload(
+    recipe: &pumpkin_data::mods::ProcessingRecipe,
+    serializer_id: i32,
+    version: JavaMinecraftVersion,
+) -> Option<EncodedRecipe> {
+    if recipe.ingredients.is_empty()
+        || recipe.ingredients.iter().any(|slot| slot.is_empty())
+        || recipe.results.is_empty()
+    {
+        return None;
+    }
+    let id = Identifier::parse(recipe.id).ok()?;
+    let mut payload = Vec::new();
+    // NonNullList<Ingredient>
+    payload
+        .write_var_int(&VarInt(i32::try_from(recipe.ingredients.len()).ok()?))
+        .ok()?;
+    for slot in &recipe.ingredients {
+        payload
+            .write_var_int(&VarInt(i32::try_from(slot.len()).ok()?))
+            .ok()?;
+        for item in slot {
+            ItemStackSerializer::from(ItemStack::new(1, item))
+                .write_with_version(&mut payload, &version)
+                .ok()?;
+        }
+    }
+    // NonNullList<SizedFluidIngredient> (empty)
+    payload.write_var_int(&VarInt(0)).ok()?;
+    // NonNullList<ProcessingOutput>: item id (VarInt), count (i32 BE),
+    // DataComponentPatch (0 added, 0 removed), chance (f32 BE).
+    payload
+        .write_var_int(&VarInt(i32::try_from(recipe.results.len()).ok()?))
+        .ok()?;
+    for (stack, chance) in &recipe.results {
+        payload
+            .write_var_int(&VarInt(i32::from(stack.item.id)))
+            .ok()?;
+        payload.write_i32_be(i32::from(stack.item_count)).ok()?;
+        payload.write_var_int(&VarInt(0)).ok()?;
+        payload.write_var_int(&VarInt(0)).ok()?;
+        payload.write_f32_be(*chance).ok()?;
+    }
+    // NonNullList<FluidStack> (empty)
+    payload.write_var_int(&VarInt(0)).ok()?;
+    // processingDuration (VarInt)
+    payload
+        .write_var_int(&VarInt(i32::try_from(recipe.time).ok()?))
+        .ok()?;
+    // HeatCondition.NONE (ordinal 0)
+    payload.write_var_int(&VarInt(0)).ok()?;
+    Some(EncodedRecipe {
+        id,
+        serializer_id,
+        payload,
+    })
 }
 
 struct EncodedRecipe {
@@ -478,6 +592,14 @@ fn encode_recipe(recipe: &DynamicRecipe, version: JavaMinecraftVersion) -> Optio
                 payload,
             })
         }
+        DynamicRecipe::Forwarded(recipe) => {
+            let id = Identifier::parse(recipe.id.as_str()).ok()?;
+            Some(EncodedRecipe {
+                id,
+                serializer_id: recipe.serializer_id,
+                payload: recipe.payload.to_vec(),
+            })
+        }
     }
 }
 
@@ -510,6 +632,12 @@ fn encode_ingredient(
                     });
             for key in values.into_iter().flatten() {
                 if let Some(item) = Item::from_registry_key(key) {
+                    stacks.push(item);
+                }
+            }
+            // The mods' tags are the pack profile's, by item id.
+            for id in pumpkin_data::mods::item_tag_ids(tag) {
+                if let Some(item) = Item::from_id(*id) {
                     stacks.push(item);
                 }
             }
@@ -682,5 +810,82 @@ mod update_recipes_tests {
         let bytes = encode_update_recipes(&[brewing, bad_result], &JavaMinecraftVersion::V_1_21);
         let mut cursor = std::io::Cursor::new(&bytes);
         assert_eq!(cursor.get_var_int().unwrap(), crate::VarInt(0));
+    }
+
+    #[test]
+    fn encodes_create_processing_recipe_wire_layout() {
+        let recipe = pumpkin_data::mods::ProcessingRecipe {
+            id: "create:crushing/gravel",
+            kind: "create:crushing",
+            ingredients: vec![vec![&Item::GRAVEL].into_boxed_slice()].into_boxed_slice(),
+            results: vec![
+                (ItemStack::new(1, &Item::SAND), 1.0),
+                (ItemStack::new(1, &Item::FLINT), 0.1),
+            ]
+            .into_boxed_slice(),
+            time: 250,
+        };
+        let encoded =
+            encode_processing_recipe_payload(&recipe, 25, JavaMinecraftVersion::V_1_21).unwrap();
+        assert_eq!(encoded.id.to_string(), "create:crushing/gravel");
+        assert_eq!(encoded.serializer_id, 25);
+
+        let mut cursor = std::io::Cursor::new(&encoded.payload);
+        // 1 item ingredient containing 1 stack (gravel, count 1, empty patch)
+        assert_eq!(cursor.get_var_int().unwrap(), ReadVarInt(1));
+        assert_eq!(cursor.get_var_int().unwrap(), ReadVarInt(1));
+        assert_eq!(cursor.get_var_int().unwrap(), ReadVarInt(1));
+        assert_eq!(
+            cursor.get_var_int().unwrap(),
+            ReadVarInt(i32::from(Item::GRAVEL.id))
+        );
+        assert_eq!(cursor.get_var_int().unwrap(), ReadVarInt(0));
+        assert_eq!(cursor.get_var_int().unwrap(), ReadVarInt(0));
+        // 0 fluid ingredients
+        assert_eq!(cursor.get_var_int().unwrap(), ReadVarInt(0));
+        // 2 processing outputs: (item id VarInt, count i32 BE, 0 added, 0 removed, chance f32 BE)
+        assert_eq!(cursor.get_var_int().unwrap(), ReadVarInt(2));
+        assert_eq!(
+            cursor.get_var_int().unwrap(),
+            ReadVarInt(i32::from(Item::SAND.id))
+        );
+        assert_eq!(cursor.get_i32_be().unwrap(), 1);
+        assert_eq!(cursor.get_var_int().unwrap(), ReadVarInt(0));
+        assert_eq!(cursor.get_var_int().unwrap(), ReadVarInt(0));
+        assert!((cursor.get_f32_be().unwrap() - 1.0).abs() < f32::EPSILON);
+        assert_eq!(
+            cursor.get_var_int().unwrap(),
+            ReadVarInt(i32::from(Item::FLINT.id))
+        );
+        assert_eq!(cursor.get_i32_be().unwrap(), 1);
+        assert_eq!(cursor.get_var_int().unwrap(), ReadVarInt(0));
+        assert_eq!(cursor.get_var_int().unwrap(), ReadVarInt(0));
+        assert!((cursor.get_f32_be().unwrap() - 0.1).abs() < 1e-6);
+        // 0 fluid results, duration 250, HeatCondition.NONE (0)
+        assert_eq!(cursor.get_var_int().unwrap(), ReadVarInt(0));
+        assert_eq!(cursor.get_var_int().unwrap(), ReadVarInt(250));
+        assert_eq!(cursor.get_var_int().unwrap(), ReadVarInt(0));
+        assert_eq!(cursor.position() as usize, encoded.payload.len());
+    }
+
+    #[test]
+    fn forwards_a_mods_recipe_byte_for_byte() {
+        let recipe = DynamicRecipe::Forwarded(OwnedForwardedRecipe {
+            id: "create:mechanical_crafting/crushing_wheel".to_string(),
+            serializer_id: 39,
+            payload: vec![0x07, 0x00, 0x00, 0xff].into_boxed_slice(),
+        });
+        let bytes = encode_update_recipes(&[recipe], &JavaMinecraftVersion::V_1_21);
+        let mut cursor = std::io::Cursor::new(&bytes);
+        assert_eq!(cursor.get_var_int().unwrap(), ReadVarInt(1));
+        assert_eq!(
+            cursor.get_str().unwrap().as_ref(),
+            "create:mechanical_crafting/crushing_wheel"
+        );
+        assert_eq!(cursor.get_var_int().unwrap(), ReadVarInt(39));
+        assert_eq!(
+            &bytes[cursor.position() as usize..],
+            &[0x07, 0x00, 0x00, 0xff]
+        );
     }
 }

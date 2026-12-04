@@ -25,8 +25,9 @@ use pumpkin_util::math::vector3::Vector3;
 use serde::Deserialize;
 
 /// The dump formats `tools/pumpkin-registry-dump` writes: 3 adds the
-/// processing recipes, which a server runs without.
-const FORMATS: [u32; 2] = [2, 3];
+/// processing recipes, which a server runs without; 4 every other recipe
+/// the mods add or override.
+const FORMATS: [u32; 3] = [2, 3, 4];
 
 #[derive(Deserialize)]
 struct Dump {
@@ -46,9 +47,23 @@ struct Dump {
     /// The processing recipes of the mods, in the dump's order.
     #[serde(default)]
     processing: Vec<DumpRecipe>,
+    /// The mods' other recipes, in the client's order: a vanilla
+    /// serializer's as JSON, any other as the bytes the client would send.
+    #[serde(default)]
+    recipes: Vec<DumpOtherRecipe>,
     /// The SERVER config files of the pack, by file name.
     #[serde(default, rename = "serverConfigs")]
     server_configs: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct DumpOtherRecipe {
+    id: String,
+    serializer: String,
+    #[serde(default)]
+    json: Option<String>,
+    #[serde(default)]
+    bytes: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -188,11 +203,13 @@ struct DumpEntity {
 }
 
 /// A dump, as the server keeps it: the modded registries, the mods they
-/// show content of, and the server config files their clients expect.
+/// show content of, the server config files their clients expect, and the
+/// mods' recipes.
 pub(crate) struct Profile {
     pub modded: Modded,
     pub namespaces: Box<[String]>,
     pub server_configs: Box<[String]>,
+    pub recipes: Box<[ModdedRecipe]>,
     /// How many of the dump's blocks have more states than a world can
     /// hold; those stay unknown to the server.
     pub unfitted: usize,
@@ -240,6 +257,7 @@ pub(crate) fn load(path: &Path) -> Result<Profile, String> {
             by_id: block_entity_types(&types, &fitted_blocks)?,
         },
         processing: processing(&dump, &items)?,
+        recipe_serializers: recipe_serializers(&dump),
         entities: entities(&dump)?,
         block_tags: tags(&dump, "block", BlockId::new_or_air, BlockId::COUNT)?,
         entity_tags: tags(&dump, "entity_type", |id| id, EntityType::ALL.len() as u16)?,
@@ -249,9 +267,46 @@ pub(crate) fn load(path: &Path) -> Result<Profile, String> {
     Ok(Profile {
         modded,
         namespaces,
+        recipes: other_recipes(&dump),
         server_configs: dump.server_configs.into_boxed_slice(),
         unfitted,
     })
+}
+
+/// A recipe of the dump's `recipes`, the way the server uses it.
+pub(crate) enum ModdedRecipe {
+    /// A vanilla serializer's recipe, as the JSON the client would load.
+    Json { id: String, json: String },
+    /// A mod's own serializer: the client's bytes for `CUpdateRecipes`.
+    Forwarded {
+        id: String,
+        serializer: String,
+        payload: Box<[u8]>,
+    },
+}
+
+fn other_recipes(dump: &Dump) -> Box<[ModdedRecipe]> {
+    dump.recipes
+        .iter()
+        .filter_map(|recipe| {
+            if let Some(json) = &recipe.json {
+                return Some(ModdedRecipe::Json {
+                    id: recipe.id.clone(),
+                    json: json.clone(),
+                });
+            }
+            let payload = base64::Engine::decode(
+                &base64::engine::general_purpose::STANDARD,
+                recipe.bytes.as_deref()?.as_bytes(),
+            )
+            .ok()?;
+            Some(ModdedRecipe::Forwarded {
+                id: recipe.id.clone(),
+                serializer: recipe.serializer.clone(),
+                payload: payload.into_boxed_slice(),
+            })
+        })
+        .collect()
 }
 
 /// The dump's registry `name`, as id and name pairs.
@@ -725,6 +780,7 @@ fn processing(dump: &Dump, items: &Items) -> Result<Vec<ProcessingRecipe>, Strin
             ));
         }
         recipes.push(ProcessingRecipe {
+            id: leaked(&dumped.id),
             kind: leaked(&dumped.kind),
             ingredients: ingredients.into_boxed_slice(),
             results: results.into_boxed_slice(),
@@ -732,6 +788,21 @@ fn processing(dump: &Dump, items: &Items) -> Result<Vec<ProcessingRecipe>, Strin
         });
     }
     Ok(recipes)
+}
+
+/// `minecraft:recipe_serializer` ids from the dump, so `CUpdateRecipes` can
+/// sync Create's processing recipes using the client's exact serializer ids.
+fn recipe_serializers(dump: &Dump) -> HashMap<&'static str, i32> {
+    dump.registries
+        .get("minecraft:recipe_serializer")
+        .map(|registry| {
+            registry
+                .entries
+                .iter()
+                .filter_map(|(id, name)| i32::try_from(*id).ok().map(|id| (leaked(name), id)))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 fn entities(dump: &Dump) -> Result<Entities, String> {
@@ -1254,6 +1325,7 @@ pub(crate) mod tests {
             modded,
             namespaces,
             server_configs,
+            recipes: _,
             unfitted: _,
         } = profile;
         assert_eq!(

@@ -29,6 +29,9 @@ struct Installed {
     config: ModsConfig,
     /// The server config files the pack's clients expect, by file name.
     server_configs: Box<[String]>,
+    /// The mods' recipes, vanilla's serializers as JSON and the rest as
+    /// the bytes their clients take.
+    recipes: Box<[profile::ModdedRecipe]>,
 }
 
 static INSTALLED: OnceLock<Installed> = OnceLock::new();
@@ -88,7 +91,70 @@ pub fn install(config: &ModsConfig) {
         namespaces: profile.namespaces,
         config: config.clone(),
         server_configs: profile.server_configs,
+        recipes: profile.recipes,
     });
+}
+
+/// Adds the mods' recipes to `recipes`, after the data packs'.
+///
+/// A vanilla serializer's recipe becomes one the server runs; a mod's own
+/// becomes the bytes its clients take, which `CUpdateRecipes` passes on. A
+/// data pack's recipe of the same id wins.
+pub fn add_modded_recipes(recipes: &mut Vec<pumpkin_protocol::codec::recipe::DynamicRecipe>) {
+    use pumpkin_protocol::codec::recipe::{DynamicRecipe, OwnedForwardedRecipe};
+
+    let Some(installed) = INSTALLED.get() else {
+        return;
+    };
+    let taken: Vec<String> = recipes
+        .iter()
+        .filter_map(DynamicRecipe::recipe_id)
+        .map(ToOwned::to_owned)
+        .collect();
+    let mut added = 0;
+    let mut forwarded = 0;
+    for recipe in &installed.recipes {
+        if let profile::ModdedRecipe::Json { id, json } = recipe {
+            if taken.iter().any(|taken| taken == id) {
+                continue;
+            }
+            let Some((namespace, path)) = id.split_once(':') else {
+                continue;
+            };
+            if let Some(parsed) =
+                crate::data::datapack::recipe_loader::parse_recipe(namespace, path, json)
+            {
+                recipes.push(parsed);
+                added += 1;
+            } else {
+                warn!("Mods: recipe {id} is of a kind the server cannot run");
+            }
+        } else if let profile::ModdedRecipe::Forwarded {
+            id,
+            serializer,
+            payload,
+        } = recipe
+        {
+            let Some(serializer_id) = pumpkin_data::mods::recipe_serializer_id(serializer) else {
+                warn!(
+                    "Mods: recipe {id} is of serializer {serializer}, which the profile does not list"
+                );
+                continue;
+            };
+            if taken.iter().any(|taken| taken == id) {
+                continue;
+            }
+            recipes.push(DynamicRecipe::Forwarded(OwnedForwardedRecipe {
+                id: id.clone(),
+                serializer_id,
+                payload: payload.clone(),
+            }));
+            forwarded += 1;
+        }
+    }
+    if added + forwarded > 0 {
+        info!("Mods: {added} recipes to run and {forwarded} to pass on to the clients");
+    }
 }
 
 /// Registers the behaviours of the mods' blocks whose ports are

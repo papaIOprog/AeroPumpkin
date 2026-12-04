@@ -51,12 +51,18 @@ pub struct Modded {
     /// The mods' processing recipes, in the dump's order.
     #[cfg(feature = "item")]
     pub processing: Vec<ProcessingRecipe>,
+    /// `minecraft:recipe_serializer` numeric ids by serializer name, for
+    /// sending modded processing recipes in `CUpdateRecipes`.
+    #[cfg(feature = "item")]
+    pub recipe_serializers: HashMap<&'static str, i32>,
 }
 
 /// A mod's processing recipe, Create's crushing, milling and cutting: what
 /// one input turns into, and how long that takes.
 #[cfg(feature = "item")]
 pub struct ProcessingRecipe {
+    /// The recipe's key (`RecipeHolder#id`), e.g. `create:crushing/iron_ore`.
+    pub id: &'static str,
     /// The recipe type, `create:crushing` and the like.
     pub kind: &'static str,
     /// Per slot, the items it takes; the machines read the first.
@@ -394,6 +400,44 @@ pub fn processing_recipes<'a>(
                     .is_some_and(|slot| slot.contains(&item))
         })
     })
+}
+
+/// Every processing recipe loaded from the pack profile, in the dump's order.
+#[cfg(feature = "item")]
+#[must_use]
+pub fn all_processing_recipes() -> &'static [ProcessingRecipe] {
+    MODDED
+        .get()
+        .map_or(&[], |modded| modded.processing.as_slice())
+}
+
+/// The client's `minecraft:recipe_serializer` numeric id for `name`, if the
+/// installed profile has it.
+#[cfg(feature = "item")]
+#[must_use]
+pub fn recipe_serializer_id(name: &str) -> Option<i32> {
+    MODDED
+        .get()
+        .and_then(|modded| modded.recipe_serializers.get(name).copied())
+}
+
+/// The item ids in the installed profile's item tag `tag`
+/// (`namespace:path`), in the dump's order; empty without a profile or the
+/// tag.
+#[cfg(feature = "item")]
+#[must_use]
+pub fn item_tag_ids(tag: &str) -> &'static [u16] {
+    MODDED.get().map_or(&[], |modded| {
+        modded.item_tags.get(tag).map_or(&[], |ids| &ids[..])
+    })
+}
+
+/// Whether `item` is in the installed profile's item tag `tag`
+/// (`namespace:path`); false without a profile.
+#[cfg(feature = "item")]
+#[must_use]
+pub fn item_in_modded_tag(item: &Item, tag: &str) -> bool {
+    item_tag_ids(tag).contains(&item.id)
 }
 
 /// Whether the installed profile puts the entity type in the tag `tag`.
