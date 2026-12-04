@@ -10,6 +10,7 @@ pub mod bearing;
 pub mod chassis;
 pub mod entity;
 pub mod gather;
+pub mod seat;
 pub mod transform;
 
 use pumpkin_data::block_properties::Axis;

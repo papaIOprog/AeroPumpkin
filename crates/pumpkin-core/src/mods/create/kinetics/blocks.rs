@@ -46,6 +46,7 @@ pub const CLUTCH: &str = "create:clutch";
 pub const GEARSHIFT: &str = "create:gearshift";
 pub const GEARBOX: &str = "create:gearbox";
 pub const MOTOR: &str = "create:motor";
+pub const TURNTABLE: &str = "create:turntable";
 
 /// `CStress.setCapacity` on the creative motor.
 const MOTOR_CAPACITY: f32 = 16384.0;
@@ -64,6 +65,7 @@ pub fn create_block_entity(kind: &str, position: BlockPos) -> Option<Arc<dyn Blo
         GEARSHIFT => Some(relay(GEARSHIFT, position, Relay::Gearshift)),
         GEARBOX => Some(relay(GEARBOX, position, Relay::Gearbox)),
         MOTOR => Some(Arc::new(CreativeMotorBlockEntity::new(position))),
+        TURNTABLE => Some(relay(TURNTABLE, position, Relay::Plain)),
         DRILL => Some(Arc::new(BreakingBlockEntity::new(Tool::Drill, position))),
         SAW => Some(Arc::new(BreakingBlockEntity::new(
             Tool::Saw(SawState::new()),
@@ -102,6 +104,7 @@ pub fn block_entity_from_nbt(
         GEARSHIFT => Some(relay_from_nbt(GEARSHIFT, nbt, position, Relay::Gearshift)),
         GEARBOX => Some(relay_from_nbt(GEARBOX, nbt, position, Relay::Gearbox)),
         MOTOR => Some(Arc::new(CreativeMotorBlockEntity::read(nbt, position))),
+        TURNTABLE => Some(relay_from_nbt(TURNTABLE, nbt, position, Relay::Plain)),
         DRILL => Some(Arc::new(BreakingBlockEntity::read(
             Tool::Drill,
             nbt,

@@ -14,6 +14,7 @@ pub mod drill;
 pub mod processing;
 pub mod rotation;
 pub mod saw;
+pub mod turntable;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};

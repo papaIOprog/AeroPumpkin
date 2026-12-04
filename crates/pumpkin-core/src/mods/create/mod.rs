@@ -83,12 +83,14 @@ pub fn register_blocks(blocks: &mut crate::block::registry::BlockRegistry) {
     blocks.register(kinetics::blocks::CreativeMotorBlock);
     blocks.register(kinetics::drill::DrillBlock);
     blocks.register(kinetics::saw::SawBlock);
+    blocks.register(kinetics::turntable::TurntableBlock);
     blocks.register(kinetics::belt::BeltBlock);
     blocks.register(kinetics::crusher::CrushingWheelBlock);
     blocks.register(kinetics::crusher::CrushingWheelControllerBlock);
     blocks.register(contraption::bearing::MechanicalBearingBlock);
     blocks.register(contraption::bearing::WindmillBearingBlock);
     blocks.register(contraption::actors::AttachedActorBlock);
+    blocks.register(contraption::seat::SeatBlock);
     contraption::chassis::register_blocks(blocks);
     decoration::register_blocks(blocks);
     palette::register_blocks(blocks);

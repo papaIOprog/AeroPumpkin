@@ -39,6 +39,8 @@ pub enum Shafts {
     /// Along the axis, where the segment has a shaft: a belt's ends and
     /// pulleys.
     Belt,
+    /// The face below: a turntable.
+    Down,
 }
 
 /// `ICogWheel`.
@@ -62,6 +64,7 @@ impl Rotation {
                 face.to_axis() == self.axis
                     && pumpkin_data::mods::state_prop(state, "part") != Some("middle")
             }
+            Shafts::Down => face == BlockDirection::Down,
         }
     }
 }
@@ -107,6 +110,14 @@ pub fn rotation(block: &Block, state: BlockStateId) -> Option<Rotation> {
             return Some(Rotation {
                 axis: super::belt::axis(state),
                 shafts: Shafts::Belt,
+                cog: Cog::None,
+            });
+        }
+        // `TurntableBlock`: about Y, turned from below.
+        "create:turntable" => {
+            return Some(Rotation {
+                axis: Axis::Y,
+                shafts: Shafts::Down,
                 cog: Cog::None,
             });
         }

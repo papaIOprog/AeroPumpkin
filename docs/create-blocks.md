@@ -19,19 +19,19 @@ Ports live in `crates/pumpkin-core/src/mods/create/` (kinetics in `kinetics/`, c
 |:--|--:|--:|--:|--:|--:|
 | Rotational networks | 22 | 11 | 0 | 11 | 0 |
 | Generators | 26 | 0 | 0 | 26 | 0 |
-| Kinetic actors and machines | 17 | 4 | 0 | 13 | 0 |
-| Contraptions | 40 | 6 | 1 | 33 | 0 |
+| Kinetic actors and machines | 17 | 5 | 0 | 12 | 0 |
+| Contraptions | 40 | 6 | 17 | 17 | 0 |
 | Item logistics | 55 | 0 | 0 | 55 | 0 |
 | Fluids | 13 | 0 | 0 | 13 | 0 |
 | Redstone and displays | 35 | 8 | 0 | 27 | 0 |
 | Processing | 3 | 0 | 0 | 3 | 0 |
-| Utility blocks | 34 | 12 | 0 | 22 | 0 |
+| Utility blocks | 33 | 12 | 0 | 21 | 0 |
 | Trains | 8 | 0 | 0 | 8 | 0 |
 | Sails | 17 | 17 | 0 | 0 | 0 |
-| Decoration and materials | 373 | 245 | 0 | 0 | 128 |
-| **All** | **643** | **303** | **1** | **211** | **128** |
+| Decoration and materials | 374 | 245 | 0 | 0 | 129 |
+| **All** | **643** | **304** | **17** | **193** | **129** |
 
-So 303 blocks do something, 1 does part of it, 211 are waiting, and 128 are pure static full blocks.
+So 304 blocks do something, 17 do part of it (the seats, on a contraption), 193 are waiting, and 129 are pure static full blocks.
 
 ## Rotational networks
 
@@ -66,7 +66,7 @@ The kinetic network is ported (`mods/create/kinetics/`): every block below keeps
 
 | Blocks | What it does | Status | Needs |
 |:--|:--|:--|:--|
-| `turntable` | turns whatever stands on it | inert | network |
+| `turntable` | turned from below, turns whatever stands on it at `3/10` degrees a tick per RPM; a player is turned by their own client | ported | |
 | `mechanical_drill`, `mechanical_saw` | break the block in front while turning and hurt what stands in them; a saw fells the tree it cuts, and upright cuts the items put on it by the `create:cutting` recipes of the profile, going round the matching ones | ported | the recipes come with a dump of the dump tool 1.1.0's Create section (until then it passes a stack on to a belt beyond it, or throws it out); stonecutting on the saw, the drill's cobblestone optimisation, the saw's particles |
 | `deployer` | a hand that uses its item on what is in front | inert | network, item use |
 | `encased_fan`, `nozzle` | push air along, and process items in the stream; the nozzle spreads it | inert | network, entity pushing, processing |
@@ -96,7 +96,7 @@ Create's moving assemblies. The largest system: blocks are gathered into an enti
 | `mechanical_harvester`, `mechanical_plough` | only act while on a moving contraption: the harvester reaps mature crops (replanting one seed), sugar cane, kelp, bamboo, flowers, grass and leaves into mounted storage; the plough tills dirt/grass/path beneath its sweep into farmland and breaks non-solid blocks (snow, tracks) | ported | Farmers' Delight mushrooms |
 | `mechanical_roller` | only acts while on a moving contraption | inert | contraptions |
 | `portable_storage_interface`, `portable_fluid_interface` | pass items or fluids between a contraption and the world | inert | contraptions, logistics |
-| `*_seat` | sit on it, also on contraptions | inert | seat entity |
+| `*_seat` | a click seats the player, or the mob they lead on a leash, on a `create:seat` entity until they sneak; a mob that can sit lands sitting, a dye recolours the seat | partial | on a moving contraption (the seat mapping packets) |
 
 ## Item logistics
 
@@ -147,7 +147,6 @@ Create's moving assemblies. The largest system: blocks are gathered into an enti
 
 | Blocks | What it does | Status | Needs |
 |:--|:--|:--|:--|
-| `experience_block` | stores and gives back experience | inert | experience |
 | `copycat_step`, `copycat_panel`, `copycat_base`, `copycat_bars` | take a solid block material on right-click (`CopycatBlockEntity`), sync `Material`/`Item` NBT, return material on wrench or break | ported | orientation cycling |
 | `andesite_door`, `brass_door`, `copper_door`, `train_door`, `framed_glass_door`, `train_trapdoor`, `framed_glass_trapdoor` | sliding doors (double-door sync, redstone, `visible` animation toggle via `SlidingDoorBlockEntity`) and train/framed-glass trapdoors | ported | |
 | `metal_girder` | connects horizontal/vertical arms to neighbors, encases shafts into `metal_girder_encased_shaft`, and toggles arms with the wrench | ported | |
@@ -179,7 +178,7 @@ Create's moving assemblies. The largest system: blocks are gathered into an enti
 | `*_window`, `*_window_pane`, `framed_glass`, `framed_glass_pane`, `horizontal_framed_glass`, `horizontal_framed_glass_pane`, `vertical_framed_glass`, `vertical_framed_glass_pane`, `tiled_glass`, `tiled_glass_pane` | static |
 | `asurine`, `crimsite`, `limestone`, `ochrum`, `scoria`, `scorchia`, `veridium`, `*_pillar`, `cut_*`, `polished_cut_*`, `small_*_bricks`, `small_*_brick_slab`, `small_*_brick_stairs`, `small_*_brick_wall`, `layered_*` | static |
 | `copper_shingles`, `copper_shingle_slab`, `copper_shingle_stairs`, `copper_tiles`, `copper_tile_slab`, `copper_tile_stairs`, `exposed_copper_*`, `weathered_copper_*`, `oxidized_copper_*`, `waxed_*` | static |
-| `zinc_ore`, `deepslate_zinc_ore`, `raw_zinc_block`, `zinc_block`, `andesite_alloy_block`, `industrial_iron_block`, `weathered_iron_block`, `brass_block`, `rose_quartz_block`, `rose_quartz_tiles`, `small_rose_quartz_tiles`, `cardboard_block`, `bound_cardboard_block` | static |
+| `zinc_ore`, `deepslate_zinc_ore`, `raw_zinc_block`, `zinc_block`, `andesite_alloy_block`, `industrial_iron_block`, `weathered_iron_block`, `brass_block`, `rose_quartz_block`, `rose_quartz_tiles`, `small_rose_quartz_tiles`, `experience_block`, `cardboard_block`, `bound_cardboard_block` | static |
 | `andesite_bars`, `brass_bars`, `copper_bars`, `*_window_pane`, `*_glass_pane` | ported (connects to neighbors) |
 | `andesite_ladder`, `brass_ladder`, `copper_ladder` | ported (wall/hanging survival + click-to-extend) |
 | `andesite_scaffolding`, `brass_scaffolding`, `copper_scaffolding` | ported (unlimited distance + `bottom` state) |
@@ -191,8 +190,7 @@ Create's moving assemblies. The largest system: blocks are gathered into an enti
 
 1. The rest of the rotational networks, which only need what is there: encased cogwheels, sequenced gearshift, rotation speed controller, chain drives, gauges, hand crank and valve handles.
 2. Generators that read the world: water wheels, steam engine with flywheel and powered shaft.
-3. Standalone redstone: seats, experience block.
-4. Kinetic actors: turntable, encased fan and nozzle.
+3. Kinetic actors: deployer, encased fan and nozzle.
 5. Belts and item logistics, then fluids, then processing.
 6. Contraptions, trains and schematics last: each is a system of its own.
 
