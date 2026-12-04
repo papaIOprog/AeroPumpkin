@@ -11,7 +11,6 @@
 use std::sync::Arc;
 
 use pumpkin_data::block_properties::Axis;
-use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_data::{Block, BlockDirection, BlockId, BlockState, BlockStateId, FacingExt, mods};
 use pumpkin_util::GameMode;
@@ -168,7 +167,7 @@ impl BlockBehaviour for SymmetricSailBlock {
             return wrench::use_on(&args);
         }
         let state = args.world.get_block_state_id(args.position);
-        let hit = args.position.to_f64() + args.hit.cursor_pos.to_f64();
+        let hit = hit_in_block(*args.position, *args.hit.cursor_pos);
         if let Some(colour) = dye_colour(args.item_stack) {
             sound_of(args.world, args.position, true);
             dye(
@@ -202,7 +201,7 @@ fn create_sail_on_place(args: &OnPlaceArgs<'_>) -> BlockStateId {
 /// take its canvas, a dye recolours it; the frame has no canvas to dye.
 fn create_sail_use(args: &mut UseWithItemArgs<'_>, frame: bool) -> BlockActionResult {
     let state = args.world.get_block_state_id(args.position);
-    let hit = args.position.to_f64() + args.hit.cursor_pos.to_f64();
+    let hit = hit_in_block(*args.position, *args.hit.cursor_pos);
     if let Some(continued) = continue_sail(args, Sail::Create, &hit) {
         return continued;
     }
@@ -420,6 +419,12 @@ const fn sail_property(family: Sail) -> &'static str {
     }
 }
 
+/// Where on the block the player used the item: the block's corner plus the
+/// cursor, which the client reports relative to the block.
+fn hit_in_block(position: BlockPos, cursor: Vector3<f32>) -> Vector3<f64> {
+    position.0.to_f64() + cursor.to_f64()
+}
+
 /// The sails' neighbours across the way they lie, the one whose block the
 /// dye was used nearest to first:
 /// `IPlacementHelper.orderedByDistanceExceptAxis`.
@@ -526,7 +531,7 @@ mod tests {
         let position = BlockPos(Vector3::new(10, 64, -7));
         // Used towards the block's east and south faces: east first, then
         // south, and never up or down, which lie along the sail.
-        let hit = position.to_f64() + Vector3::new(1.0, 0.2, 0.9);
+        let hit = hit_in_block(position, Vector3::new(1.0, 0.2, 0.9));
         assert_eq!(
             nearest_first(position, hit, Axis::Y),
             [
@@ -536,5 +541,20 @@ mod tests {
                 BlockDirection::West
             ]
         );
+    }
+
+    /// With the cursor relative to the block's corner, as the client sends
+    /// it: a use on the west half of a sail facing north continues it west,
+    /// one high on it continues it above.
+    #[test]
+    fn the_sail_continues_towards_where_the_player_used_it() {
+        let position = BlockPos(Vector3::new(-50, 150, -310));
+        let hit = hit_in_block(position, Vector3::new(0.2, 0.5, 0.9));
+        assert_eq!(
+            nearest_first(position, hit, Axis::Z)[0],
+            BlockDirection::West
+        );
+        let hit = hit_in_block(position, Vector3::new(0.6, 0.9, 0.1));
+        assert_eq!(nearest_first(position, hit, Axis::Z)[0], BlockDirection::Up);
     }
 }
