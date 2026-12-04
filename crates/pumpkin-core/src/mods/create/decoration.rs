@@ -1075,16 +1075,20 @@ impl BlockMetadata for PlacardBlock {
 }
 
 impl BlockBehaviour for PlacardBlock {
+    /// `FaceAttachedHorizontalDirectionalBlock.getStateForPlacement`, with
+    /// Create's floor facing turned around.
     fn on_place(&self, args: OnPlaceArgs<'_>) -> BlockStateId {
-        let horizontal = args
+        // `args.direction` is the clicked face reversed.
+        let clicked_face = args.direction.opposite();
+        let looking = args
             .player
             .get_entity()
             .get_horizontal_facing()
             .to_block_direction();
-        let (face, facing) = match args.direction {
-            BlockDirection::Up => ("floor", horizontal),
-            BlockDirection::Down => ("ceiling", horizontal.opposite()),
-            dir => ("wall", dir),
+        let (face, facing) = match clicked_face {
+            BlockDirection::Up => ("floor", looking.opposite()),
+            BlockDirection::Down => ("ceiling", looking),
+            dir => ("wall", dir.opposite()),
         };
         set_props(
             args.block,
@@ -1636,17 +1640,20 @@ impl BlockMetadata for TrainTrapdoorBlock {
 }
 
 impl BlockBehaviour for TrainTrapdoorBlock {
+    /// `TrapDoorBlock.getStateForPlacement`, which Create's trapdoor keeps.
     fn on_place(&self, args: OnPlaceArgs<'_>) -> BlockStateId {
-        let facing = args.direction.to_horizontal_facing().map_or_else(
-            || {
-                args.player
-                    .get_entity()
-                    .get_horizontal_facing()
-                    .to_block_direction()
-            },
-            |f| f.to_block_direction(),
-        );
-        let half = match args.direction {
+        // `args.direction` is the clicked face reversed.
+        let clicked_face = args.direction.opposite();
+        let facing = match clicked_face.to_horizontal_facing() {
+            Some(facing) => facing.to_block_direction(),
+            None => args
+                .player
+                .get_entity()
+                .get_horizontal_facing()
+                .opposite()
+                .to_block_direction(),
+        };
+        let half = match clicked_face {
             BlockDirection::Up => "bottom",
             BlockDirection::Down => "top",
             _ => {

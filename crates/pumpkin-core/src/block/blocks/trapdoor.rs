@@ -38,10 +38,7 @@ fn toggle_trapdoor(player: &Player, world: &Arc<World>, block_pos: &BlockPos) {
 }
 
 fn can_open_trapdoor(block: &Block) -> bool {
-    if block == &Block::IRON_TRAPDOOR {
-        return false;
-    }
-    true
+    block != &Block::IRON_TRAPDOOR
 }
 
 fn get_sound(block: &Block, open: bool) -> Sound {
@@ -84,19 +81,21 @@ impl BlockBehaviour for TrapDoorBlock {
 
         let powered = block_receives_redstone_power(args.world, args.position);
 
-        let player_facing = args.player.get_entity().get_horizontal_facing();
-
-        // Correct facing logic using Option unwrap
-        let facing = args
-            .direction
-            .to_horizontal_facing()
-            .unwrap_or(player_facing);
+        // `args.direction` is the clicked face reversed, so the face the
+        // player clicked is its opposite.
+        let clicked_face = args.direction.opposite();
+        // Vanilla: the clicked face when it is a side, else the way the
+        // player looks, reversed (`getHorizontalDirection().getOpposite()`).
+        let facing = match clicked_face.to_horizontal_facing() {
+            Some(facing) => facing,
+            None => args.player.get_entity().get_horizontal_facing().opposite(),
+        };
 
         trapdoor_props.facing = facing;
 
-        trapdoor_props.half = match args.direction {
-            BlockDirection::Up => Half::Top,
-            BlockDirection::Down => Half::Bottom,
+        trapdoor_props.half = match clicked_face {
+            BlockDirection::Up => Half::Bottom,
+            BlockDirection::Down => Half::Top,
             _ => match args.use_item_on.cursor_pos.y {
                 0.0..0.5 => Half::Bottom,
                 _ => Half::Top,

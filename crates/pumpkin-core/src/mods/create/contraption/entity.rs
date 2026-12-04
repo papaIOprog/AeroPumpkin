@@ -10,7 +10,7 @@
 use std::any::Any;
 use std::sync::{Arc, Mutex, RwLock};
 
-use pumpkin_data::block_properties::Axis;
+use pumpkin_data::block_properties::{Axis, ChestLikeProperties, ChestType};
 use pumpkin_data::block_rotation::Rotation;
 use pumpkin_data::damage::DamageType;
 use pumpkin_data::entity::EntityType;
@@ -20,7 +20,7 @@ use pumpkin_data::mods;
 use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_data::tag::{self, Taggable};
 use pumpkin_data::tracked_data::{TrackedData, TrackedId};
-use pumpkin_data::{Block, BlockDirection, BlockState, BlockStateId};
+use pumpkin_data::{Block, BlockDirection, BlockState, BlockStateId, HorizontalFacingExt};
 use pumpkin_inventory::double::DoubleInventory;
 use pumpkin_inventory::generic_container_screen_handler::{
     create_generic_3x3, create_generic_9x3, create_generic_9x6,
@@ -247,6 +247,16 @@ enum ChestHalf {
 
 impl ChestHalf {
     fn from_state(state: BlockStateId) -> Option<(Self, BlockDirection)> {
+        let block = Block::from_state_id(state);
+        if block == &Block::CHEST || block == &Block::TRAPPED_CHEST {
+            let props = ChestLikeProperties::from_state_id(state);
+            let half = match props.r#type {
+                ChestType::Single => Self::Single,
+                ChestType::Left => Self::Left,
+                ChestType::Right => Self::Right,
+            };
+            return Some((half, props.facing.to_block_direction()));
+        }
         let props = mods::state_props(state);
         let kind = props.iter().find(|(k, _)| *k == "type")?.1;
         let facing = props
@@ -1024,9 +1034,16 @@ fn storage_to_open(
         ));
     };
     let other_local = BlockPos(local_pos.0 + half.connected_towards(facing).to_offset());
-    // `getOtherHalf`: the other half faces the same way and is the opposite type.
+    let clicked_block = data
+        .blocks
+        .iter()
+        .find(|entry| entry.local_pos == local_pos)
+        .map(|entry| Block::from_state_id(entry.state_id).id);
+    // `getOtherHalf`: the other half is the same chest block, faces the same
+    // way, and is the opposite type.
     let other_half = data.blocks.iter().any(|entry| {
         entry.local_pos == other_local
+            && Some(Block::from_state_id(entry.state_id).id) == clicked_block
             && ChestHalf::from_state(entry.state_id).is_some_and(|(other, other_facing)| {
                 other == half.opposite() && other_facing == facing
             })
@@ -1838,5 +1855,81 @@ mod tests {
             t.apply_pos(BlockPos(Vector3::new(0, 0, 2))),
             BlockPos(Vector3::new(-2, 64, 0))
         );
+    }
+
+    #[test]
+    fn vanilla_double_chest_on_contraption_opens_as_54_slots() -> Result<(), &'static str> {
+        use pumpkin_data::block_properties::HorizontalFacing;
+        let mut left_props = ChestLikeProperties::default(&Block::CHEST);
+        left_props.facing = HorizontalFacing::North;
+        left_props.r#type = ChestType::Left;
+        let left_state = left_props.to_state_id(&Block::CHEST);
+
+        let mut right_props = ChestLikeProperties::default(&Block::CHEST);
+        right_props.facing = HorizontalFacing::North;
+        right_props.r#type = ChestType::Right;
+        let right_state = right_props.to_state_id(&Block::CHEST);
+
+        assert_eq!(
+            ChestHalf::from_state(left_state),
+            Some((ChestHalf::Left, BlockDirection::North))
+        );
+        assert_eq!(
+            ChestHalf::from_state(right_state),
+            Some((ChestHalf::Right, BlockDirection::North))
+        );
+
+        let left_pos = BlockPos(Vector3::new(0, 0, 0));
+        let right_pos = BlockPos(Vector3::new(1, 0, 0)); // North.rotate_clockwise() == East
+        let left_inv = Arc::new(MountedInventory {
+            local_pos: left_pos,
+            title: "Chest".to_owned(),
+            open_sound: Sound::BlockChestOpen,
+            items: RwLock::new(vec![ItemStack::EMPTY.clone(); 27]),
+        });
+        let right_inv = Arc::new(MountedInventory {
+            local_pos: right_pos,
+            title: "Chest".to_owned(),
+            open_sound: Sound::BlockChestOpen,
+            items: RwLock::new(vec![ItemStack::EMPTY.clone(); 27]),
+        });
+        let data = ContraptionData {
+            controller_pos: BlockPos::ZERO,
+            anchor: BlockPos::ZERO,
+            facing: BlockDirection::Up,
+            rotation_axis: Axis::Y,
+            angle: 0.0,
+            prev_angle: 0.0,
+            angle_delta: 0.0,
+            stalled: false,
+            disassembled: false,
+            blocks: vec![
+                ContraptionBlock {
+                    local_pos: left_pos,
+                    state_id: left_state,
+                    nbt: None,
+                    update_tag: None,
+                },
+                ContraptionBlock {
+                    local_pos: right_pos,
+                    state_id: right_state,
+                    nbt: None,
+                    update_tag: None,
+                },
+            ],
+            actors: Vec::new(),
+            storages: vec![left_inv, right_inv],
+            seats: Vec::new(),
+            glue: Vec::new(),
+            bounds: [0.0; 6],
+            sail_blocks: 0,
+        };
+        let (inv, title, _) = storage_to_open(&data, left_pos).ok_or("left half opens")?;
+        assert_eq!(inv.size(), 54);
+        assert_eq!(title, "Large Chest");
+        let (inv2, title2, _) = storage_to_open(&data, right_pos).ok_or("right half opens")?;
+        assert_eq!(inv2.size(), 54);
+        assert_eq!(title2, "Large Chest");
+        Ok(())
     }
 }

@@ -574,6 +574,33 @@ fn preferred_axis(world: &World, position: &BlockPos) -> Option<Axis> {
     preferred
 }
 
+/// `DirectionalKineticBlock.getStateForPlacement`: faces away from the one
+/// shaft beside it (so its back shaft meets it); without one, faces towards
+/// the player (`getNearestLookingDirection().getOpposite()`), or away when
+/// sneaking.
+pub(in crate::mods::create) fn directional_kinetic_on(args: &OnPlaceArgs<'_>) -> BlockStateId {
+    let sneaking = args.player.get_entity().is_sneaking();
+    let facing = match preferred_facing(args.world, args.position) {
+        Some(side) if !sneaking => side.opposite(),
+        _ => {
+            let nearest =
+                args.player.get_entity().get_entity_facing_order()[0].to_block_direction();
+            if sneaking {
+                nearest
+            } else {
+                nearest.opposite()
+            }
+        }
+    };
+    with(
+        args.block,
+        args.block.default_state.id,
+        "facing",
+        direction_name(facing),
+    )
+    .unwrap_or(args.block.default_state.id)
+}
+
 /// `DirectionalKineticBlock.getPreferredFacing`: the one side the shafts
 /// beside `position` face, when they all lie on one axis.
 pub(in crate::mods::create) fn preferred_facing(
@@ -1106,29 +1133,20 @@ impl BlockMetadata for CreativeMotorBlock {
 }
 
 impl BlockBehaviour for CreativeMotorBlock {
-    /// `getStateForPlacement`: facing the shaft beside it, or the other
-    /// way from the way the player looks.
+    /// `CreativeMotorBlock.getStateForPlacement`: its front IS the shaft, so
+    /// it faces the preferred shaft directly, else `super.getStateForPlacement`.
     fn on_place(&self, args: OnPlaceArgs<'_>) -> BlockStateId {
-        let entity = args.player.get_entity();
-        let sneaking = entity.is_sneaking();
-        let facing = match preferred_facing(args.world, args.position) {
-            Some(side) if !sneaking => side,
-            _ => {
-                let nearest = entity.get_entity_facing_order()[0].to_block_direction();
-                if sneaking {
-                    nearest
-                } else {
-                    nearest.opposite()
-                }
-            }
-        };
-        with(
-            args.block,
-            args.block.default_state.id,
-            "facing",
-            direction_name(facing),
-        )
-        .unwrap_or(args.block.default_state.id)
+        let sneaking = args.player.get_entity().is_sneaking();
+        if !sneaking && let Some(side) = preferred_facing(args.world, args.position) {
+            return with(
+                args.block,
+                args.block.default_state.id,
+                "facing",
+                direction_name(side),
+            )
+            .unwrap_or(args.block.default_state.id);
+        }
+        directional_kinetic_on(&args)
     }
 
     /// `KineticScrollValueBehaviour.setValueSettings`: the value box sets the

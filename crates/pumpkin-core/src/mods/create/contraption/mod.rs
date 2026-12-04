@@ -28,17 +28,6 @@ pub(super) fn facing_of(state: BlockStateId) -> Option<BlockDirection> {
     mods::state_prop(state, "facing").and_then(direction)
 }
 
-pub(super) const fn direction_name(direction: BlockDirection) -> &'static str {
-    match direction {
-        BlockDirection::Up => "up",
-        BlockDirection::Down => "down",
-        BlockDirection::North => "north",
-        BlockDirection::South => "south",
-        BlockDirection::West => "west",
-        BlockDirection::East => "east",
-    }
-}
-
 fn direction(value: &str) -> Option<BlockDirection> {
     Some(match value {
         "up" => BlockDirection::Up,

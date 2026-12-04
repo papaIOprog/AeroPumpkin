@@ -9,7 +9,6 @@
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
-use pumpkin_data::FacingExt;
 use pumpkin_data::{BlockDirection, BlockId, BlockStateId};
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_util::math::position::BlockPos;
@@ -429,22 +428,7 @@ impl BlockMetadata for MechanicalBearingBlock {
 impl BlockBehaviour for MechanicalBearingBlock {
     /// `DirectionalKineticBlock.getStateForPlacement`.
     fn on_place(&self, args: OnPlaceArgs<'_>) -> BlockStateId {
-        let entity = args.player.get_entity();
-        let sneaking = entity.is_sneaking();
-        let facing = match kinetics::blocks::preferred_facing(args.world, args.position) {
-            Some(side) if !sneaking => side,
-            _ => {
-                let nearest = entity.get_entity_facing_order()[0].to_block_direction();
-                if sneaking {
-                    nearest
-                } else {
-                    nearest.opposite()
-                }
-            }
-        };
-        pumpkin_data::mods::state_with(args.block, &[("facing", super::direction_name(facing))])
-            .unwrap_or(args.block.default_state)
-            .id
+        kinetics::blocks::directional_kinetic_on(&args)
     }
 
     fn placed(&self, args: PlacedArgs<'_>) {
