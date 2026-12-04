@@ -644,6 +644,10 @@ pub fn initialize(world: &Arc<World>, entity: &Arc<dyn BlockEntity>) {
         if now.source.is_none() || generated > now.speed {
             update_generated_rotation(world, entity);
         }
+    } else if saved.speed != 0.0 {
+        // `attachKinetics` ends in `onSpeedChanged`, from a standstill: a
+        // bearing that loads into a turning network assembles.
+        on_speed_changed(world, entity, 0.0);
     }
 }
 
