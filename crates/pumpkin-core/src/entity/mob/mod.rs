@@ -1311,6 +1311,29 @@ pub trait Mob: EntityBase + Send + Sync {
         false
     }
 
+    fn is_on_fire(&self) -> bool {
+        self.get_entity().is_on_fire()
+    }
+
+    /// Brightness at the eyes, from 0 to 1.
+    fn get_light_level_dependent_magic_value(&self) -> f32 {
+        let entity = self.get_entity();
+        entity
+            .world
+            .load()
+            .get_light_level_dependent_magic_value(&entity.get_eye_pos().to_block_pos())
+    }
+
+    /// Vanilla `Monster.updateNoActionTime`: bright light speeds up a monster's random despawn.
+    fn update_no_action_time(&self) {
+        if self.is_monster_class() && self.get_light_level_dependent_magic_value() > 0.5 {
+            self.get_mob_entity()
+                .living_entity
+                .no_action_time
+                .fetch_add(2, Relaxed);
+        }
+    }
+
     fn mob_can_freeze(&self) -> bool {
         true
     }
@@ -2467,9 +2490,19 @@ pub trait Mob: EntityBase + Send + Sync {
         self.get_entity().entity_type.experience_reward
     }
 
+    /// Vanilla `instanceof Monster`. No ageable mob is one, which keeps zombie horses
+    /// and camel husks out despite their category. Monster category mobs that extend
+    /// `Mob` or `AbstractGolem` instead (ghast, phantom, shulker, ender dragon, slimes)
+    /// override this.
+    fn is_monster_class(&self) -> bool {
+        self.as_ageable().is_none()
+            && self.get_entity().entity_type.category == &pumpkin_data::entity::MobCategory::MONSTER
+    }
+
+    /// Vanilla `shouldDropLoot`: monsters ignore the baby check.
     fn should_drop_loot(&self) -> bool {
         let living = &self.get_mob_entity().living_entity;
-        if self.get_entity().entity_type.category == &pumpkin_data::entity::MobCategory::MONSTER {
+        if self.is_monster_class() {
             living
                 .entity
                 .world
@@ -2484,8 +2517,7 @@ pub trait Mob: EntityBase + Send + Sync {
     }
 
     fn should_drop_experience(&self) -> bool {
-        self.get_entity().entity_type.category == &pumpkin_data::entity::MobCategory::MONSTER
-            || self.get_mob_entity().living_entity.should_drop_experience()
+        self.is_monster_class() || self.get_mob_entity().living_entity.should_drop_experience()
     }
 
     fn mob_get_component(

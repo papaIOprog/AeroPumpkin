@@ -1687,6 +1687,7 @@ impl LivingEntity {
     fn tick_movement(&self, caller: &dyn EntityBase) {
         if let Some(mob) = caller.get_mob() {
             mob.before_mob_ai_step();
+            mob.update_no_action_time();
         }
         if self.jumping_cooldown.load(Relaxed) != 0 {
             self.jumping_cooldown.fetch_sub(1, Relaxed);
@@ -2558,12 +2559,7 @@ impl LivingEntity {
                 tool,
                 is_raining: Some(is_raining),
                 is_thundering: Some(is_thundering),
-                is_on_fire: Some(
-                    self.entity
-                        .fire_ticks
-                        .load(std::sync::atomic::Ordering::Relaxed)
-                        > 0,
-                ),
+                is_on_fire: Some(dyn_self.is_on_fire()),
                 ..Default::default()
             };
 

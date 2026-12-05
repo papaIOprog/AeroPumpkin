@@ -264,6 +264,10 @@ impl CustomSound for SlimeEntity {
 }
 
 impl Mob for SlimeEntity {
+    fn is_monster_class(&self) -> bool {
+        false
+    }
+
     fn should_despawn_in_peaceful(&self) -> bool {
         self.get_size() > 0
     }

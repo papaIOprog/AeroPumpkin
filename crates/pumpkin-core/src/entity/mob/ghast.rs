@@ -107,6 +107,10 @@ impl GhastEntity {
 }
 
 impl Mob for GhastEntity {
+    fn is_monster_class(&self) -> bool {
+        false
+    }
+
     fn get_mob_entity(&self) -> &MobEntity {
         &self.mob_entity
     }

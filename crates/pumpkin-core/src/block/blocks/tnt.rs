@@ -163,7 +163,7 @@ impl BlockBehaviour for TNTBlock {
     }
 
     fn on_projectile_hit(&self, args: OnProjectileHitArgs<'_>) {
-        if args.projectile.get_entity().is_on_fire() {
+        if args.projectile.is_on_fire() {
             Self::prime(args.world, args.position);
         }
     }

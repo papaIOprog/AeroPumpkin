@@ -38,7 +38,7 @@ impl ItemBehaviour for HoneyCombItem {
         _server: &Server,
     ) -> BlockActionResult {
         let world = player.world();
-        if try_wax_block(&world, location, block) {
+        if try_wax_block(&world, Some(player), location, block) {
             item.decrement_unless_creative(player.gamemode.load(), 1);
             BlockActionResult::Success
         } else {
@@ -52,8 +52,13 @@ impl ItemBehaviour for HoneyCombItem {
 }
 
 /// Waxes the block at `location` if it has a waxed equivalent, emitting the wax
-/// particles and sound on success.
-pub(crate) fn try_wax_block(world: &Arc<World>, location: BlockPos, block: &Block) -> bool {
+/// particles on success. `source` is the player whose client already played them.
+pub(crate) fn try_wax_block(
+    world: &Arc<World>,
+    source: Option<&Player>,
+    location: BlockPos,
+    block: &Block,
+) -> bool {
     let Some(replacement) = get_waxed_equivalent(block.id) else {
         return false;
     };
@@ -76,7 +81,7 @@ pub(crate) fn try_wax_block(world: &Arc<World>, location: BlockPos, block: &Bloc
     };
 
     world.set_block_state(&location, new_state_id, BlockFlags::NOTIFY_ALL);
-    world.sync_world_event(WorldEvent::ParticlesWaxOn, location, 0);
+    world.sync_world_event_from(source, WorldEvent::ParticlesWaxOn, location, 0);
     true
 }
 

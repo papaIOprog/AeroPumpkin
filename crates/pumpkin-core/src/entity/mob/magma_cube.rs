@@ -61,6 +61,14 @@ impl CustomSound for MagmaCubeEntity {
 }
 
 impl Mob for MagmaCubeEntity {
+    fn get_light_level_dependent_magic_value(&self) -> f32 {
+        1.0
+    }
+
+    fn is_monster_class(&self) -> bool {
+        false
+    }
+
     fn should_despawn_in_peaceful(&self) -> bool {
         self.slime.get_size() > 0
     }

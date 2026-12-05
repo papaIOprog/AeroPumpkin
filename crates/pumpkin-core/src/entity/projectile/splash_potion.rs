@@ -54,17 +54,12 @@ impl SplashPotionEntity {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         *write = item_stack;
     }
-
-    pub fn hurts_water_sensitive_entities(&self) -> bool {
-        let stack = self
-            .item_stack
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        is_water_potion(&stack)
-    }
 }
 
-fn is_water_potion(stack: &ItemStack) -> bool {
+const SPLASH_RANGE_SQ: f64 = 16.0;
+
+/// Vanilla `PotionContents.is(Potions.WATER)`.
+pub(crate) fn is_water_potion(stack: &ItemStack) -> bool {
     stack
         .get_data_component::<pumpkin_data::data_component_impl::PotionContentsImpl>()
         .and_then(|pc| pc.potion_id)
@@ -115,6 +110,53 @@ fn extinguish_fire(world: &Arc<crate::world::World>, hit_pos: Vector3<f64>) {
         let raw_block_id = state_id.to_block_id();
         if raw_block_id == BlockId::FIRE || raw_block_id == BlockId::SOUL_FIRE {
             world.set_block_state(&pos, air_state_id, BlockFlags::NOTIFY_ALL);
+        }
+    }
+}
+
+/// Vanilla `ThrownPotion.applyWater`: a water potion hurts water sensitive entities
+/// and puts out burning ones within splash range.
+pub(crate) fn affect_entities_around(
+    potion: &dyn EntityBase,
+    world: &Arc<crate::world::World>,
+    stack: &ItemStack,
+    owner: Option<&dyn EntityBase>,
+) {
+    if !is_water_potion(stack) {
+        return;
+    }
+    let potion_entity = potion.get_entity();
+    let potion_pos = potion_entity.pos.load();
+    let search_box = potion_entity.bounding_box.load().expand(4.0, 2.0, 4.0);
+    for entity in world.get_all_at_box(&search_box) {
+        if entity.get_living_entity().is_none()
+            || !(entity.is_sensitive_to_water() || entity.is_on_fire())
+            || entity
+                .get_entity()
+                .pos
+                .load()
+                .squared_distance_to_vec(&potion_pos)
+                >= SPLASH_RANGE_SQ
+        {
+            continue;
+        }
+        if entity.is_sensitive_to_water() {
+            entity.damage_with_context(
+                entity.as_ref(),
+                1.0,
+                pumpkin_data::damage::DamageType::INDIRECT_MAGIC,
+                None,
+                Some(potion),
+                owner,
+            );
+        }
+        // Health counts, so a target the water just killed isn't put out.
+        if entity.is_on_fire()
+            && entity
+                .get_living_entity()
+                .is_some_and(crate::entity::living::LivingEntity::is_alive)
+        {
+            entity.extinguish_fire();
         }
     }
 }
@@ -245,30 +287,8 @@ impl EntityBase for SplashPotionEntity {
 
         let search_box = self.get_entity().bounding_box.load().expand(4.0, 2.0, 4.0);
         rehydrate_axolotls_around(&world, &stack, &search_box);
-        if self.hurts_water_sensitive_entities() {
-            let owner = self.thrown.owner.get(&world);
-            let potion_pos = self.get_entity().pos.load();
-            for entity in world.get_all_at_box(&search_box) {
-                if entity.get_living_entity().is_some()
-                    && entity.is_sensitive_to_water()
-                    && entity
-                        .get_entity()
-                        .pos
-                        .load()
-                        .squared_distance_to_vec(&potion_pos)
-                        < 16.0
-                {
-                    entity.damage_with_context(
-                        entity.as_ref(),
-                        1.0,
-                        pumpkin_data::damage::DamageType::INDIRECT_MAGIC,
-                        None,
-                        Some(self),
-                        owner.as_deref(),
-                    );
-                }
-            }
-        }
+        let owner = self.thrown.owner.get(&world);
+        affect_entities_around(self, &world, &stack, owner.as_deref());
 
         // If no effects, just splash (like water bottles)
         if effects.is_empty() {
@@ -432,6 +452,48 @@ mod tests {
         assert_eq!(awkward, (100, 100));
         assert_eq!(water, (1900, 100));
         assert_eq!(lingering_water, (1900, 100));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_water_potion_puts_out_burning_entities_within_splash_range() -> TestResult {
+        let folder = tempfile::tempdir()?;
+        let world = world(&folder);
+        let near = axolotl_at(&world, 2.0, 64.0);
+        let far = axolotl_at(&world, 9.0, 64.0);
+        let light = |axolotl: &Arc<AxolotlEntity>| {
+            axolotl.get_entity().fire_ticks.store(100, Ordering::Relaxed);
+        };
+        let fire =
+            |axolotl: &Arc<AxolotlEntity>| axolotl.get_entity().fire_ticks.load(Ordering::Relaxed);
+        let throw = |stack: ItemStack| {
+            let potion = SplashPotionEntity::new(Entity::new(
+                world.clone(),
+                Vector3::new(0.0, 64.0, 0.0),
+                &EntityType::POTION,
+            ));
+            *potion
+                .item_stack
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = stack;
+            potion.on_hit(crate::entity::projectile::ProjectileHit::Block {
+                pos: BlockPos(Vector3::new(0, 63, 0)),
+                face: pumpkin_data::BlockDirection::Up,
+                hit_pos: Vector3::new(0.0, 64.0, 0.0),
+                normal: Vector3::new(0.0, 1.0, 0.0),
+            });
+        };
+
+        light(&near);
+        light(&far);
+        throw(potion_stack(&Potion::AWKWARD));
+        let awkward = (fire(&near), fire(&far));
+        throw(potion_stack(&Potion::WATER));
+        let water = (fire(&near), fire(&far));
+        world.level.shutdown().await;
+
+        assert_eq!(awkward, (100, 100));
+        assert_eq!(water, (0, 100));
         Ok(())
     }
 }

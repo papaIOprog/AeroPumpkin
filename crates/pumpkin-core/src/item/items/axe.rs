@@ -42,10 +42,10 @@ impl ItemBehaviour for AxeItem {
 
         if let Some(result) = AXE.transform(block, current_state_id, face, &get_block) {
             if let Some(sound) = result.entry.sound {
-                world.play_sound(sound, SoundCategory::Blocks, &location.to_f64());
+                world.play_block_sound_expect(player, sound, SoundCategory::Blocks, location);
             }
             if let Some(particle) = result.entry.particle {
-                world.sync_world_event(particle, location, 0);
+                world.sync_world_event_from(Some(player), particle, location, 0);
             }
 
             if block.has_tag(&tag::Block::MINECRAFT_DOORS) {

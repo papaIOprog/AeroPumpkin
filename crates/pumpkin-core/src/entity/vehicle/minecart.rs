@@ -12,7 +12,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use rand::RngExt;
 
 use crate::{
-    entity::{Entity, EntityBase, living::LivingEntity, player::Player},
+    entity::{
+        Entity, EntityBase, living::LivingEntity, player::Player, projectile::is_abstract_arrow,
+    },
     server::Server,
 };
 use pumpkin_data::Block;
@@ -869,19 +871,20 @@ impl EntityBase for MinecartEntity {
         damage_type: DamageType,
         _position: Option<Vector3<f64>>,
         source: Option<&dyn EntityBase>,
-        cause: Option<&dyn EntityBase>,
+        _cause: Option<&dyn EntityBase>,
     ) -> bool {
         let creative = source
             .and_then(EntityBase::get_player)
             .is_some_and(|player| player.gamemode.load() == GameMode::Creative);
 
+        // Vanilla `MinecartTNT.hurt`: a burning arrow sets the cart off, and the arrow's
+        // speed powers the blast.
         if let MinecartKind::Tnt(minecart) = &self.kind
-            && damage_type == DamageType::ARROW
-            && self.vehicle.entity.fire_ticks.load(Ordering::Relaxed) > 0
+            && let Some(arrow) = source.filter(|source| {
+                is_abstract_arrow(source.get_entity().entity_type) && source.is_on_fire()
+            })
         {
-            let projectile_speed_squared = cause
-                .map(|entity| entity.get_entity().velocity.load().length_squared())
-                .unwrap_or_default();
+            let projectile_speed_squared = arrow.get_entity().velocity.load().length_squared();
             minecart.explode(&self.vehicle.entity, projectile_speed_squared);
             if self.vehicle.entity.is_removed() {
                 return true;

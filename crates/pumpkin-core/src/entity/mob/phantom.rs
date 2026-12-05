@@ -137,6 +137,10 @@ impl PhantomEntity {
 }
 
 impl Mob for PhantomEntity {
+    fn is_monster_class(&self) -> bool {
+        false
+    }
+
     fn get_mob_entity(&self) -> &MobEntity {
         &self.mob_entity
     }
