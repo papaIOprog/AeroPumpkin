@@ -49,7 +49,7 @@ The kinetic network is ported (`mods/create/kinetics/`): every block below keeps
 | `rotation_speed_controller` | turns the shaft above it at a set speed (scroll value) | inert | network, scroll values |
 | `encased_chain_drive`, `adjustable_chain_gearshift` | relays rotation through a line across gaps; the adjustable one's ratio follows the redstone strength (1:1 to 2:1) | inert | network |
 | `speedometer`, `stressometer` | gauges of the network they sit on | inert | network (only their block entity) |
-| `belt` | a chain of segments between two shafts that carries items and mobs along, hands them to the belt beyond its end or throws them out; dyed, covered by a casing, and a middle segment made a pulley with a shaft | ported | the funnels, depots and chutes that feed a belt or take from it; the belt tunnels; sloped belts carry nothing up, Pumpkin's movement has no step-up; players are moved by their own client |
+| `belt` | a chain of segments between two shafts that carries items and mobs along, hands them to the belt beyond its end or throws them out; dyed, covered by a casing, and a middle segment made a pulley with a shaft; the connector keeps the first shaft on the held stack (`create:belt_first_shaft`, the mod's data components travel with an item), which the client draws its outline from | ported | the funnels, depots and chutes that feed a belt or take from it; the belt tunnels; sloped belts carry nothing up, Pumpkin's movement has no step-up; players are moved by their own client |
 | `chain_conveyor` | moves items up and down | inert | network, item logistics |
 | `creative_motor` | a configurable source (default 16 RPM, max 256) | ported | |
 
@@ -79,7 +79,7 @@ The kinetic network is ported (`mods/create/kinetics/`): every block below keeps
 
 ## Contraptions
 
-Create's moving assemblies. The largest system: blocks are gathered into an entity that is moved, collided and put back. Here a contraption is a sub-level: the bearing gathers the blocks in front of it into one, turns it about its anchor, and places it back at the nearest quarter turn when the network stops, as Create's `StructureTransform` has each block end up.
+Create's moving assemblies. The largest system: blocks are gathered into an entity that is moved, collided and put back. Here a contraption is a sub-level: the bearing gathers the blocks in front of it into one, turns it about its anchor, and places it back at the nearest quarter turn when the network stops, as Create's `StructureTransform` has each block end up. At the end of every tick each non-player entity near one is collided with its blocks, as `ContraptionCollider` does: pushed out of them, and carried along by the surface it stands on (`contraption/collider.rs`); players are left to Create's client, which collides its own.
 
 | Blocks | What it does | Status | Needs |
 |:--|:--|:--|:--|
