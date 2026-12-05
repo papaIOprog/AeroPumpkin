@@ -373,7 +373,7 @@ pub fn check_spawn_rules(
         if !mob::MobEntity::check_monster_spawn_rules(entity_type, world, pos, is_thundering) {
             return false;
         }
-        let mut check_sky_pos = *pos;
+        let mut check_sky_pos = pos.up();
         while world.get_block(&check_sky_pos) == &pumpkin_data::Block::POWDER_SNOW {
             check_sky_pos = check_sky_pos.up();
         }

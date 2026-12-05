@@ -1,3 +1,4 @@
+use pumpkin_data::effect::StatusEffect;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::sound::Sound;
 use pumpkin_util::math::position::BlockPos;
@@ -6,6 +7,7 @@ use std::sync::Arc;
 use crate::entity::{
     Entity,
     mob::{Mob, MobEntity, skeleton::SkeletonEntityBase, spawn::SpawnGroupData},
+    projectile::arrow::ArrowEntity,
 };
 use crate::world::World;
 
@@ -48,6 +50,11 @@ impl Mob for BoggedSkeletonEntity {
 
     fn get_preferred_weapon_type(&self) -> Option<&'static pumpkin_data::tag::Tag> {
         Some(&super::SKELETON_PREFERRED_WEAPONS)
+    }
+
+    fn get_arrow(&self, arrow: ArrowEntity) -> ArrowEntity {
+        // Vanilla `Bogged.getArrow`.
+        super::arrow_with_effect(arrow, &StatusEffect::POISON, 100)
     }
 
     fn get_mob_entity(&self) -> &MobEntity {
