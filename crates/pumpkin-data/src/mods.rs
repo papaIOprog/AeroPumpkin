@@ -55,6 +55,19 @@ pub struct Modded {
     /// sending modded processing recipes in `CUpdateRecipes`.
     #[cfg(feature = "item")]
     pub recipe_serializers: HashMap<&'static str, i32>,
+    /// The item data component types the mods add.
+    #[cfg(feature = "item")]
+    pub data_component_types: DataComponentTypes,
+}
+
+/// The item data component types a mod added to the client's registry.
+#[cfg(feature = "item")]
+#[derive(Default)]
+pub struct DataComponentTypes {
+    /// By network id, as the client's registry gives it; `None` where the
+    /// id names a vanilla type or nothing.
+    pub by_id: Vec<Option<&'static str>>,
+    pub by_name: HashMap<&'static str, u16>,
 }
 
 /// A mod's processing recipe, Create's crushing, milling and cutting: what
@@ -440,6 +453,34 @@ pub fn item_in_modded_tag(item: &Item, tag: &str) -> bool {
     item_tag_ids(tag).contains(&item.id)
 }
 
+/// The name of the mod's item data component type with this network id, as
+/// an item stack on the wire names it; `None` for a vanilla type or without
+/// a profile.
+#[cfg(feature = "item")]
+#[must_use]
+pub fn data_component_type(id: u16) -> Option<&'static str> {
+    MODDED
+        .get()?
+        .data_component_types
+        .by_id
+        .get(usize::from(id))
+        .copied()
+        .flatten()
+}
+
+/// The network id the installed profile gives the item data component type
+/// `name` (`namespace:path`).
+#[cfg(feature = "item")]
+#[must_use]
+pub fn data_component_type_id(name: &str) -> Option<u16> {
+    MODDED
+        .get()?
+        .data_component_types
+        .by_name
+        .get(name)
+        .copied()
+}
+
 /// Whether the installed profile puts the entity type in the tag `tag`.
 #[cfg(feature = "entity_type")]
 #[must_use]
@@ -583,6 +624,11 @@ mod tests {
             },
             block_tags: HashMap::from([("test:sticky".into(), vec![id].into_boxed_slice())]),
             item_tags: HashMap::from([("test:brush".into(), vec![1400].into_boxed_slice())]),
+            #[cfg(feature = "item")]
+            data_component_types: DataComponentTypes {
+                by_id: vec![None, None, None, Some("test:first_shaft")],
+                by_name: HashMap::from([("test:first_shaft", 3)]),
+            },
             ..Modded::default()
         })
         .ok();
@@ -638,5 +684,37 @@ mod tests {
         };
         assert!(item_has_tag(sheet, "test:brush"));
         assert!(!item_has_tag(sheet, "test:none"));
+
+        // A mod's data component is kept by its type's id and written under
+        // the type's name.
+        #[cfg(feature = "item")]
+        {
+            let first_shaft = pumpkin_nbt::tag::NbtTag::IntArray(vec![-50, 150, -318]);
+            let plain = ItemStack::new(1, &Item::COBBLESTONE);
+            let mut belt = plain.clone();
+            assert_eq!(data_component_type(3), Some("test:first_shaft"));
+            assert_eq!(data_component_type(2), None);
+            assert_eq!(data_component_type_id("test:first_shaft"), Some(3));
+            assert_eq!(data_component_type_id("minecraft:custom_data"), None);
+            assert_eq!(belt.get_modded_component(3), None);
+            belt.set_modded_component(3, first_shaft.clone());
+            assert_eq!(belt.get_modded_component(3), Some(&first_shaft));
+            // A stack with the component is not the stack without it.
+            assert!(!belt.are_equal(&plain));
+            assert!(!plain.are_equal(&belt));
+
+            let mut compound = pumpkin_nbt::compound::NbtCompound::new();
+            belt.write_item_stack(&mut compound);
+            let written = compound
+                .get_compound("components")
+                .and_then(|components| components.get("test:first_shaft").cloned());
+            assert_eq!(written, Some(first_shaft));
+            let read = ItemStack::read_item_stack(&compound);
+            assert!(read.is_some_and(|read| read.are_equal(&belt)));
+
+            belt.remove_modded_component(3);
+            assert_eq!(belt.get_modded_component(3), None);
+            assert!(belt.are_equal(&plain));
+        }
     }
 }

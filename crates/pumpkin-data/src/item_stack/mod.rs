@@ -41,10 +41,22 @@ pub struct ItemStack {
     pub item_count: u8,
     pub item: &'static Item,
     pub patch: Vec<(DataComponent, Option<Box<dyn DataComponentImpl>>)>,
+    /// The data components of the types a mod added to the client's registry.
+    /// Vanilla code never reads them: they travel and persist as they are.
+    pub modded: Vec<ModdedComponent>,
 
     // unique ID for Bedrock network; don't serialize
     // Should always be a positive value for non-empty stacks
     pub uid: NonZero<i32>,
+}
+
+/// A data component of a type a mod added to the client's registry: the
+/// type's network id there, and its value as NBT. A `None` value is an
+/// entry that removes the component.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModdedComponent {
+    pub type_id: u16,
+    pub value: Option<NbtTag>,
 }
 
 // impl Hash for ItemStack {
@@ -119,6 +131,7 @@ impl ItemStack {
             item_count,
             item,
             patch: Vec::new(),
+            modded: Vec::new(),
 
             uid: ITEM_STACK_ID_GEN.next_id(),
         }
@@ -134,9 +147,44 @@ impl ItemStack {
             item_count,
             item,
             patch: component,
+            modded: Vec::new(),
 
             uid: ITEM_STACK_ID_GEN.next_id(),
         }
+    }
+
+    /// The value of the mod's data component of the type with this network
+    /// id, where the stack has one.
+    #[must_use]
+    pub fn get_modded_component(&self, type_id: u16) -> Option<&NbtTag> {
+        self.modded
+            .iter()
+            .find(|component| component.type_id == type_id)
+            .and_then(|component| component.value.as_ref())
+    }
+
+    /// Sets the mod's data component of the type with this network id,
+    /// replacing an earlier value or removal of it.
+    pub fn set_modded_component(&mut self, type_id: u16, value: NbtTag) {
+        let component = ModdedComponent {
+            type_id,
+            value: Some(value),
+        };
+        if let Some(found) = self
+            .modded
+            .iter_mut()
+            .find(|component| component.type_id == type_id)
+        {
+            *found = component;
+        } else {
+            self.modded.push(component);
+        }
+    }
+
+    /// Drops the mod's data component of the type with this network id from
+    /// the stack: the item is back to what it holds without it.
+    pub fn remove_modded_component(&mut self, type_id: u16) {
+        self.modded.retain(|component| component.type_id != type_id);
     }
 
     /// Ignore the Bedrock UID for this `ItemStack`.
@@ -148,6 +196,7 @@ impl ItemStack {
             item_count,
             item,
             patch: Vec::new(),
+            modded: Vec::new(),
 
             uid: match NonZero::new(1) {
                 Some(v) => v,
@@ -296,6 +345,7 @@ impl ItemStack {
         item_count: 0,
         item: &Item::AIR,
         patch: Vec::new(),
+        modded: Vec::new(),
 
         uid: NonZero::<i32>::MIN, // white lie - Bedrock `uid` is never sent if the stack is empty
     };
@@ -765,7 +815,12 @@ impl ItemStack {
             }
         }
 
-        true
+        self.modded.len() == other.modded.len()
+            && self.modded.iter().all(|component| {
+                other.modded.iter().any(|other| {
+                    other.type_id == component.type_id && other.value == component.value
+                })
+            })
     }
 
     #[must_use]
@@ -847,6 +902,17 @@ impl ItemStack {
                 tag.put(name.as_str(), NbtCompound::new());
             }
         }
+        // A mod's component goes under its registered name, when the profile knows it.
+        for component in &self.modded {
+            let Some(name) = crate::mods::data_component_type(component.type_id) else {
+                continue;
+            };
+            if let Some(value) = &component.value {
+                tag.put(name, value.clone());
+            } else {
+                tag.put(&format!("!{name}"), NbtCompound::new());
+            }
+        }
 
         // Store custom data like enchantments, display name, etc. would go here
         compound.put_compound("components", tag);
@@ -871,13 +937,23 @@ impl ItemStack {
         // Process any additional data in the components compound
         if let Some(tag) = compound.get_compound("components") {
             for (name, data) in &tag.child_tags {
-                if let Some(name) = name.strip_prefix("!") {
-                    item_stack
-                        .patch
-                        .push((DataComponent::try_from_name(name)?, None));
+                let (removed, name) = match name.strip_prefix('!') {
+                    Some(name) => (true, name),
+                    None => (false, name.as_ref()),
+                };
+                if let Some(id) = DataComponent::try_from_name(name) {
+                    item_stack.patch.push(if removed {
+                        (id, None)
+                    } else {
+                        (id, Some(read_data(id, data)?))
+                    });
+                } else if let Some(type_id) = crate::mods::data_component_type_id(name) {
+                    item_stack.modded.push(ModdedComponent {
+                        type_id,
+                        value: (!removed).then(|| data.clone()),
+                    });
                 } else {
-                    let id = DataComponent::try_from_name(name)?;
-                    item_stack.patch.push((id, Some(read_data(id, data)?)));
+                    return None;
                 }
             }
         }
@@ -925,6 +1001,37 @@ mod tests {
         assert!(!plain.are_items_and_components_equal(&customized));
         assert!(!customized.are_items_and_components_equal(&plain));
         assert!(customized.are_items_and_components_equal(&customized.clone()));
+    }
+
+    #[test]
+    fn a_mods_component_tells_stacks_apart_however_it_is_ordered() {
+        let plain = ItemStack::new(1, &Item::COAL);
+        let mut with_first_shaft = plain.clone();
+        with_first_shaft.modded.push(ModdedComponent {
+            type_id: 66,
+            value: Some(NbtTag::IntArray(vec![-50, 150, -318])),
+        });
+        assert!(!plain.are_equal(&with_first_shaft));
+        assert!(!with_first_shaft.are_equal(&plain));
+
+        let mut other = with_first_shaft.clone();
+        other.modded[0] = ModdedComponent {
+            type_id: 66,
+            value: Some(NbtTag::IntArray(vec![0, 64, 0])),
+        };
+        assert!(!with_first_shaft.are_equal(&other));
+
+        with_first_shaft.modded.push(ModdedComponent {
+            type_id: 67,
+            value: None,
+        });
+        let mut reordered = with_first_shaft.clone();
+        reordered.modded.swap(0, 1);
+        assert!(with_first_shaft.are_equal(&reordered));
+
+        let mut removed_instead = with_first_shaft.clone();
+        removed_instead.modded[0].value = None;
+        assert!(!with_first_shaft.are_equal(&removed_instead));
     }
 
     #[test]

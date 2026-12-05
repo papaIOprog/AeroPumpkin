@@ -1,12 +1,13 @@
 use crate::VarInt;
 use crate::codec::data_component::{DataComponentCodec, deserialize, serialize};
+use crate::codec::modded_component;
 use crate::ser::{NetworkReadExt, NetworkWriteExt, ReadingError, WritingError};
 use pumpkin_data::data_component::DataComponent;
 use pumpkin_data::data_component_impl::{
     CustomDataImpl, CustomNameImpl, DataComponentImpl, ItemNameImpl,
 };
 use pumpkin_data::item::Item;
-use pumpkin_data::item_stack::ItemStack;
+use pumpkin_data::item_stack::{ItemStack, ModdedComponent};
 use pumpkin_nbt::tag::NbtTag;
 use pumpkin_util::text::TextComponent;
 use pumpkin_util::version::JavaMinecraftVersion;
@@ -27,8 +28,113 @@ fn item_component_counts(stack: &ItemStack) -> (u8, u8) {
             to_add += 1;
         }
     }
+    for component in &stack.modded {
+        if component.value.is_none() {
+            to_remove += 1;
+        } else {
+            to_add += 1;
+        }
+    }
 
     (to_add, to_remove)
+}
+
+/// Writes the stack's modded components after its vanilla ones, as
+/// `DataComponentPatch` does: every one it sets, then the type of every one
+/// it removes. A component the profile has no name for is left out; with
+/// `length_prefixed`, as a display's stack has them, each value follows its length.
+fn write_modded_components(
+    stack: &ItemStack,
+    length_prefixed: bool,
+    write: &mut impl NetworkWriteExt,
+) -> Result<(), WritingError> {
+    for component in &stack.modded {
+        let Some(value) = &component.value else {
+            continue;
+        };
+        let Some(name) = pumpkin_data::mods::data_component_type(component.type_id) else {
+            continue;
+        };
+        write.put_var_int(&VarInt(i32::from(component.type_id)))?;
+        if length_prefixed {
+            let mut value_buf = Vec::new();
+            modded_component::write(name, value, &mut value_buf)?;
+            write.put_var_int(&VarInt::from(value_buf.len() as i32))?;
+            write.write_slice(&value_buf)?;
+        } else {
+            modded_component::write(name, value, write)?;
+        }
+    }
+    for component in stack
+        .modded
+        .iter()
+        .filter(|component| component.value.is_none())
+    {
+        if pumpkin_data::mods::data_component_type(component.type_id).is_some() {
+            write.put_var_int(&VarInt(i32::from(component.type_id)))?;
+        }
+    }
+    Ok(())
+}
+
+/// The vanilla data component a wire type id names.
+fn vanilla_component(id_val: i32) -> Result<DataComponent, ReadingError> {
+    let id = u8::try_from(id_val)
+        .ok()
+        .and_then(DataComponent::try_from_id)
+        .ok_or_else(|| ReadingError::Message(format!("Unknown component ID: {id_val}")))?;
+    Ok(id)
+}
+
+/// The mod's data component type a wire type id names, with that id.
+fn modded_component_type(id_val: i32) -> Option<(&'static str, u16)> {
+    let type_id = u16::try_from(id_val).ok()?;
+    let name = pumpkin_data::mods::data_component_type(type_id)?;
+    Some((name, type_id))
+}
+
+/// Reads one component the stack sets off the wire, into the stack's
+/// vanilla `patch` or its `modded` components.
+fn read_added_component(
+    read: &mut impl NetworkReadExt,
+    patch: &mut Vec<(DataComponent, Option<Box<dyn DataComponentImpl>>)>,
+    modded: &mut Vec<ModdedComponent>,
+) -> Result<(), ReadingError> {
+    let id_val = read.get_var_int()?.0;
+    if let Some((name, type_id)) = modded_component_type(id_val) {
+        let value = modded_component::read(name, read)?;
+        modded.push(ModdedComponent {
+            type_id,
+            value: Some(value),
+        });
+        return Ok(());
+    }
+    let id = vanilla_component(id_val)?;
+    let component_impl = if id == DataComponent::CustomData {
+        CustomDataImpl::deserialize(read)?.to_dyn()
+    } else {
+        deserialize(id, read)?
+    };
+    patch.push((id, Some(component_impl)));
+    Ok(())
+}
+
+/// Reads the type of one component the stack removes off the wire.
+fn read_removed_component(
+    read: &mut impl NetworkReadExt,
+    patch: &mut Vec<(DataComponent, Option<Box<dyn DataComponentImpl>>)>,
+    modded: &mut Vec<ModdedComponent>,
+) -> Result<(), ReadingError> {
+    let id_val = read.get_var_int()?.0;
+    if let Some((_, type_id)) = modded_component_type(id_val) {
+        modded.push(ModdedComponent {
+            type_id,
+            value: None,
+        });
+        return Ok(());
+    }
+    patch.push((vanilla_component(id_val)?, None));
+    Ok(())
 }
 
 fn serialize_item_stack_with_id(
@@ -59,6 +165,7 @@ fn serialize_item_stack_with_id(
                     write.put_var_int(&VarInt(i32::from(id.to_id())))?;
                 }
             }
+            write_modded_components(stack, false, write)?;
 
             Ok(())
         }
@@ -127,6 +234,7 @@ fn serialize_length_prefixed_item_stack_with_id(
                     write.put_var_int(&VarInt(i32::from(id.to_id())))?;
                 }
             }
+            write_modded_components(stack, true, write)?;
 
             Ok(())
         }
@@ -145,7 +253,12 @@ fn serialize_item_cost_with_id(
         .patch
         .iter()
         .filter(|(_, data)| data.is_some())
-        .count();
+        .count()
+        + stack
+            .modded
+            .iter()
+            .filter(|component| component.value.is_some())
+            .count();
     let component_count = i32::try_from(component_count)
         .map_err(|_| WritingError::Message("Too many item cost components".into()))?;
 
@@ -158,16 +271,20 @@ fn serialize_item_cost_with_id(
             serialize(*id, data.as_ref(), write)?;
         }
     }
+    for component in stack
+        .modded
+        .iter()
+        .filter(|component| component.value.is_some())
+    {
+        if let (Some(value), Some(name)) = (
+            &component.value,
+            pumpkin_data::mods::data_component_type(component.type_id),
+        ) {
+            write.put_var_int(&VarInt(i32::from(component.type_id)))?;
+            modded_component::write(name, value, write)?;
+        }
+    }
     Ok(())
-}
-
-fn read_component_id(read: &mut impl NetworkReadExt) -> Result<DataComponent, ReadingError> {
-    let id_val = read.get_var_int()?.0;
-    let id_u8 = id_val
-        .try_into()
-        .map_err(|_| ReadingError::Message(format!("Invalid component ID: {id_val}")))?;
-    DataComponent::try_from_id(id_u8)
-        .ok_or_else(|| ReadingError::Message(format!("Unknown component ID: {id_val}")))
 }
 
 fn decode_custom_name(component_data: &[u8]) -> Result<Box<dyn DataComponentImpl>, ReadingError> {
@@ -226,10 +343,14 @@ fn decode_component(
     }
 }
 
+/// Reads one component the stack sets, its value following its length,
+/// into the stack's vanilla `patch` or its `modded` components.
 fn read_length_prefixed_component(
     read: &mut impl NetworkReadExt,
-) -> Result<(DataComponent, Box<dyn DataComponentImpl>), ReadingError> {
-    let id = read_component_id(read)?;
+    patch: &mut Vec<(DataComponent, Option<Box<dyn DataComponentImpl>>)>,
+    modded: &mut Vec<ModdedComponent>,
+) -> Result<(), ReadingError> {
+    let id_val = read.get_var_int()?.0;
     let byte_len = read.get_var_int()?.0;
     let byte_len: usize = byte_len
         .try_into()
@@ -238,18 +359,27 @@ fn read_length_prefixed_component(
         return Err(ReadingError::TooLarge("Component data too large".into()));
     }
 
-    let component_impl = if byte_len <= 256 {
-        let mut stack_buf = [0u8; 256];
-        let slice = &mut stack_buf[..byte_len];
-        read.read_bytes_to_buf(slice)?;
-        decode_component(id, slice)?
+    let mut stack_buf = [0u8; 256];
+    let mut heap_buf;
+    let component_data: &mut [u8] = if byte_len <= stack_buf.len() {
+        &mut stack_buf[..byte_len]
     } else {
-        let mut component_data = vec![0u8; byte_len];
-        read.read_bytes_to_buf(&mut component_data)?;
-        decode_component(id, &component_data)?
+        heap_buf = vec![0u8; byte_len];
+        &mut heap_buf
     };
+    read.read_bytes_to_buf(component_data)?;
 
-    Ok((id, component_impl))
+    if let Some((name, type_id)) = modded_component_type(id_val) {
+        let value = modded_component::read(name, &mut Cursor::new(&component_data[..]))?;
+        modded.push(ModdedComponent {
+            type_id,
+            value: Some(value),
+        });
+    } else {
+        let id = vanilla_component(id_val)?;
+        patch.push((id, Some(decode_component(id, component_data)?)));
+    }
+    Ok(())
 }
 
 impl ItemStackSerializer<'_> {
@@ -282,25 +412,14 @@ impl ItemStackSerializer<'_> {
         }
 
         let mut patch = Vec::with_capacity((num_to_add + num_to_remove) as usize);
+        let mut modded = Vec::new();
 
         for _ in 0..num_to_add {
-            let id_val = read.get_var_int()?.0;
-            let id = DataComponent::try_from_id(id_val as u8)
-                .ok_or_else(|| ReadingError::Message(format!("Unknown component ID: {id_val}")))?;
-
-            let component_impl = if id == DataComponent::CustomData {
-                CustomDataImpl::deserialize(read)?.to_dyn()
-            } else {
-                deserialize(id, read)?
-            };
-            patch.push((id, Some(component_impl)));
+            read_added_component(read, &mut patch, &mut modded)?;
         }
 
         for _ in 0..num_to_remove {
-            let id_val = read.get_var_int()?.0;
-            let id = DataComponent::try_from_id(id_val as u8)
-                .ok_or_else(|| ReadingError::Message("Unknown component ID".into()))?;
-            patch.push((id, None));
+            read_removed_component(read, &mut patch, &mut modded)?;
         }
 
         let item_id_u16: u16 = item_id
@@ -308,13 +427,13 @@ impl ItemStackSerializer<'_> {
             .try_into()
             .map_err(|_| ReadingError::Message("Invalid item id!".into()))?;
 
-        Ok(ItemStackSerializer(Cow::Owned(
-            ItemStack::new_with_component(
-                item_count.0 as u8,
-                Item::from_id(item_id_u16).unwrap_or(&Item::AIR),
-                patch,
-            ),
-        )))
+        let mut stack = ItemStack::new_with_component(
+            item_count.0 as u8,
+            Item::from_id(item_id_u16).unwrap_or(&Item::AIR),
+            patch,
+        );
+        stack.modded = modded;
+        Ok(ItemStackSerializer(Cow::Owned(stack)))
     }
 
     pub fn read_with_version(
@@ -422,25 +541,14 @@ impl ItemStackSerializer<'_> {
         }
 
         let mut patch = Vec::with_capacity(total_components as usize);
+        let mut modded = Vec::new();
 
         for _ in 0..num_to_add {
-            let id_val = read.get_var_int()?.0;
-            let id = DataComponent::try_from_id(id_val as u8)
-                .ok_or_else(|| ReadingError::Message(format!("Unknown component ID: {id_val}")))?;
-
-            let component_impl = if id == DataComponent::CustomData {
-                CustomDataImpl::deserialize(read)?.to_dyn()
-            } else {
-                deserialize(id, read)?
-            };
-            patch.push((id, Some(component_impl)));
+            read_added_component(read, &mut patch, &mut modded)?;
         }
 
         for _ in 0..num_to_remove {
-            let id_val = read.get_var_int()?.0;
-            let id = DataComponent::try_from_id(id_val as u8)
-                .ok_or_else(|| ReadingError::Message("Unknown component ID".into()))?;
-            patch.push((id, None));
+            read_removed_component(read, &mut patch, &mut modded)?;
         }
 
         let item_count_u8: u8 = item_count
@@ -448,7 +556,8 @@ impl ItemStackSerializer<'_> {
             .try_into()
             .map_err(|_| ReadingError::Message("Invalid item count!".into()))?;
 
-        let stack = ItemStack::new_with_component(item_count_u8, item, patch);
+        let mut stack = ItemStack::new_with_component(item_count_u8, item, patch);
+        stack.modded = modded;
         if stack.is_empty() {
             return Err(ReadingError::Message(
                 "Can't read empty item stack template".into(),
@@ -495,14 +604,14 @@ impl ItemStackSerializer<'_> {
         }
 
         let mut patch = Vec::with_capacity(total_components as usize);
+        let mut modded = Vec::new();
 
         for _ in 0..num_to_add {
-            let (id, component_impl) = read_length_prefixed_component(read)?;
-            patch.push((id, Some(component_impl)));
+            read_length_prefixed_component(read, &mut patch, &mut modded)?;
         }
 
         for _ in 0..num_to_remove {
-            patch.push((read_component_id(read)?, None));
+            read_removed_component(read, &mut patch, &mut modded)?;
         }
 
         let item_id_u16 = item_id
@@ -510,13 +619,13 @@ impl ItemStackSerializer<'_> {
             .try_into()
             .map_err(|_| ReadingError::Message("Invalid item id!".into()))?;
 
-        Ok(ItemStackSerializer(Cow::Owned(
-            ItemStack::new_with_component(
-                item_count_u8,
-                Item::from_id(item_id_u16).unwrap_or(&Item::AIR),
-                patch,
-            ),
-        )))
+        let mut stack = ItemStack::new_with_component(
+            item_count_u8,
+            Item::from_id(item_id_u16).unwrap_or(&Item::AIR),
+            patch,
+        );
+        stack.modded = modded;
+        Ok(ItemStackSerializer(Cow::Owned(stack)))
     }
 
     pub fn write_with_version(
@@ -600,6 +709,7 @@ impl ItemStackSerializer<'_> {
                 write.put_var_int(&VarInt(i32::from(id.to_id())))?;
             }
         }
+        write_modded_components(self.0.as_ref(), false, write)?;
 
         Ok(())
     }

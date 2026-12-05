@@ -17,7 +17,9 @@ use pumpkin_data::data_component_impl::{DataComponentImpl, MaxDamageImpl, MaxSta
 use pumpkin_data::entity::{EntityType, MobCategory, SpawnLocation, SpawnRestriction};
 use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
-use pumpkin_data::mods::{BlockEntityTypes, Blocks, Entities, Items, Modded, ProcessingRecipe};
+use pumpkin_data::mods::{
+    BlockEntityTypes, Blocks, DataComponentTypes, Entities, Items, Modded, ProcessingRecipe,
+};
 use pumpkin_data::{Block, BlockId, BlockState, BlockStateId, Flammable};
 use pumpkin_util::HeightMap;
 use pumpkin_util::math::boundingbox::BoundingBox;
@@ -258,6 +260,7 @@ pub(crate) fn load(path: &Path) -> Result<Profile, String> {
         },
         processing: processing(&dump, &items)?,
         recipe_serializers: recipe_serializers(&dump),
+        data_component_types: data_component_types(&dump),
         entities: entities(&dump)?,
         block_tags: tags(&dump, "block", BlockId::new_or_air, BlockId::COUNT)?,
         entity_tags: tags(&dump, "entity_type", |id| id, EntityType::ALL.len() as u16)?,
@@ -811,6 +814,34 @@ fn recipe_serializers(dump: &Dump) -> HashMap<&'static str, i32> {
         .unwrap_or_default()
 }
 
+/// The data component types the mods add, from `minecraft:data_component_type`
+/// in the dump, each by the id the client's registry gives it.
+fn data_component_types(dump: &Dump) -> DataComponentTypes {
+    let mut types = DataComponentTypes::default();
+    let Some(entries) = dump
+        .registries
+        .get("minecraft:data_component_type")
+        .map(|registry| &registry.entries)
+    else {
+        return types;
+    };
+    for (id, name) in entries {
+        if name.starts_with("minecraft:") {
+            continue;
+        }
+        let Ok(id) = u16::try_from(*id) else {
+            continue;
+        };
+        let name = leaked(name);
+        if types.by_id.len() <= usize::from(id) {
+            types.by_id.resize(usize::from(id) + 1, None);
+        }
+        types.by_id[usize::from(id)] = Some(name);
+        types.by_name.insert(name, id);
+    }
+    types
+}
+
 fn entities(dump: &Dump) -> Result<Entities, String> {
     let vanilla = EntityType::ALL.len();
     let mut by_id: Vec<Option<&'static EntityType>> = Vec::new();
@@ -1176,6 +1207,7 @@ pub(crate) mod tests {
                 "minecraft:item": { "sync": true, "entries": [[0, "minecraft:air"], [item, "test:slab"], [item + 1, "test:dust"]] },
                 "minecraft:entity_type": { "sync": true, "entries": [[0, "minecraft:allay"], [entity, "test:glue"]] },
                 "minecraft:block_entity_type": { "sync": true, "entries": [[BLOCK_ENTITY_TYPES.len() as u16 + 3, "test:holder"]] },
+                "minecraft:data_component_type": { "sync": true, "entries": [[0, "minecraft:custom_data"], [57, "test:first_shaft"], [59, "test:second"]] },
             },
             "blocks": blocks,
             "items": { "test:slab": { "maxStack": 16, "maxDamage": 250 }, "test:dust": { "maxStack": 64 } },
@@ -1222,6 +1254,18 @@ pub(crate) mod tests {
 
     /// Every lookup a server makes into the installed tables ends at the
     /// dump's entries.
+    fn data_component_types_resolve() {
+        assert_eq!(
+            (
+                pumpkin_data::mods::data_component_type(57),
+                pumpkin_data::mods::data_component_type(58),
+                pumpkin_data::mods::data_component_type_id("test:second"),
+                pumpkin_data::mods::data_component_type_id("minecraft:custom_data"),
+            ),
+            (Some("test:first_shaft"), None, Some(59), None)
+        );
+    }
+
     fn every_way_in_resolves(
         slab: &'static Block,
         first: &'static BlockState,
@@ -1346,6 +1390,9 @@ pub(crate) mod tests {
             ["test-server.toml", "sable-server.toml"]
         );
         assert_eq!(modded.block_entity_types.by_id, ["", "", "", "test:holder"]);
+        // A mod's data component types resolve by the client's id and by name; vanilla's stay out.
+        assert_eq!(modded.data_component_types.by_id.len(), 60);
+        data_component_types_resolve();
         // The recipes keep the dump's order and take modded items as well as vanilla's.
         let crushing =
             pumpkin_data::mods::processing_recipes("create:crushing", &Item::COBBLESTONE)
