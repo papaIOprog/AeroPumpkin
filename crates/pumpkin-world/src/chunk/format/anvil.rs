@@ -102,6 +102,7 @@ impl WriteAction {
     }
 }
 
+#[derive(Clone)]
 struct AnvilChunkMetadata {
     serialized_data: AnvilChunkData,
     timestamp: u32,
@@ -111,7 +112,10 @@ struct AnvilChunkMetadata {
 }
 
 pub struct AnvilChunkFile<S: SingleChunkDataSerializer> {
-    chunks_data: [Option<AnvilChunkMetadata>; CHUNK_COUNT],
+    // One entry per chunk slot. Kept on the heap: as a fixed-size array it makes the
+    // struct about 48 KiB, and unoptimised builds copy it by value over twenty times
+    // on the lazy loading path, which overflows the 1 MiB main thread stack.
+    chunks_data: Vec<Option<AnvilChunkMetadata>>,
     end_sector: u32,
     write_action: Mutex<WriteAction>,
 
@@ -491,11 +495,10 @@ impl<S: SingleChunkDataSerializer> AnvilChunkFile<S> {
     }
 }
 
-#[expect(clippy::large_stack_arrays)]
 impl<S: SingleChunkDataSerializer> Default for AnvilChunkFile<S> {
     fn default() -> Self {
         Self {
-            chunks_data: [const { None }; CHUNK_COUNT],
+            chunks_data: vec![const { None }; CHUNK_COUNT],
             write_action: Mutex::new(WriteAction::Pass),
             // Two sectors for offset + timestamp
             end_sector: 2,
@@ -1363,6 +1366,14 @@ mod tests {
         buf.put_bytes(0, SECTOR_BYTES - 5);
 
         buf.freeze()
+    }
+
+    #[test]
+    fn a_region_file_is_small_enough_to_move_on_the_stack() {
+        // Loading a region moves the file by value through a chain of futures. With
+        // the chunk table inline it was about 48 KiB, which overflowed the main
+        // thread's 1 MiB stack in a debug build.
+        assert!(std::mem::size_of::<AnvilChunkFile<ChunkData>>() <= 1024);
     }
 
     #[test]

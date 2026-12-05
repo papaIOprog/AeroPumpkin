@@ -301,24 +301,24 @@ pub struct LinearV2File<S: SingleChunkDataSerializer> {
     /// Grid size (1, 2, 4, 8, 16, or 32).
     grid_size: u8,
 
-    /// Per-chunk timestamps.
-    timestamps: [u64; CHUNK_COUNT],
+    /// Per-chunk timestamps. Kept on the heap for the same reason as the anvil
+    /// file's chunk table: the fixed-size arrays made this struct about 40 KiB.
+    timestamps: Vec<u64>,
 
     /// Per-chunk compressed NBT data (None = chunk absent).
-    chunks_data: [Option<Bytes>; CHUNK_COUNT],
+    chunks_data: Vec<Option<Bytes>>,
 
     _dummy: PhantomData<S>,
 }
 
-#[expect(clippy::large_stack_arrays)]
 impl<S: SingleChunkDataSerializer> Default for LinearV2File<S> {
     fn default() -> Self {
         Self {
             region_x: 0,
             region_z: 0,
             grid_size: DEFAULT_GRID_SIZE,
-            timestamps: [0u64; CHUNK_COUNT],
-            chunks_data: [const { None }; CHUNK_COUNT],
+            timestamps: vec![0; CHUNK_COUNT],
+            chunks_data: vec![const { None }; CHUNK_COUNT],
             _dummy: PhantomData,
         }
     }
@@ -341,8 +341,8 @@ impl<S: SingleChunkDataSerializer> LinearV2File<S> {
 
     /// Build the decompressed byte stream for bucket `bucket_idx`.
     fn serialise_bucket(
-        chunks_data: &[Option<Bytes>; CHUNK_COUNT],
-        timestamps: &[u64; CHUNK_COUNT],
+        chunks_data: &[Option<Bytes>],
+        timestamps: &[u64],
         bucket_idx: usize,
         grid_size: u8,
     ) -> Vec<u8> {
@@ -392,7 +392,7 @@ impl<S: SingleChunkDataSerializer + 'static> ChunkSerializer for LinearV2File<S>
         let temp_path = path.with_extension("tmp");
         let grid_size = self.grid_size;
         let chunks_data = self.chunks_data.clone();
-        let timestamps = self.timestamps;
+        let timestamps = self.timestamps.clone();
         let region_x = self.region_x;
         let region_z = self.region_z;
         let (header, compressed_buckets) = Box::pin(run_blocking(move || {
@@ -452,7 +452,6 @@ impl<S: SingleChunkDataSerializer + 'static> ChunkSerializer for LinearV2File<S>
         Ok(())
     }
 
-    #[expect(clippy::large_stack_arrays)]
     fn read(raw_file: Bytes) -> Result<Self, ChunkReadingError> {
         let mut buf = raw_file;
 
@@ -508,8 +507,8 @@ impl<S: SingleChunkDataSerializer + 'static> ChunkSerializer for LinearV2File<S>
             }
         }
 
-        let mut timestamps = [0u64; CHUNK_COUNT];
-        let mut chunks_data: [Option<Bytes>; CHUNK_COUNT] = [const { None }; CHUNK_COUNT];
+        let mut timestamps = vec![0u64; CHUNK_COUNT];
+        let mut chunks_data: Vec<Option<Bytes>> = vec![const { None }; CHUNK_COUNT];
 
         for (bucket_idx, entry) in bucket_entries.iter().enumerate() {
             let compressed_size = entry.size as usize;
@@ -628,6 +627,13 @@ mod tests {
     // Helper: build a tiny chunk payload.
     fn fake_nbt(seed: u8) -> Bytes {
         Bytes::from(vec![seed; 64])
+    }
+
+    #[test]
+    fn a_region_file_is_small_enough_to_move_on_the_stack() {
+        // Same reason as in the anvil format: with both tables inline this struct
+        // was about 40 KiB.
+        assert!(std::mem::size_of::<LinearV2File<crate::chunk::ChunkData>>() <= 1024);
     }
 
     #[test]
