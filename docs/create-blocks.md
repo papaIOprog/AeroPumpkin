@@ -20,18 +20,18 @@ Ports live in `crates/pumpkin-core/src/mods/create/` (kinetics in `kinetics/`, c
 | Rotational networks | 22 | 11 | 0 | 11 | 0 |
 | Generators | 26 | 0 | 0 | 26 | 0 |
 | Kinetic actors and machines | 17 | 5 | 0 | 12 | 0 |
-| Contraptions | 40 | 7 | 17 | 16 | 0 |
+| Contraptions | 40 | 9 | 17 | 14 | 0 |
 | Item logistics | 55 | 0 | 0 | 55 | 0 |
 | Fluids | 13 | 0 | 0 | 13 | 0 |
-| Redstone and displays | 35 | 8 | 0 | 27 | 0 |
+| Redstone and displays | 35 | 9 | 0 | 26 | 0 |
 | Processing | 3 | 0 | 0 | 3 | 0 |
 | Utility blocks | 33 | 12 | 0 | 21 | 0 |
 | Trains | 8 | 0 | 0 | 8 | 0 |
 | Sails | 17 | 17 | 0 | 0 | 0 |
 | Decoration and materials | 374 | 245 | 0 | 0 | 129 |
-| **All** | **643** | **305** | **17** | **192** | **129** |
+| **All** | **643** | **308** | **17** | **189** | **129** |
 
-So 305 blocks do something, 17 do part of it (the seats, on a contraption), 192 are waiting, and 129 are pure static full blocks.
+So 308 blocks do something, 17 do part of it (the seats, on a contraption), 189 are waiting, and 129 are pure static full blocks.
 
 ## Rotational networks
 
@@ -87,7 +87,8 @@ Create's moving assemblies. The largest system: blocks are gathered into an enti
 | `windmill_bearing` | assembles its sails on an empty-hand click (needs `minimumWindmillSails` = 8 sail blocks) and generates `clamp(sails / 8, 1, 16)` RPM, direction set on its value box; the network turns the contraption | ported | |
 | `clockwork_bearing` | turned by its network, takes the line of blocks in front of it (up to 16) as its hour hand and the next line behind them as its minute hand, two `create:stationary_contraption` entities whose angles follow the world time at `3/10` degrees a tick per RPM; the value box picks the hour hand or both; placed back when the network stops or the bearing breaks | ported | |
 | `mechanical_piston`, `sticky_mechanical_piston`, `piston_extension_pole`, `mechanical_piston_head` | push and pull a line of blocks | inert | contraptions |
-| `rope_pulley`, `rope`, `pulley_magnet`, `elevator_pulley`, `elevator_contact` | move blocks up and down | inert | contraptions |
+| `rope_pulley`, `rope`, `pulley_magnet` | let a contraption down on a rope and pull it up | inert | contraptions |
+| `elevator_pulley`, `elevator_contact` | an empty-hand click takes the glued or stuck cabin below the pulley into a `create:stationary_contraption` entity (exactly one sideways `redstone_contact` on it names the column of floor contacts it travels), and the pulley lets it down and draws it up at up to 1.99 blocks a tick, easing into the floor called; a floor is called by powering its contact or from the cabin's controls (`elevator_set_floor`), the column's contacts get numbered as floors (`configure_elevator_contact` names them, `request_floor_list`/`update_elevator_floors` serve the controls), and the contact the cabin stops at powers what stands beside it; a second click puts the cabin back | ported | |
 | `linear_chassis`, `secondary_linear_chassis` | take the blocks in line with them along, as far as their range, from each end slime or glue made sticky | ported | |
 | `radial_chassis` | takes the blocks around it within its range, from each sticky side | ported | |
 | `sticker` | extends towards a block on redstone and takes it along | inert | contraptions |
@@ -140,7 +141,7 @@ Aeronautics' propellers are not `create:` blocks and are not counted above; they
 | `nixie_tube`, `*_nixie_tube`, `display_link`, `display_board` | show numbers and text | inert | display packets |
 | `placard` | holds an item, powers redstone for 20 ticks when clicked with a matching item, and returns the item on left-click | ported | |
 | `controller_rail` | a rail that sets a minecart's speed | inert | rails |
-| `redstone_contact` | pairs across a contraption to pass a signal | inert | contraptions |
+| `redstone_contact` | gives 15 to every side but the one it faces while face to face with another contact; placed or wrenched into a column an elevator runs on, it becomes that column's `elevator_contact`; a wrench turns it, sneaking takes it | ported | |
 | `desk_bell`, `peculiar_bell`, `haunted_bell` | ring; the haunted one shows where dark places are | inert | sounds, particles |
 
 ## Processing
