@@ -412,6 +412,14 @@ fn movement_allowed(world: &Arc<World>, block: &Block, state: &BlockState, pos: 
                 .is_none_or(|bearing| !bearing.running())
         });
     }
+    if block.name == "create:elevator_pulley" {
+        return world.get_block_entity(pos).is_none_or(|entity| {
+            entity
+                .as_any()
+                .downcast_ref::<super::elevator::ElevatorPulleyBlockEntity>()
+                .is_none_or(|pulley| !pulley.is_running())
+        });
+    }
     true
 }
 

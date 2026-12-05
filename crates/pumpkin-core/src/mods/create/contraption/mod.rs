@@ -9,6 +9,7 @@ pub mod actors;
 pub mod bearing;
 pub mod chassis;
 pub mod clockwork;
+pub mod elevator;
 pub mod entity;
 pub mod gather;
 pub mod propeller;
@@ -23,13 +24,15 @@ use crate::block::entities::BlockEntity;
 use crate::world::sublevel::attachment;
 
 /// `ControlledContraptionEntity.isController`'s question of the block
-/// entity at `ControllerRelative`: whether it is a bearing holding
-/// `contraption` (`IBearingBlockEntity.isAttachedTo`).
+/// entity at `ControllerRelative`: whether it is a bearing or pulley
+/// holding `contraption` (`IBearingBlockEntity.isAttachedTo`).
 pub(super) fn holds_contraption(
     entity: &dyn BlockEntity,
     contraption: &entity::ControlledContraptionEntity,
 ) -> bool {
-    bearing::holds(entity, contraption) || propeller::holds(entity, contraption)
+    bearing::holds(entity, contraption)
+        || propeller::holds(entity, contraption)
+        || elevator::holds(entity, contraption)
 }
 
 /// `Direction.get3DDataValue`: down 0, up 1, north 2, south 3, west 4,

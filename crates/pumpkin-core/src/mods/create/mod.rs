@@ -94,6 +94,9 @@ pub fn register_blocks(blocks: &mut crate::block::registry::BlockRegistry) {
     blocks.register(contraption::propeller::PropellerBlock::<true>);
     blocks.register(contraption::propeller::PropellerBearingBlock::<false>);
     blocks.register(contraption::propeller::PropellerBearingBlock::<true>);
+    blocks.register(contraption::elevator::ElevatorPulleyBlock);
+    blocks.register(contraption::elevator::ElevatorContactBlock);
+    blocks.register(contraption::elevator::RedstoneContactBlock);
     blocks.register(contraption::actors::AttachedActorBlock);
     blocks.register(contraption::seat::SeatBlock);
     contraption::chassis::register_blocks(blocks);

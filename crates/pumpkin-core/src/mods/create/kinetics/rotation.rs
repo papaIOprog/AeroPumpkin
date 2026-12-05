@@ -113,6 +113,15 @@ pub fn rotation(block: &Block, state: BlockStateId) -> Option<Rotation> {
                 cog: Cog::None,
             });
         }
+        // `ElevatorPulleyBlock`: it turns about the axis across its facing,
+        // with shafts both ways.
+        "create:elevator_pulley" => {
+            return facing(state).map(|facing| Rotation {
+                axis: facing.clockwise_around(Axis::Y).to_axis(),
+                shafts: Shafts::AlongAxis,
+                cog: Cog::None,
+            });
+        }
         // `BasePropellerBlock`: turned about the way it faces, from behind it.
         "aeronautics:wooden_propeller" | "aeronautics:andesite_propeller" => {
             return facing(state).map(|facing| Rotation {

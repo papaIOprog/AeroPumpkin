@@ -172,6 +172,11 @@ pub fn of(entity: &Arc<dyn BlockEntity>) -> Option<&dyn KineticEntity> {
     {
         return Some(bearing);
     }
+    if let Some(pulley) =
+        any.downcast_ref::<super::contraption::elevator::ElevatorPulleyBlockEntity>()
+    {
+        return Some(pulley);
+    }
     any.downcast_ref::<blocks::CreativeMotorBlockEntity>()
         .map(|motor| motor as &dyn KineticEntity)
 }

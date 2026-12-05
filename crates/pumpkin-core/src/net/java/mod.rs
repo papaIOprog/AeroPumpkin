@@ -1102,6 +1102,24 @@ impl JavaClient {
                     crate::mods::create::value_settings::set(player, payload.data);
                 } else if channel_str == crate::mods::create::CONTRAPTION_INTERACT {
                     crate::mods::create::contraption::entity::handle_interact(player, payload.data);
+                } else if channel_str
+                    == crate::mods::create::contraption::elevator::CONFIGURE_ELEVATOR_CONTACT
+                {
+                    crate::mods::create::contraption::elevator::configure_contact(
+                        player,
+                        payload.data,
+                    );
+                } else if channel_str
+                    == crate::mods::create::contraption::elevator::REQUEST_FLOOR_LIST
+                {
+                    crate::mods::create::contraption::elevator::request_floors(
+                        player,
+                        payload.data,
+                    );
+                } else if channel_str
+                    == crate::mods::create::contraption::elevator::ELEVATOR_SET_FLOOR
+                {
+                    crate::mods::create::contraption::elevator::set_floor(player, payload.data);
                 } else if channel_str == crate::mods::simulated::CONFIGURE_ALTITUDE_SENSOR {
                     crate::mods::simulated::sensor::configure_altitude(player, payload.data);
                 } else if channel_str == crate::mods::simulated::HONEY_GLUE_SPAWN {

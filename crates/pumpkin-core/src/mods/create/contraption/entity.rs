@@ -565,6 +565,16 @@ pub(super) enum ContraptionKind {
     /// `create:clockwork`: one hand of a clockwork bearing, whose blocks
     /// start `offset` blocks along the bearing's facing.
     Clockwork { hand: ClockHand, offset: i32 },
+    /// `create:elevator`: the cabin an elevator pulley hangs, whose blocks
+    /// start `initial_offset` below the pulley; the cabin's contact is
+    /// `contact_y_offset` above the anchor and looks at `column`.
+    Elevator {
+        initial_offset: i32,
+        column: super::elevator::ColumnCoords,
+        contact_y_offset: i32,
+        max_contact_y: i32,
+        min_contact_y: i32,
+    },
 }
 
 /// `ClockworkContraption.HandType`.
@@ -590,6 +600,7 @@ impl ContraptionKind {
         match self {
             Self::Bearing | Self::PropellerBearing => "create:bearing",
             Self::Clockwork { .. } => "create:clockwork",
+            Self::Elevator { .. } => "create:elevator",
         }
     }
 
@@ -597,8 +608,74 @@ impl ContraptionKind {
     const fn entity_type(self) -> &'static str {
         match self {
             Self::PropellerBearing => super::propeller::PROPELLER_CONTRAPTION_ENTITY,
-            Self::Bearing | Self::Clockwork { .. } => CONTRAPTION_ENTITY,
+            Self::Bearing | Self::Clockwork { .. } | Self::Elevator { .. } => CONTRAPTION_ENTITY,
         }
+    }
+}
+
+/// `ElevatorContraption.capture` as it goes: the cabin's contacts.
+#[derive(Default)]
+struct Cabin {
+    contacts: usize,
+    column: Option<super::elevator::ColumnCoords>,
+    contact_y_offset: i32,
+}
+
+impl Cabin {
+    /// One gathered block: a redstone contact looking sideways is the
+    /// cabin's, and names the column of floor contacts it faces.
+    fn capture(
+        &mut self,
+        kind: ContraptionKind,
+        block: &Block,
+        state: BlockStateId,
+        local: BlockPos,
+    ) {
+        if matches!(kind, ContraptionKind::Elevator { .. })
+            && block.name == super::elevator::REDSTONE_CONTACT
+            && let Some(towards) = facing_of(state)
+            && towards.is_horizontal()
+        {
+            self.contacts += 1;
+            // `toLocalPos(pos.relative(facing))`: the column is the place
+            // in front of the contact, its contacts facing it.
+            let front = local.offset(towards.to_offset());
+            self.column = Some(super::elevator::ColumnCoords {
+                x: front.0.x,
+                z: front.0.z,
+                side: towards.opposite(),
+            });
+            self.contact_y_offset = front.0.y;
+        }
+    }
+
+    /// `ElevatorContraption.assemble`: the cabin has exactly one contact,
+    /// on a column no other elevator runs on. Any other contraption passes.
+    fn checked(
+        self,
+        kind: ContraptionKind,
+        world: &Arc<World>,
+        anchor: &BlockPos,
+    ) -> Result<ContraptionKind, String> {
+        let ContraptionKind::Elevator { initial_offset, .. } = kind else {
+            return Ok(kind);
+        };
+        let Some(column) = self.column else {
+            return Err(super::elevator::NO_CONTACTS.to_owned());
+        };
+        if self.contacts > 1 {
+            return Err(super::elevator::TOO_MANY_CONTACTS.to_owned());
+        }
+        if super::elevator::column_active(world, column.relative(anchor)) {
+            return Err(super::elevator::COLUMN_CONFLICT.to_owned());
+        }
+        Ok(ContraptionKind::Elevator {
+            initial_offset,
+            column,
+            contact_y_offset: self.contact_y_offset,
+            max_contact_y: 0,
+            min_contact_y: 0,
+        })
     }
 }
 
@@ -612,6 +689,8 @@ struct ContraptionData {
     angle_delta: f32,
     stalled: bool,
     disassembled: bool,
+    /// `ElevatorContraption.arrived`.
+    arrived: bool,
     kind: ContraptionKind,
     blocks: Vec<ContraptionBlock>,
     actors: Vec<ActorState>,
@@ -651,8 +730,9 @@ impl ControlledContraptionEntity {
     }
 
     /// The same, for a contraption of `kind`: a clockwork bearing's hand
-    /// differs in what its NBT says of itself, and Aeronautics' propeller
-    /// bearing's is an entity of its own.
+    /// differs in what its NBT says of itself, Aeronautics' propeller
+    /// bearing's is an entity of its own, and an elevator's cabin is found
+    /// its contact by (`ElevatorContraption.assemble`).
     pub(super) fn assemble_kind(
         world: &Arc<World>,
         controller_pos: BlockPos,
@@ -660,7 +740,7 @@ impl ControlledContraptionEntity {
         facing: BlockDirection,
         gathered: &Gathered,
         min_sails: i32,
-        kind: ContraptionKind,
+        mut kind: ContraptionKind,
     ) -> Result<Option<Arc<Self>>, String> {
         let Some(entity_type) = EntityType::from_name(kind.entity_type()) else {
             return Ok(None);
@@ -672,6 +752,7 @@ impl ControlledContraptionEntity {
         let mut storages = Vec::new();
         let mut sail_blocks = 0;
         let mut seen = FxHashSet::default();
+        let mut cabin = Cabin::default();
         for &world_pos in &gathered.blocks {
             let pos = BlockPos(world_pos);
             let local = BlockPos(world_pos - anchor.0);
@@ -682,6 +763,7 @@ impl ControlledContraptionEntity {
             if mods::block_has_tag(block, "create:windmill_sails") {
                 sail_blocks += 1;
             }
+            cabin.capture(kind, block, state.id, local);
             let (nbt, update_tag) = world.get_block_entity(&pos).map_or((None, None), |be| {
                 if is_mountable_storage(block)
                     && let Some(inv) = Arc::clone(&be).get_inventory()
@@ -715,6 +797,7 @@ impl ControlledContraptionEntity {
                 "not enough windmill sails ({sail_blocks}/{min_sails})"
             ));
         }
+        kind = cabin.checked(kind, world, &anchor)?;
 
         let seats: Vec<BlockPos> = gathered
             .seats
@@ -751,6 +834,7 @@ impl ControlledContraptionEntity {
                 angle_delta: 0.0,
                 stalled: false,
                 disassembled: false,
+                arrived: false,
                 kind,
                 blocks,
                 actors,
@@ -763,6 +847,72 @@ impl ControlledContraptionEntity {
         });
         world.spawn_entity(contraption.clone());
         Ok(Some(contraption))
+    }
+
+    /// `ElevatorContraption`'s own data, for the pulley that hangs this
+    /// contraption; `None` for any other kind.
+    #[must_use]
+    pub fn elevator(&self) -> Option<super::elevator::ElevatorData> {
+        let data = self
+            .data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        match data.kind {
+            ContraptionKind::Elevator {
+                initial_offset,
+                column,
+                contact_y_offset,
+                max_contact_y,
+                min_contact_y,
+            } => Some(super::elevator::ElevatorData {
+                anchor: data.anchor,
+                initial_offset,
+                column: column.relative(&data.anchor),
+                contact_y_offset,
+                max_contact_y,
+                min_contact_y,
+                arrived: data.arrived,
+            }),
+            _ => None,
+        }
+    }
+
+    /// `ElevatorPulleyBlockEntity.assemble`'s last step on the contraption:
+    /// the contacts it may reach.
+    pub fn set_elevator_reach(&self, highest: i32, lowest: i32) {
+        let mut data = self
+            .data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let ContraptionKind::Elevator {
+            max_contact_y,
+            min_contact_y,
+            ..
+        } = &mut data.kind
+        {
+            *max_contact_y = highest;
+            *min_contact_y = lowest;
+        }
+    }
+
+    /// `ElevatorContraption.arrived`.
+    pub fn set_arrived(&self, arrived: bool) {
+        self.data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .arrived = arrived;
+    }
+
+    /// Where the entity stands, as a translating contraption's blocks hang
+    /// from.
+    #[must_use]
+    pub fn position(&self) -> Vector3<f64> {
+        self.entity.pos.load()
+    }
+
+    /// `AbstractContraptionEntity.setPos`, for a contraption that travels.
+    pub fn set_position(&self, position: Vector3<f64>) {
+        self.entity.set_pos(position);
     }
 
     /// Number of `create:windmill_sails` blocks on this contraption.
@@ -908,8 +1058,16 @@ impl ControlledContraptionEntity {
             data.disassembled = true;
             cancel_all_actors(world, &mut data.actors);
             data.stalled = false;
-            let transform =
-                StructureTransform::from_angle(data.anchor, data.rotation_axis, data.angle);
+            // An elevator's cabin goes back where it hangs, unturned.
+            let transform = match data.kind {
+                ContraptionKind::Elevator { .. } => StructureTransform {
+                    offset: BlockPos(self.entity.pos.load().floor_to_i32()),
+                    angle: 0,
+                    axis: Axis::Y,
+                    rotation: Rotation::None,
+                },
+                _ => StructureTransform::from_angle(data.anchor, data.rotation_axis, data.angle),
+            };
             let blocks = std::mem::take(&mut data.blocks);
             let storages = std::mem::take(&mut data.storages);
             let glue = std::mem::take(&mut data.glue);
@@ -996,12 +1154,17 @@ impl ControlledContraptionEntity {
 
         if !stalled_before && stalled_now {
             self.send_stall_packet(world, angle);
-            if let Some(be) = world.get_block_entity(&controller_pos)
-                && let Some(bearing) = be
-                    .as_any()
-                    .downcast_ref::<super::bearing::MechanicalBearingBlockEntity>()
-            {
-                bearing.on_stall(world);
+            if let Some(be) = world.get_block_entity(&controller_pos) {
+                let any = be.as_any();
+                if let Some(bearing) =
+                    any.downcast_ref::<super::bearing::MechanicalBearingBlockEntity>()
+                {
+                    bearing.on_stall(world);
+                } else if let Some(pulley) =
+                    any.downcast_ref::<super::elevator::ElevatorPulleyBlockEntity>()
+                {
+                    pulley.on_stall(world);
+                }
             }
         }
         if stalled_now != stalled_before {
@@ -1017,26 +1180,52 @@ impl ControlledContraptionEntity {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut root = NbtCompound::new();
-        let rel = data.controller_pos.0 - data.anchor.0;
+        // `ControllerRelative` counts from wherever the entity stands.
+        let at = self.entity.pos.load().floor_to_i32();
+        let rel = data.controller_pos.0 - at;
         root.put(
             "ControllerRelative",
             NbtTag::IntArray(vec![rel.x, rel.y, rel.z]),
         );
-        root.put_string("Axis", axis_enum_name(data.rotation_axis).to_owned());
+        // `writeAdditional` names the axis of one that turns only.
+        if !matches!(data.kind, ContraptionKind::Elevator { .. }) {
+            root.put_string("Axis", axis_enum_name(data.rotation_axis).to_owned());
+        }
         root.put_float("Angle", data.angle);
         root.put_bool("Stalled", data.stalled);
         root.put_bool("Initialized", true);
 
         let mut contraption = NbtCompound::new();
         contraption.put_string("Type", data.kind.type_name().to_owned());
-        if let ContraptionKind::Clockwork { hand, offset } = data.kind {
-            // `ClockworkContraption.writeNBT`.
-            contraption.put_int("facing", super::direction_3d(data.facing));
-            contraption.put_int("offset", offset);
-            contraption.put_string("HandType", hand.name().to_owned());
+        if let ContraptionKind::Elevator {
+            initial_offset,
+            column,
+            contact_y_offset,
+            max_contact_y,
+            min_contact_y,
+        } = data.kind
+        {
+            // `PulleyContraption.writeNBT`, then `ElevatorContraption.writeNBT`.
+            contraption.put_int("InitialOffset", initial_offset);
+            contraption.put_bool("Arrived", data.arrived);
+            let mut coords = NbtCompound::new();
+            coords.put_int("X", column.x);
+            coords.put_int("Z", column.z);
+            coords.put_string("Side", super::elevator::enum_name(column.side).to_owned());
+            contraption.put_compound("Column", coords);
+            contraption.put_int("ContactY", contact_y_offset);
+            contraption.put_int("MaxContactY", max_contact_y);
+            contraption.put_int("MinContactY", min_contact_y);
+        } else {
+            // `BearingContraption.writeNBT`, which a clockwork hand's adds to.
+            contraption.put_int("Sails", data.sail_blocks);
+            contraption.put_int("Facing", i32::from(data.facing.to_index()));
+            if let ContraptionKind::Clockwork { hand, offset } = data.kind {
+                contraption.put_int("facing", super::direction_3d(data.facing));
+                contraption.put_int("offset", offset);
+                contraption.put_string("HandType", hand.name().to_owned());
+            }
         }
-        contraption.put_int("Sails", data.sail_blocks);
-        contraption.put_int("Facing", i32::from(data.facing.to_index()));
         contraption.put(
             "Anchor",
             NbtTag::IntArray(vec![data.anchor.0.x, data.anchor.0.y, data.anchor.0.z]),
@@ -2273,6 +2462,7 @@ mod tests {
             prev_angle: 0.0,
             angle_delta: 0.0,
             stalled: false,
+            arrived: false,
             disassembled: false,
             kind: ContraptionKind::Bearing,
             blocks: vec![

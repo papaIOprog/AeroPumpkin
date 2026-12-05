@@ -285,6 +285,9 @@ pub struct World {
     /// Create's kinetic networks, by the place of the generator that
     /// started each.
     pub kinetics: std::sync::Mutex<crate::mods::create::kinetics::Kinetics>,
+    /// Create's elevator columns (`ElevatorColumn.LOADED_COLUMNS`), by
+    /// their coordinates.
+    pub elevator_columns: std::sync::Mutex<crate::mods::create::contraption::elevator::Columns>,
     /// Whether any sub-level exists, refreshed each tick, so that block
     /// sets can skip the manager while none do.
     has_sublevels: std::sync::atomic::AtomicBool,
@@ -439,6 +442,9 @@ impl World {
             raids: std::sync::Mutex::new(raid::Raids::default()),
             sublevels: std::sync::Mutex::new(sublevel::SubLevelManager::with_air(sublevel_air)),
             kinetics: std::sync::Mutex::new(crate::mods::create::kinetics::Kinetics::default()),
+            elevator_columns: std::sync::Mutex::new(
+                crate::mods::create::contraption::elevator::Columns::default(),
+            ),
             has_sublevels: std::sync::atomic::AtomicBool::new(false),
             has_handles: std::sync::atomic::AtomicBool::new(false),
             dragon_fight,
