@@ -705,6 +705,85 @@ struct ContraptionData {
 pub struct ControlledContraptionEntity {
     entity: Entity,
     data: Mutex<ContraptionData>,
+    collider: Mutex<ColliderState>,
+}
+
+/// What `ContraptionCollider` sees of the contraption in a tick.
+pub(super) struct ColliderFrame {
+    /// `position()`, which is `getAnchorVec()` for a controlled contraption.
+    pub anchor: Vector3<f64>,
+    /// `getPrevPositionVec()` as the collider keeps it: where it stood at the last pass.
+    pub prev_anchor: Option<Vector3<f64>>,
+    pub axis: Axis,
+    pub angle: f32,
+    pub prev_angle: f32,
+    /// A `TranslatingContraption`, an elevator's cabin: it travels and never turns.
+    pub translating: bool,
+    /// `contraption.bounds`: the envelope of its blocks, about the anchor.
+    pub bounds: [f32; 6],
+    /// Its blocks by where they are about the anchor.
+    pub blocks: FxHashMap<BlockPos, BlockStateId>,
+}
+
+impl ColliderFrame {
+    /// `contraption.bounds` moved to where the contraption stands.
+    pub fn world_bounds(&self) -> BoundingBox {
+        let [min_x, min_y, min_z, max_x, max_y, max_z] = self.bounds;
+        BoundingBox::new(
+            self.anchor.add(&Vector3::new(
+                f64::from(min_x),
+                f64::from(min_y),
+                f64::from(min_z),
+            )),
+            self.anchor.add(&Vector3::new(
+                f64::from(max_x),
+                f64::from(max_y),
+                f64::from(max_z),
+            )),
+        )
+    }
+
+    /// `toLocalVector(world, 0)`.
+    pub fn to_local(&self, world: Vector3<f64>) -> Vector3<f64> {
+        self.to_local_at(world, f64::from(self.angle), self.anchor)
+    }
+
+    /// `toLocalVector` for a turn by `angle`, as it stood about `anchor`.
+    pub fn to_local_at(
+        &self,
+        world: Vector3<f64>,
+        angle: f64,
+        anchor: Vector3<f64>,
+    ) -> Vector3<f64> {
+        let half = Vector3::new(0.5, 0.5, 0.5);
+        rotate_vec(world.sub(&anchor).sub(&half), -angle, self.axis).add(&half)
+    }
+
+    /// `toGlobalVector` for a turn by `angle`, about `anchor`.
+    pub fn to_global_at(
+        &self,
+        local: Vector3<f64>,
+        angle: f64,
+        anchor: Vector3<f64>,
+    ) -> Vector3<f64> {
+        let half = Vector3::new(0.5, 0.5, 0.5);
+        rotate_vec(local.sub(&half), angle, self.axis)
+            .add(&half)
+            .add(&anchor)
+    }
+}
+
+/// `AbstractContraptionEntity.tick`: an entity is off `collidingEntities`
+/// this many ticks after it last stood on the contraption.
+const COLLIDING_ENTITY_LIFETIME: u32 = 3;
+
+/// What the collider remembers of the contraption between ticks.
+#[derive(Default)]
+struct ColliderState {
+    prev_anchor: Option<Vector3<f64>>,
+    /// `collidingEntities`: the entities standing on it, by id, and the
+    /// ticks since each last did.
+    colliding: FxHashMap<i32, u32>,
 }
 
 impl ControlledContraptionEntity {
@@ -809,11 +888,7 @@ impl ControlledContraptionEntity {
         remove_blocks_from_world(world, &blocks, anchor);
 
         let bounds = expand_bounds_around_axis(&blocks, axis);
-        let pos = Vector3::new(
-            f64::from(anchor.0.x),
-            f64::from(anchor.0.y),
-            f64::from(anchor.0.z),
-        );
+        let pos = anchor.0.to_f64();
         let entity = Entity::new(Arc::clone(world), pos, entity_type);
         entity
             .no_physics
@@ -844,9 +919,56 @@ impl ControlledContraptionEntity {
                 bounds,
                 sail_blocks,
             }),
+            collider: Mutex::new(ColliderState::default()),
         });
         world.spawn_entity(contraption.clone());
         Ok(Some(contraption))
+    }
+
+    /// What `ContraptionCollider` sees this tick; `None` once the contraption
+    /// is disassembled.
+    pub(super) fn collider_frame(&self) -> Option<ColliderFrame> {
+        let data = self
+            .data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if data.disassembled {
+            return None;
+        }
+        let mut collider = self
+            .collider
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        // `tick()`: entities are off `collidingEntities` three ticks after they last stood on it.
+        collider.colliding.retain(|_, ticks| {
+            *ticks += 1;
+            *ticks <= COLLIDING_ENTITY_LIFETIME
+        });
+        let anchor = self.entity.pos.load();
+        let prev_anchor = collider.prev_anchor.replace(anchor);
+        Some(ColliderFrame {
+            anchor,
+            prev_anchor,
+            axis: data.rotation_axis,
+            angle: data.angle,
+            prev_angle: data.prev_angle,
+            translating: matches!(data.kind, ContraptionKind::Elevator { .. }),
+            bounds: data.bounds,
+            blocks: data
+                .blocks
+                .iter()
+                .map(|block| (block.local_pos, block.state_id))
+                .collect(),
+        })
+    }
+
+    /// `registerColliding`.
+    pub(super) fn register_colliding(&self, entity_id: i32) {
+        self.collider
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .colliding
+            .insert(entity_id, 0);
     }
 
     /// `ElevatorContraption`'s own data, for the pulley that hangs this
@@ -1047,7 +1169,7 @@ impl ControlledContraptionEntity {
     /// nearest quarter turn, places all blocks and glue back into `world`,
     /// notifies tracking clients, and removes the entity immediately.
     pub fn disassemble(&self, world: &Arc<World>) {
-        let (transform, blocks, storages, glue) = {
+        let (transform, blocks, storages, glue, axis, angle) = {
             let mut data = self
                 .data
                 .lock()
@@ -1071,13 +1193,54 @@ impl ControlledContraptionEntity {
             let blocks = std::mem::take(&mut data.blocks);
             let storages = std::mem::take(&mut data.storages);
             let glue = std::mem::take(&mut data.glue);
-            (transform, blocks, storages, glue)
+            (
+                transform,
+                blocks,
+                storages,
+                glue,
+                data.rotation_axis,
+                data.angle,
+            )
         };
 
         self.send_disassembly_packet(world, transform);
         place_blocks_into_world(world, &blocks, &storages, transform);
         restore_glue(world, &glue, transform);
+        self.move_collided_entities_on_disassembly(world, transform, axis, angle);
         world.remove_entity(self);
+    }
+
+    /// `AbstractContraptionEntity.moveCollidedEntitiesOnDisassembly`: those
+    /// standing on the contraption land where their spot is put back.
+    fn move_collided_entities_on_disassembly(
+        &self,
+        world: &Arc<World>,
+        transform: StructureTransform,
+        axis: Axis,
+        angle: f32,
+    ) {
+        let ids: Vec<i32> = self
+            .collider
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .colliding
+            .keys()
+            .copied()
+            .collect();
+        let anchor = self.entity.pos.load();
+        let half = Vector3::new(0.5, 0.5, 0.5);
+        for id in ids {
+            let Some(entity) = world.get_entity_by_id(id) else {
+                continue;
+            };
+            let position = entity.get_entity().pos.load();
+            let local =
+                rotate_vec(position.sub(&anchor).sub(&half), -f64::from(angle), axis).add(&half);
+            let moved = transform.apply_vec(local);
+            entity
+                .get_entity()
+                .set_pos(Vector3::new(moved.x, moved.y + 0.0625, moved.z));
+        }
     }
 
     fn send_disassembly_packet(&self, world: &World, transform: StructureTransform) {
@@ -2375,7 +2538,7 @@ fn nearest_direction(v: Vector3<f64>) -> BlockDirection {
     best
 }
 
-const fn block_pos_containing(v: Vector3<f64>) -> BlockPos {
+pub(super) const fn block_pos_containing(v: Vector3<f64>) -> BlockPos {
     BlockPos(Vector3::new(
         v.x.floor() as i32,
         v.y.floor() as i32,

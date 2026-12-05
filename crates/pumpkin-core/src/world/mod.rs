@@ -1703,6 +1703,10 @@ impl World {
         drop(guard);
         let block_entity_elapsed = t_be.elapsed();
 
+        // Where Create's contraptions collide what stands on them
+        // (`LevelTickEvent.Post`): once the block entities have moved them.
+        crate::mods::create::contraption::collider::tick(self);
+
         self.level
             .chunk_loading
             .lock()
