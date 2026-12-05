@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use pumpkin_data::block_properties::Axis;
 use pumpkin_data::effect::StatusEffect;
@@ -52,12 +52,43 @@ const SPACING: f32 = 1.0;
 /// seen in its block for this many ticks, a sloped one for more.
 const OFF_FLAT: i32 = 1;
 const OFF_SLOPED: i32 = 3;
+/// `AllDataComponents.BELT_FIRST_SHAFT`: the first shaft of the belt being
+/// laid. Create keeps it on the held stack, and its client draws the outline
+/// to the second shaft from it.
+pub const BELT_FIRST_SHAFT: &str = "create:belt_first_shaft";
+/// The cooldown `BeltConnectorItem.useOn` puts on the connector after a
+/// shaft is taken.
+const FIRST_SHAFT_COOLDOWN: i32 = 5;
 
-/// The first shaft each player's belt connector is set to, until the
-/// second; Create keeps it on the stack, as a data component Pumpkin
-/// cannot hold.
-static FIRST_SHAFTS: LazyLock<Mutex<HashMap<uuid::Uuid, BlockPos>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
+/// The client's registry id of `create:belt_first_shaft`; `None` for a
+/// profile without that component type.
+fn belt_first_shaft_type() -> Option<u16> {
+    static TYPE: OnceLock<Option<u16>> = OnceLock::new();
+    *TYPE.get_or_init(|| mods::data_component_type_id(BELT_FIRST_SHAFT))
+}
+
+/// `heldStack.get(AllDataComponents.BELT_FIRST_SHAFT)`.
+fn first_shaft_of(item: &ItemStack) -> Option<BlockPos> {
+    let NbtTag::IntArray(coords) = item.get_modded_component(belt_first_shaft_type()?)? else {
+        return None;
+    };
+    let [x, y, z] = coords[..] else {
+        return None;
+    };
+    Some(BlockPos(Vector3::new(x, y, z)))
+}
+
+fn set_first_shaft(item: &mut ItemStack, at: BlockPos) {
+    if let Some(type_id) = belt_first_shaft_type() {
+        item.set_modded_component(type_id, NbtTag::IntArray(vec![at.0.x, at.0.y, at.0.z]));
+    }
+}
+
+fn clear_first_shaft(item: &mut ItemStack) {
+    if let Some(type_id) = belt_first_shaft_type() {
+        item.remove_modded_component(type_id);
+    }
+}
 
 /// `BeltSlope`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -2111,8 +2142,8 @@ impl ItemMetadata for BeltConnectorItem {
 }
 
 impl ItemBehaviour for BeltConnectorItem {
-    /// `useOn`: the first shaft is remembered, the second gets the belt
-    /// between them; sneaking forgets the first.
+    /// `useOn`: the first shaft is remembered on the stack, the second gets
+    /// the belt between them; sneaking forgets the first.
     fn use_on_block(
         &self,
         item: &mut ItemStack,
@@ -2124,22 +2155,28 @@ impl ItemBehaviour for BeltConnectorItem {
         _server: &crate::server::Server,
     ) -> BlockActionResult {
         let entity = player.get_entity();
-        let mut firsts = FIRST_SHAFTS
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if entity.is_sneaking() {
-            firsts.remove(&player.gameprofile.id);
+            clear_first_shaft(item);
             return BlockActionResult::SuccessServer;
         }
         let world = player.world();
+        // A first shaft that no longer holds a shaft, or lies too far off, is forgotten.
+        let first = first_shaft_of(item).filter(|first| {
+            is_shaft(world.get_block(first)) && within(*first, &location, MAX_LENGTH * 2)
+        });
+        if first.is_none() {
+            clear_first_shaft(item);
+        }
         if !is_shaft(world.get_block(&location)) {
             return BlockActionResult::Fail;
         }
-        let first = firsts.get(&player.gameprofile.id).copied().filter(|first| {
-            is_shaft(world.get_block(first)) && within(*first, &location, MAX_LENGTH * 2)
-        });
         let Some(first) = first else {
-            firsts.insert(player.gameprofile.id, location);
+            // Without the component the client has no first shaft to draw its outline to.
+            if belt_first_shaft_type().is_none() {
+                return BlockActionResult::Fail;
+            }
+            set_first_shaft(item, location);
+            player.set_item_cooldown(item.item.registry_key, FIRST_SHAFT_COOLDOWN);
             return BlockActionResult::SuccessServer;
         };
         if !can_connect(&world, &first, &location) {
@@ -2152,7 +2189,8 @@ impl ItemBehaviour for BeltConnectorItem {
             }
         }
         if !item.is_empty() {
-            firsts.remove(&player.gameprofile.id);
+            clear_first_shaft(item);
+            player.set_item_cooldown(item.item.registry_key, FIRST_SHAFT_COOLDOWN);
         }
         BlockActionResult::SuccessServer
     }

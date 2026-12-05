@@ -63,8 +63,13 @@ pub fn tick_server_speed(server: &crate::server::Server) {
     }
 }
 
-/// Registers the behaviours of Create's items.
+/// Registers the behaviours of Create's items, and how the data components
+/// its items carry travel.
 pub fn register_items(items: &mut ItemRegistry) {
+    pumpkin_protocol::codec::modded_component::register_modded_component(
+        kinetics::belt::BELT_FIRST_SHAFT,
+        pumpkin_protocol::codec::modded_component::ModdedComponentCodec::BlockPos,
+    );
     items.register(super_glue::SuperGlueItem);
     items.register(kinetics::belt::BeltConnectorItem);
     items.register(kinetics::blocks::CogwheelItem::<false>);
