@@ -1037,6 +1037,11 @@ impl ControlledContraptionEntity {
         self.entity.set_pos(position);
     }
 
+    /// `AbstractContraptionEntity.setContraptionMotion`.
+    pub fn set_contraption_motion(&self, motion: Vector3<f64>) {
+        self.entity.velocity.store(motion);
+    }
+
     /// Number of `create:windmill_sails` blocks on this contraption.
     #[must_use]
     pub fn sail_blocks(&self) -> i32 {

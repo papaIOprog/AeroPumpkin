@@ -1473,21 +1473,22 @@ impl ElevatorPulleyBlockEntity {
             return;
         }
         let movement_speed = self.movement_speed(world);
-        // `moveAndCollideContraption`: the cabin travels by the speed,
-        // unless it reached its floor or an actor stalls it.
+        let new_offset = self.offset() + movement_speed;
+        // `moveAndCollideContraption`. The speed is read once more for the
+        // cabin's travel and once for its motion, and every reading steps the
+        // elevator's previous speed: the client runs this too for its own
+        // cabin, which ran ahead of the server's while they accelerated.
         if let Some((contraption, _)) = &cabin
             && !stalled
-            && !self.arrived.load(Ordering::Relaxed)
         {
+            let travel = self.movement_speed(world);
+            let motion = self.movement_speed(world);
+            contraption.set_contraption_motion(Vector3::new(0.0, -f64::from(motion), 0.0));
             let position = contraption.position();
-            contraption.set_position(position.add(&Vector3::new(
-                0.0,
-                -f64::from(movement_speed),
-                0.0,
-            )));
+            contraption.set_position(position.add(&Vector3::new(0.0, -f64::from(travel), 0.0)));
         }
         if !present || !stalled {
-            self.set_offset(self.offset() + movement_speed);
+            self.set_offset(new_offset);
         }
         let offset = self.offset();
         let range = self.extension_range(world) as f32;
