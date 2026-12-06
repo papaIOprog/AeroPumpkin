@@ -18,12 +18,34 @@ pub mod propeller;
 pub mod seat;
 pub mod transform;
 
+use std::sync::Arc;
+
 use pumpkin_data::block_properties::Axis;
 use pumpkin_data::mods;
 use pumpkin_data::{Block, BlockDirection, BlockState, BlockStateId};
 
 use crate::block::entities::BlockEntity;
+use crate::world::World;
 use crate::world::sublevel::attachment;
+
+/// Whether the block entity can hold a contraption: `IControlContraption`.
+pub(super) fn is_controller(entity: &dyn BlockEntity) -> bool {
+    bearing::is_controller(entity)
+        || propeller::is_controller(entity)
+        || elevator::is_controller(entity)
+}
+
+/// `IControlContraption.attach`: the controller takes `contraption`, one
+/// that found it again after a load, and holds it from now on.
+pub(super) fn attach_contraption(
+    world: &Arc<World>,
+    entity: &dyn BlockEntity,
+    contraption: &Arc<entity::ControlledContraptionEntity>,
+) {
+    bearing::attach(world, entity, contraption);
+    propeller::attach(world, entity, contraption);
+    elevator::attach(world, entity, contraption);
+}
 
 /// `ControlledContraptionEntity.isController`'s question of the block
 /// entity at `ControllerRelative`: whether it is a bearing or pulley
@@ -39,7 +61,7 @@ pub(super) fn holds_contraption(
 
 /// `Direction.get3DDataValue`: down 0, up 1, north 2, south 3, west 4,
 /// east 5.
-pub(super) const fn direction_3d(direction: BlockDirection) -> i32 {
+pub(in crate::mods::create) const fn direction_3d(direction: BlockDirection) -> i32 {
     match direction {
         BlockDirection::Down => 0,
         BlockDirection::Up => 1,
@@ -48,6 +70,13 @@ pub(super) const fn direction_3d(direction: BlockDirection) -> i32 {
         BlockDirection::West => 4,
         BlockDirection::East => 5,
     }
+}
+
+/// `Direction.from3DDataValue`, `None` for a value no direction has.
+pub(in crate::mods::create) fn direction_from_3d(value: i32) -> Option<BlockDirection> {
+    BlockDirection::all()
+        .into_iter()
+        .find(|direction| direction_3d(*direction) == value)
 }
 
 /// `BlockMovementChecks.isMovementNecessary` over Simulated's: what
@@ -61,7 +90,7 @@ pub(super) fn facing_of(state: BlockStateId) -> Option<BlockDirection> {
     mods::state_prop(state, "facing").and_then(direction)
 }
 
-fn direction(value: &str) -> Option<BlockDirection> {
+pub(super) fn direction(value: &str) -> Option<BlockDirection> {
     Some(match value {
         "up" => BlockDirection::Up,
         "down" => BlockDirection::Down,

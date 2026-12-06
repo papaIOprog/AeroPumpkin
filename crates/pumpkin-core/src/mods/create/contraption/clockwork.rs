@@ -134,14 +134,37 @@ impl ClockworkBearingBlockEntity {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) =
             nbt.get_float("MinuteAngle").unwrap_or(0.0);
-        // The running flag is not kept across a load: the hands are entities
-        // the world no longer has.
+        // A running clock waits for its hands, entities that are loaded with
+        // their chunk and find the clockwork again.
+        bearing
+            .running
+            .store(nbt.get_bool("Running").unwrap_or(false), Ordering::Relaxed);
         *bearing
             .mode
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) =
             ClockHands::from_index(nbt.get_int("ScrollValue").unwrap_or(0));
         bearing
+    }
+
+    /// `attach`: a hand that found its clockwork again is held and turned
+    /// from here on.
+    fn attach(&self, world: &Arc<World>, contraption: &Arc<ControlledContraptionEntity>) {
+        let super::entity::ContraptionKind::Clockwork { hand, offset } = contraption.kind() else {
+            return;
+        };
+        let Some(facing) = self.facing(world) else {
+            return;
+        };
+        let step = facing.to_offset();
+        let steps = offset + 1;
+        let anchor = BlockPos(
+            self.position.0 + Vector3::new(step.x * steps, step.y * steps, step.z * steps),
+        );
+        self.set_hand(hand, Some(Arc::clone(contraption)));
+        contraption.set_position(anchor.0.to_f64());
+        self.running.store(true, Ordering::Relaxed);
+        self.tell(world);
     }
 
     fn hand(&self, hand: ClockHand) -> Option<Arc<ControlledContraptionEntity>> {
@@ -483,6 +506,28 @@ pub(super) fn holds(entity: &dyn BlockEntity, contraption: &ControlledContraptio
         })
 }
 
+/// `IControlContraption`: a clockwork bearing.
+pub(super) fn is_controller(entity: &dyn BlockEntity) -> bool {
+    entity
+        .as_any()
+        .downcast_ref::<ClockworkBearingBlockEntity>()
+        .is_some()
+}
+
+/// `IControlContraption.attach` for a clockwork bearing's block entity.
+pub(super) fn attach(
+    world: &Arc<World>,
+    entity: &dyn BlockEntity,
+    contraption: &Arc<ControlledContraptionEntity>,
+) {
+    if let Some(bearing) = entity
+        .as_any()
+        .downcast_ref::<ClockworkBearingBlockEntity>()
+    {
+        bearing.attach(world, contraption);
+    }
+}
+
 impl KineticEntity for ClockworkBearingBlockEntity {
     fn kinetic(&self) -> &KineticCell {
         &self.kinetic
@@ -524,11 +569,6 @@ impl BlockEntity for ClockworkBearingBlockEntity {
             }
         }
         if !self.running() {
-            return;
-        }
-        // A hand that was taken from us (its blocks broken) is gone.
-        if self.hand(ClockHand::Hour).is_none() && self.hand(ClockHand::Minute).is_none() {
-            self.disassemble(world);
             return;
         }
         // The speeds are worked out first: they read the kinetics, and no

@@ -132,6 +132,11 @@ pub fn from_type(
 ) -> Arc<dyn EntityBase> {
     let entity = Entity::from_uuid(uuid, world.clone(), position, entity_type);
 
+    // A mod's entity has the behaviour its port gives its type.
+    if let Some(create) = crate::mods::entity_constructor(entity_type) {
+        return create(entity);
+    }
+
     let mob: Arc<dyn EntityBase> = match entity_type.id {
         // Zombie
         id if id == EntityType::ZOMBIE.id => ZombieEntity::new(entity),

@@ -584,7 +584,32 @@ impl PropellerBearingBlockEntity {
             nbt.get_bool("IsPowered").unwrap_or(false),
             Ordering::Relaxed,
         );
+        // A running bearing waits for its sails, an entity that is loaded
+        // with its chunk and finds the bearing again.
         bearing
+            .running
+            .store(nbt.get_bool("Running").unwrap_or(false), Ordering::Relaxed);
+        bearing
+    }
+
+    /// `attach`: a contraption that found its bearing again is held and
+    /// turned from here on.
+    fn attach(&self, world: &Arc<World>, contraption: &Arc<ControlledContraptionEntity>) {
+        if contraption.kind() != ContraptionKind::PropellerBearing {
+            return;
+        }
+        let Some(facing) = self.facing(world) else {
+            return;
+        };
+        let anchor = self.position.offset(facing.to_offset());
+        *self
+            .contraption
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Arc::clone(contraption));
+        contraption.set_position(anchor.0.to_f64());
+        self.running.store(true, Ordering::Relaxed);
+        self.find_sails();
+        self.tell(world);
     }
 
     fn lock_kinetic(&self) -> std::sync::MutexGuard<'_, KineticData> {
@@ -990,6 +1015,28 @@ pub(super) fn holds(entity: &dyn BlockEntity, contraption: &ControlledContraptio
         .is_some_and(|bearing| bearing.holds(contraption))
 }
 
+/// `IControlContraption`: a propeller bearing, gyroscopic or not.
+pub(super) fn is_controller(entity: &dyn BlockEntity) -> bool {
+    entity
+        .as_any()
+        .downcast_ref::<PropellerBearingBlockEntity>()
+        .is_some()
+}
+
+/// `IControlContraption.attach` for a propeller bearing's block entity.
+pub(super) fn attach(
+    world: &Arc<World>,
+    entity: &dyn BlockEntity,
+    contraption: &Arc<ControlledContraptionEntity>,
+) {
+    if let Some(bearing) = entity
+        .as_any()
+        .downcast_ref::<PropellerBearingBlockEntity>()
+    {
+        bearing.attach(world, contraption);
+    }
+}
+
 /// The propeller behind `entity`, in the thrust's terms.
 #[must_use]
 pub(crate) fn propeller_of(entity: &Arc<dyn BlockEntity>) -> Option<&dyn Propeller> {
@@ -1064,15 +1111,17 @@ impl BlockEntity for PropellerBearingBlockEntity {
             }
         }
         if self.contraption().is_none() {
-            *self
-                .angle
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = 0.0;
-            *self
-                .rotation_speed
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = 0.0;
-            self.slowing_down.store(false, Ordering::Relaxed);
+            if !self.running() {
+                *self
+                    .angle
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = 0.0;
+                *self
+                    .rotation_speed
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = 0.0;
+                self.slowing_down.store(false, Ordering::Relaxed);
+            }
             return;
         }
         self.update_tilt(world);

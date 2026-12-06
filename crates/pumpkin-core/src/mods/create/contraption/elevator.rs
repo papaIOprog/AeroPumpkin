@@ -128,6 +128,19 @@ pub(super) const fn enum_name(direction: BlockDirection) -> &'static str {
     }
 }
 
+/// `NBTHelper.readEnum(..., Direction.class)`.
+pub(super) fn direction_enum(name: &str) -> Option<BlockDirection> {
+    Some(match name {
+        "DOWN" => BlockDirection::Down,
+        "UP" => BlockDirection::Up,
+        "NORTH" => BlockDirection::North,
+        "SOUTH" => BlockDirection::South,
+        "WEST" => BlockDirection::West,
+        "EAST" => BlockDirection::East,
+        _ => return None,
+    })
+}
+
 /// `ElevatorContraption`'s own data, as the pulley that hangs it reads it.
 #[derive(Debug, Clone, Copy)]
 pub struct ElevatorData {
@@ -622,6 +635,8 @@ impl ElevatorContactBlockEntity {
         contact
             .activate
             .store(nbt.get_bool("Activate").unwrap_or(false), Ordering::Relaxed);
+        // The floor the column was called to, which its first tick brings
+        // the column back.
         *contact
             .target_from_nbt
             .lock()
@@ -1162,11 +1177,14 @@ impl ElevatorPulleyBlockEntity {
         }
     }
 
-    /// `read`. A cabin is an entity, which a stopped server does not bring
-    /// back: a pulley that ran is not running any more.
+    /// `read`. A running pulley waits for its cabin, an entity that is
+    /// loaded with its chunk and finds the pulley again.
     #[must_use]
     pub fn read(nbt: &NbtCompound, position: BlockPos) -> Self {
         let pulley = Self::new(position);
+        pulley
+            .running
+            .store(nbt.get_bool("Running").unwrap_or(false), Ordering::Relaxed);
         pulley
             .initial_offset
             .store(nbt.get_int("InitialOffset").unwrap_or(0), Ordering::Relaxed);
@@ -1235,6 +1253,25 @@ impl ElevatorPulleyBlockEntity {
     fn holds(&self, contraption: &ControlledContraptionEntity) -> bool {
         self.contraption()
             .is_some_and(|held| std::ptr::eq(Arc::as_ptr(&held), std::ptr::from_ref(contraption)))
+    }
+
+    /// `attach`: a cabin that found its pulley again, one loaded with its
+    /// chunk, hangs from here on, back on its rope, and its column is this
+    /// elevator's again.
+    fn attach(&self, world: &Arc<World>, contraption: &Arc<ControlledContraptionEntity>) {
+        let Some(elevator) = contraption.elevator() else {
+            return;
+        };
+        *self
+            .contraption
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Arc::clone(contraption));
+        self.running.store(true, Ordering::Relaxed);
+        if self.offset() >= 0.0 {
+            self.reset_contraption_to_offset();
+        }
+        set_active(world, elevator.column, true);
+        self.tell(world);
     }
 
     /// `PulleyBlockEntity.toPosition`: where the cabin hangs with `offset`
@@ -1562,6 +1599,25 @@ pub(super) fn holds(entity: &dyn BlockEntity, contraption: &ControlledContraptio
         .as_any()
         .downcast_ref::<ElevatorPulleyBlockEntity>()
         .is_some_and(|pulley| pulley.holds(contraption))
+}
+
+/// `IControlContraption`: an elevator pulley.
+pub(super) fn is_controller(entity: &dyn BlockEntity) -> bool {
+    entity
+        .as_any()
+        .downcast_ref::<ElevatorPulleyBlockEntity>()
+        .is_some()
+}
+
+/// `IControlContraption.attach` for a pulley's block entity.
+pub(super) fn attach(
+    world: &Arc<World>,
+    entity: &dyn BlockEntity,
+    contraption: &Arc<ControlledContraptionEntity>,
+) {
+    if let Some(pulley) = entity.as_any().downcast_ref::<ElevatorPulleyBlockEntity>() {
+        pulley.attach(world, contraption);
+    }
 }
 
 impl KineticEntity for ElevatorPulleyBlockEntity {

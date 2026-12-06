@@ -87,6 +87,12 @@ impl SeatEntity {
         Some(seat)
     }
 
+    /// The entity a saved seat is read into (`EntityType.create`).
+    pub(crate) fn from_entity(entity: Entity) -> Arc<Self> {
+        entity.no_physics.store(true, Ordering::Relaxed);
+        Arc::new(Self { entity })
+    }
+
     fn riders(&self) -> Vec<Arc<dyn EntityBase>> {
         self.entity
             .passengers

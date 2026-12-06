@@ -8,7 +8,7 @@
 //! `com.simibubi.create.content.contraptions`.
 
 use std::any::Any;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex, RwLock, Weak};
 
 use pumpkin_data::block_properties::{Axis, ChestLikeProperties, ChestType};
 use pumpkin_data::block_rotation::Rotation;
@@ -313,6 +313,11 @@ impl MountedInventory {
             return None;
         }
         let slots = (0..size).map(|slot| inventory.get_stack(slot)).collect();
+        Some(Self::from_stacks(local_pos, block, slots))
+    }
+
+    /// The storage over `slots` of a container made of `block`.
+    fn from_stacks(local_pos: BlockPos, block: &Block, slots: Vec<ItemStack>) -> Self {
         let (title, open_sound) = match block.name {
             "barrel" | "minecraft:barrel" => ("Barrel", Sound::BlockBarrelOpen),
             name if name.ends_with("shulker_box") => ("Shulker Box", Sound::BlockShulkerBoxOpen),
@@ -321,12 +326,53 @@ impl MountedInventory {
             "hopper" | "minecraft:hopper" => ("Hopper", Sound::BlockChestOpen),
             _ => ("Chest", Sound::BlockChestOpen),
         };
-        Some(Self {
+        Self {
             local_pos,
             title: title.to_owned(),
             open_sound,
             items: RwLock::new(slots),
-        })
+        }
+    }
+
+    /// `ItemStackHandler.serializeNBT`, under its type what a saved
+    /// `MountedItemStorage` is: the size, and the non-empty stacks by slot.
+    fn write(&self, nbt: &mut NbtCompound) {
+        let items = self
+            .items
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut list = Vec::new();
+        for (slot, stack) in items.iter().enumerate() {
+            if stack.is_empty() {
+                continue;
+            }
+            let mut item = NbtCompound::new();
+            item.put_int("Slot", slot as i32);
+            stack.write_item_stack(&mut item);
+            list.push(NbtTag::Compound(item));
+        }
+        nbt.put_list("Items", list);
+        nbt.put_int("Size", items.len() as i32);
+    }
+
+    /// The same storage back from `write`: `None` without a size a container
+    /// can have.
+    fn read(local_pos: BlockPos, block: &Block, nbt: &NbtCompound) -> Option<Self> {
+        let size = usize::try_from(nbt.get_int("Size")?).ok()?;
+        if size > MOUNTED_STORAGE_MAX_SLOTS {
+            return None;
+        }
+        let mut items = vec![ItemStack::EMPTY.clone(); size];
+        for tag in nbt.get_list("Items").unwrap_or(&[]) {
+            if let NbtTag::Compound(item) = tag
+                && let Some(stack) = ItemStack::read_item_stack(item)
+                && let Ok(slot) = usize::try_from(item.get_int("Slot").unwrap_or(-1))
+                && let Some(entry) = items.get_mut(slot)
+            {
+                *entry = stack;
+            }
+        }
+        Some(Self::from_stacks(local_pos, block, items))
     }
 
     /// A combined view over this half and the other one, in vanilla's order
@@ -522,6 +568,9 @@ impl ScreenHandlerFactory for MountedScreenFactory {
     }
 }
 
+/// The most slots a saved mounted storage may say it has.
+const MOUNTED_STORAGE_MAX_SLOTS: usize = 1024;
+
 /// Whether `block` mounts as contraption item storage (`create:chest_mounted_storage`,
 /// `create:simple_mounted_storage`, dispensers and droppers).
 fn is_mountable_storage(block: &Block) -> bool {
@@ -543,6 +592,26 @@ fn is_mountable_storage(block: &Block) -> bool {
         || block.name.ends_with("shulker_box")
 }
 
+/// The `MountedItemStorageType` a container made of `block` mounts as, for a
+/// saved storage's `type` (`AllMountedStorageTypes`).
+fn mounted_storage_type(block: &Block) -> &'static str {
+    if block.name.ends_with("chest") || mods::block_has_tag(block, "create:chest_mounted_storage") {
+        "create:chest"
+    } else if matches!(
+        block.name,
+        "dispenser" | "minecraft:dispenser" | "dropper" | "minecraft:dropper"
+    ) {
+        "create:dispenser"
+    } else if block.name.ends_with("shulker_box")
+        || block.name.ends_with("barrel")
+        || mods::block_has_tag(block, "create:simple_mounted_storage")
+    {
+        "create:simple"
+    } else {
+        "create:fallback"
+    }
+}
+
 fn insert_into_storages(storages: &[Arc<MountedInventory>], mut stack: ItemStack) -> ItemStack {
     for storage in storages {
         if stack.is_empty() {
@@ -555,7 +624,7 @@ fn insert_into_storages(storages: &[Arc<MountedInventory>], mut stack: ItemStack
 
 /// Which kind of bearing's contraption an entity carries: the entity it
 /// is, the NBT `Contraption`'s `Type` and what else it says of itself.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ContraptionKind {
     /// `create:bearing`, of a mechanical or windmill bearing.
     Bearing,
@@ -706,6 +775,8 @@ pub struct ControlledContraptionEntity {
     entity: Entity,
     data: Mutex<ContraptionData>,
     collider: Mutex<ColliderState>,
+    /// Itself shared, for handing the entity to its controller.
+    shared: Weak<Self>,
 }
 
 /// What `ContraptionCollider` sees of the contraption in a tick.
@@ -897,7 +968,7 @@ impl ControlledContraptionEntity {
             .invulnerable
             .store(true, std::sync::atomic::Ordering::Relaxed);
 
-        let contraption = Arc::new(Self {
+        let contraption = Arc::new_cyclic(|shared| Self {
             entity,
             data: Mutex::new(ContraptionData {
                 controller_pos,
@@ -920,6 +991,7 @@ impl ControlledContraptionEntity {
                 sail_blocks,
             }),
             collider: Mutex::new(ColliderState::default()),
+            shared: shared.clone(),
         });
         world.spawn_entity(contraption.clone());
         Ok(Some(contraption))
@@ -1341,13 +1413,23 @@ impl ControlledContraptionEntity {
         }
     }
 
-    /// Builds the spawn NBT read by `ControlledContraptionEntity.readSpawnData`.
+    /// The spawn NBT read by `ControlledContraptionEntity.readSpawnData`.
     fn build_spawn_nbt(&self) -> NbtCompound {
+        let mut root = NbtCompound::new();
+        self.write_additional(&mut root, true);
+        root
+    }
+
+    /// `ControlledContraptionEntity.writeAdditional` over
+    /// `AbstractContraptionEntity.writeAdditional` and `Contraption.writeNBT`.
+    /// `spawn` is a spawn packet, which carries update tags and no contents;
+    /// what is saved keeps every block entity's NBT, the super glue and what
+    /// the mounted storages hold.
+    fn write_additional(&self, root: &mut NbtCompound, spawn: bool) {
         let data = self
             .data
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let mut root = NbtCompound::new();
         // `ControllerRelative` counts from wherever the entity stands.
         let at = self.entity.pos.load().floor_to_i32();
         let rel = data.controller_pos.0 - at;
@@ -1404,46 +1486,391 @@ impl ControlledContraptionEntity {
             "BoundsFront",
             NbtTag::List(data.bounds.iter().map(|&v| NbtTag::Float(v)).collect()),
         );
-        contraption.put_compound("Blocks", write_blocks_compound(&data.blocks));
+        contraption.put_compound("Blocks", write_blocks_compound(&data.blocks, spawn));
         contraption.put("Actors", write_actors_list(&data.actors));
-        contraption.put("CapturedMultiblocks", NbtTag::List(Vec::new()));
-        contraption.put("DisabledActors", NbtTag::List(Vec::new()));
-        contraption.put("Interactors", NbtTag::List(Vec::new()));
-        contraption.put("Superglue", NbtTag::List(Vec::new()));
-        contraption.put(
-            "Seats",
-            NbtTag::List(
-                data.seats
-                    .iter()
-                    .map(|pos| {
-                        let mut c = NbtCompound::new();
-                        c.put("Pos", NbtTag::IntArray(vec![pos.0.x, pos.0.y, pos.0.z]));
-                        NbtTag::Compound(c)
-                    })
-                    .collect(),
-            ),
-        );
-        contraption.put("Passengers", NbtTag::List(Vec::new()));
-        contraption.put("SubContraptions", NbtTag::List(Vec::new()));
-        contraption.put("items", NbtTag::List(Vec::new()));
-        contraption.put("fluids", NbtTag::List(Vec::new()));
-        contraption.put(
-            "interactable_positions",
-            NbtTag::List(
-                data.storages
-                    .iter()
-                    .map(|storage| {
-                        let mut c = NbtCompound::new();
-                        c.put_int("X", storage.local_pos.0.x);
-                        c.put_int("Y", storage.local_pos.0.y);
-                        c.put_int("Z", storage.local_pos.0.z);
-                        NbtTag::Compound(c)
-                    })
-                    .collect(),
-            ),
-        );
+        write_kept(&mut contraption, &data, spawn);
         root.put_compound("Contraption", contraption);
-        root
+    }
+
+    /// `ControlledContraptionEntity.readAdditional` over
+    /// `Contraption.readNBT`: the contraption as `write_additional` saved it.
+    /// `false` without one to read.
+    fn read_additional(&self, root: &NbtCompound) -> bool {
+        self.try_read_additional(root).is_some()
+    }
+
+    /// `read_additional`'s work, `None` where there is nothing to read.
+    fn try_read_additional(&self, root: &NbtCompound) -> Option<()> {
+        let saved = root.get_compound("Contraption")?;
+        // `ControllerRelative` counts from wherever the entity stands.
+        let at = self.entity.pos.load().floor_to_i32();
+        let controller_pos =
+            nbt_block_pos(root, "ControllerRelative").map(|rel| BlockPos(at + rel.0));
+        let anchor = nbt_block_pos(saved, "Anchor");
+        let propeller =
+            self.entity.entity_type.resource_name == super::propeller::PROPELLER_CONTRAPTION_ENTITY;
+        let (kind, facing) = read_kind(saved, propeller)?;
+        let blocks = saved
+            .get_compound("Blocks")
+            .and_then(read_blocks_compound)
+            .filter(|blocks| !blocks.is_empty());
+        let blocks = blocks?;
+        let Kept {
+            storages,
+            seats,
+            glue,
+        } = read_kept(saved, &blocks);
+        let (controller_pos, anchor) = (controller_pos?, anchor?);
+        let mut actors = Vec::new();
+        let mut sail_blocks = 0;
+        for entry in &blocks {
+            let block = Block::from_state_id(entry.state_id);
+            if mods::block_has_tag(block, "create:windmill_sails") {
+                sail_blocks += 1;
+            }
+            if let Some(kind) = ActorKind::from_block(block) {
+                actors.push(ActorState::new(entry.local_pos, entry.state_id, kind));
+            }
+        }
+        let rotation_axis =
+            root.get_string("Axis")
+                .and_then(axis_from_name)
+                .unwrap_or(match kind {
+                    ContraptionKind::Elevator { .. } => Axis::Y,
+                    _ => facing.to_axis(),
+                });
+        let bounds = saved
+            .get_list("BoundsFront")
+            .filter(|list| list.len() >= 6)
+            .map_or_else(
+                || expand_bounds_around_axis(&blocks, rotation_axis),
+                |list| {
+                    let mut bounds = [0.0; 6];
+                    for (slot, tag) in bounds.iter_mut().zip(list) {
+                        *slot = tag.extract_float().unwrap_or(0.0);
+                    }
+                    bounds
+                },
+            );
+        let angle = root.get_float("Angle").unwrap_or(0.0);
+        let stalled = root.get_bool("Stalled").unwrap_or(false);
+        let arrived = saved.get_bool("Arrived").unwrap_or(false);
+        *self
+            .data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = ContraptionData {
+            controller_pos,
+            anchor,
+            facing,
+            rotation_axis,
+            angle,
+            prev_angle: angle,
+            angle_delta: 0.0,
+            stalled,
+            disassembled: false,
+            arrived,
+            kind,
+            blocks,
+            actors,
+            storages,
+            seats,
+            glue,
+            bounds,
+            sail_blocks,
+        };
+        Some(())
+    }
+
+    /// The entity a saved contraption is read into (`EntityType.create`):
+    /// nothing in it until `read_nbt_non_mut`.
+    pub(crate) fn from_entity(entity: Entity) -> Arc<Self> {
+        entity
+            .no_physics
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        entity
+            .invulnerable
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        Arc::new_cyclic(|shared| Self {
+            entity,
+            data: Mutex::new(ContraptionData {
+                controller_pos: BlockPos(Vector3::new(0, 0, 0)),
+                anchor: BlockPos(Vector3::new(0, 0, 0)),
+                facing: BlockDirection::Up,
+                rotation_axis: Axis::Y,
+                angle: 0.0,
+                prev_angle: 0.0,
+                angle_delta: 0.0,
+                stalled: false,
+                disassembled: false,
+                arrived: false,
+                kind: ContraptionKind::Bearing,
+                blocks: Vec::new(),
+                actors: Vec::new(),
+                storages: Vec::new(),
+                seats: Vec::new(),
+                glue: Vec::new(),
+                bounds: [0.0; 6],
+                sail_blocks: 0,
+            }),
+            collider: Mutex::new(ColliderState::default()),
+            shared: shared.clone(),
+        })
+    }
+
+    /// Whether the contraption carries any block: a saved entity without its
+    /// contraption has nothing to show or place.
+    #[must_use]
+    pub(super) fn is_empty(&self) -> bool {
+        self.data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .blocks
+            .is_empty()
+    }
+
+    /// What kind of bearing's contraption this is.
+    pub(super) fn kind(&self) -> ContraptionKind {
+        self.data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .kind
+    }
+}
+
+/// `NBTHelper.readBlockPos`: an int array, or vanilla's `X`, `Y`, `Z`.
+fn nbt_block_pos(nbt: &NbtCompound, key: &str) -> Option<BlockPos> {
+    if let Some([x, y, z]) = nbt.get_int_array(key) {
+        return Some(BlockPos::new(*x, *y, *z));
+    }
+    let compound = nbt.get_compound(key)?;
+    Some(BlockPos::new(
+        compound.get_int("X")?,
+        compound.get_int("Y")?,
+        compound.get_int("Z")?,
+    ))
+}
+
+/// `NBTHelper.readEnum(compound, "Axis", Axis.class)`.
+fn axis_from_name(name: &str) -> Option<Axis> {
+    match name {
+        "X" => Some(Axis::X),
+        "Y" => Some(Axis::Y),
+        "Z" => Some(Axis::Z),
+        _ => None,
+    }
+}
+
+/// `Contraption.writeNBT`'s glue boxes and seats, and
+/// `MountedStorageManager.write`: a spawn packet only names the storages, a
+/// saved contraption keeps their stacks.
+fn write_kept(contraption: &mut NbtCompound, data: &ContraptionData, spawn: bool) {
+    // The glue boxes, about the anchor.
+    contraption.put(
+        "Superglue",
+        NbtTag::List(
+            data.glue
+                .iter()
+                .map(|b| {
+                    let mut c = NbtCompound::new();
+                    for (key, value) in ["MinX", "MinY", "MinZ", "MaxX", "MaxY", "MaxZ"]
+                        .iter()
+                        .zip(b.iter())
+                    {
+                        c.put_double(key, *value);
+                    }
+                    NbtTag::Compound(c)
+                })
+                .collect(),
+        ),
+    );
+    contraption.put(
+        "Seats",
+        NbtTag::List(
+            data.seats
+                .iter()
+                .map(|pos| {
+                    let mut c = NbtCompound::new();
+                    c.put("Pos", NbtTag::IntArray(vec![pos.0.x, pos.0.y, pos.0.z]));
+                    NbtTag::Compound(c)
+                })
+                .collect(),
+        ),
+    );
+    contraption.put("Passengers", NbtTag::List(Vec::new()));
+    contraption.put("SubContraptions", NbtTag::List(Vec::new()));
+    contraption.put("CapturedMultiblocks", NbtTag::List(Vec::new()));
+    contraption.put("DisabledActors", NbtTag::List(Vec::new()));
+    contraption.put("Interactors", NbtTag::List(Vec::new()));
+    let items = if spawn {
+        Vec::new()
+    } else {
+        data.storages
+            .iter()
+            .map(|storage| {
+                let mut entry = NbtCompound::new();
+                entry.put(
+                    "pos",
+                    NbtTag::IntArray(vec![
+                        storage.local_pos.0.x,
+                        storage.local_pos.0.y,
+                        storage.local_pos.0.z,
+                    ]),
+                );
+                // `MountedItemStorage.CODEC`: the storage's type, and the
+                // handler it wraps.
+                let block = data
+                    .blocks
+                    .iter()
+                    .find(|held| held.local_pos == storage.local_pos)
+                    .map(|held| Block::from_state_id(held.state_id));
+                let mut saved = NbtCompound::new();
+                saved.put_string(
+                    "type",
+                    block
+                        .map_or("create:fallback", mounted_storage_type)
+                        .to_owned(),
+                );
+                let mut value = NbtCompound::new();
+                storage.write(&mut value);
+                saved.put_compound("value", value);
+                entry.put_compound("storage", saved);
+                NbtTag::Compound(entry)
+            })
+            .collect()
+    };
+    contraption.put("items", NbtTag::List(items));
+    contraption.put("fluids", NbtTag::List(Vec::new()));
+    contraption.put(
+        "interactable_positions",
+        NbtTag::List(
+            data.storages
+                .iter()
+                .map(|storage| {
+                    let mut c = NbtCompound::new();
+                    c.put_int("X", storage.local_pos.0.x);
+                    c.put_int("Y", storage.local_pos.0.y);
+                    c.put_int("Z", storage.local_pos.0.z);
+                    NbtTag::Compound(c)
+                })
+                .collect(),
+        ),
+    );
+}
+
+/// `Contraption.readNBT`'s `Type` with what the kind says of itself, and the
+/// `Facing` a bearing's contraption turns about; `propeller` is whether the
+/// entity is Aeronautics' own, which carries a `create:bearing` too.
+fn read_kind(saved: &NbtCompound, propeller: bool) -> Option<(ContraptionKind, BlockDirection)> {
+    match saved.get_string("Type") {
+        Some("create:bearing") => Some((
+            if propeller {
+                ContraptionKind::PropellerBearing
+            } else {
+                ContraptionKind::Bearing
+            },
+            BlockDirection::from_index(u8::try_from(saved.get_int("Facing")?).ok()?)?,
+        )),
+        Some("create:clockwork") => Some((
+            ContraptionKind::Clockwork {
+                hand: match saved.get_string("HandType") {
+                    Some("MINUTE") => ClockHand::Minute,
+                    _ => ClockHand::Hour,
+                },
+                offset: saved.get_int("offset").unwrap_or(0),
+            },
+            super::direction_from_3d(saved.get_int("facing")?)?,
+        )),
+        Some("create:elevator") => {
+            let column = saved.get_compound("Column")?;
+            Some((
+                ContraptionKind::Elevator {
+                    initial_offset: saved.get_int("InitialOffset").unwrap_or(0),
+                    column: super::elevator::ColumnCoords {
+                        x: column.get_int("X").unwrap_or(0),
+                        z: column.get_int("Z").unwrap_or(0),
+                        side: super::elevator::direction_enum(column.get_string("Side")?)?,
+                    },
+                    contact_y_offset: saved.get_int("ContactY").unwrap_or(0),
+                    max_contact_y: saved.get_int("MaxContactY").unwrap_or(0),
+                    min_contact_y: saved.get_int("MinContactY").unwrap_or(0),
+                },
+                BlockDirection::Down,
+            ))
+        }
+        _ => None,
+    }
+}
+
+/// The super glue boxes, the seats and the mounted storages' stacks, as
+/// `write_kept` kept them; a storage needs its block among `blocks` for
+/// what it is called.
+struct Kept {
+    storages: Vec<Arc<MountedInventory>>,
+    seats: Vec<BlockPos>,
+    glue: Vec<[f64; 6]>,
+}
+
+fn read_kept(saved: &NbtCompound, blocks: &[ContraptionBlock]) -> Kept {
+    let storages = saved
+        .get_list("items")
+        .map(|entries| {
+            entries
+                .iter()
+                .filter_map(|tag| {
+                    let NbtTag::Compound(entry) = tag else {
+                        return None;
+                    };
+                    let pos = nbt_block_pos(entry, "pos")?;
+                    let block = Block::from_state_id(
+                        blocks.iter().find(|held| held.local_pos == pos)?.state_id,
+                    );
+                    MountedInventory::read(
+                        pos,
+                        block,
+                        entry.get_compound("storage")?.get_compound("value")?,
+                    )
+                    .map(Arc::new)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let seats = saved
+        .get_list("Seats")
+        .map(|list| {
+            list.iter()
+                .filter_map(|tag| {
+                    let NbtTag::Compound(seat) = tag else {
+                        return None;
+                    };
+                    nbt_block_pos(seat, "Pos")
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let glue = saved
+        .get_list("Superglue")
+        .map(|list| {
+            list.iter()
+                .filter_map(|tag| {
+                    let NbtTag::Compound(c) = tag else {
+                        return None;
+                    };
+                    Some([
+                        c.get_double("MinX")?,
+                        c.get_double("MinY")?,
+                        c.get_double("MinZ")?,
+                        c.get_double("MaxX")?,
+                        c.get_double("MaxY")?,
+                        c.get_double("MaxZ")?,
+                    ])
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Kept {
+        storages,
+        seats,
+        glue,
     }
 }
 
@@ -1463,7 +1890,6 @@ impl EntityBase for ControlledContraptionEntity {
     /// `ControlledContraptionEntity.tickContraption`.
     fn tick(&self, _caller: &dyn EntityBase, _server: &Server) {
         let world = self.entity.world.load_full();
-        self.tick_actors(&world);
         let (controller_pos, disassembled) = {
             let data = self
                 .data
@@ -1474,18 +1900,45 @@ impl EntityBase for ControlledContraptionEntity {
         if disassembled {
             return;
         }
-        // Discard if the bearing that owns us is gone (matches
-        // `ControlledContraptionEntity.tickContraption`): the block entity
-        // there must be a bearing that holds this contraption.
-        if world
+        // An entity saved without its contraption has nothing to carry:
+        // vanilla discards one without its contraption.
+        if self.is_empty() {
+            world.remove_entity(self);
+            return;
+        }
+        self.tick_actors(&world);
+        if !world
             .level
             .is_chunk_loaded(&controller_pos.chunk_position())
-            && !world
-                .get_block_entity(&controller_pos)
-                .is_some_and(|be| super::holds_contraption(be.as_ref(), self))
         {
-            self.disassemble(&world);
+            return;
         }
+        match world.get_block_entity(&controller_pos) {
+            // The controller takes back a contraption it does not hold yet:
+            // one loaded with its chunk.
+            Some(controller) if super::is_controller(controller.as_ref()) => {
+                if !super::holds_contraption(controller.as_ref(), self)
+                    && let Some(shared) = self.shared.upgrade()
+                {
+                    super::attach_contraption(&world, controller.as_ref(), &shared);
+                }
+            }
+            // Gone, the bearing that owned us: the blocks go back rather
+            // than vanilla's `discard`, which loses them.
+            _ => {
+                self.disassemble(&world);
+            }
+        }
+    }
+
+    /// `addAdditionalSaveData`: the contraption, with all it carries.
+    fn write_custom_nbt(&self, nbt: &mut NbtCompound) {
+        self.write_additional(nbt, false);
+    }
+
+    /// `readAdditionalSaveData`.
+    fn read_custom_nbt(&self, nbt: &NbtCompound) {
+        self.read_additional(nbt);
     }
 
     fn is_pushable(&self) -> bool {
@@ -2230,8 +2683,10 @@ fn restore_glue(world: &Arc<World>, glue: &[[f64; 6]], transform: StructureTrans
     }
 }
 
-/// `Contraption.writeBlocksCompound` (paletted, for spawn packets).
-fn write_blocks_compound(blocks: &[ContraptionBlock]) -> NbtCompound {
+/// `Contraption.writeBlocksCompound` (paletted). A spawn packet carries each
+/// block entity's update tag as its data, marked `Legacy` where only the full
+/// NBT is there; what is saved carries the full NBT and the update tag.
+fn write_blocks_compound(blocks: &[ContraptionBlock], spawn: bool) -> NbtCompound {
     let mut palette_ids: Vec<BlockStateId> = Vec::new();
     let mut palette_index: FxHashMap<BlockStateId, i32> = FxHashMap::default();
     let mut block_list = Vec::with_capacity(blocks.len());
@@ -2245,11 +2700,16 @@ fn write_blocks_compound(blocks: &[ContraptionBlock]) -> NbtCompound {
         let mut comp = NbtCompound::new();
         comp.put_long("Pos", entry.local_pos.as_long());
         comp.put_int("State", id);
-        if let Some(update) = &entry.update_tag {
+        if spawn && let Some(update) = &entry.update_tag {
             comp.put_compound("Data", update.clone());
         } else if let Some(nbt) = &entry.nbt {
             comp.put_compound("Data", nbt.clone());
-            comp.put_bool("Legacy", true);
+            if spawn {
+                comp.put_bool("Legacy", true);
+            }
+        }
+        if !spawn && let Some(update) = &entry.update_tag {
+            comp.put_compound("UpdateTag", update.clone());
         }
         block_list.push(NbtTag::Compound(comp));
     }
@@ -2260,6 +2720,33 @@ fn write_blocks_compound(blocks: &[ContraptionBlock]) -> NbtCompound {
     compound.put("Palette", NbtTag::List(palette_nbt));
     compound.put("BlockList", NbtTag::List(block_list));
     compound
+}
+
+/// `Contraption.readBlocksCompound`: the blocks as `write_blocks_compound`
+/// saved them, their block entities' NBT and update tags.
+fn read_blocks_compound(compound: &NbtCompound) -> Option<Vec<ContraptionBlock>> {
+    let palette = compound.get_list("Palette")?;
+    let states: Vec<BlockStateId> = palette
+        .iter()
+        .filter_map(|entry| match entry {
+            NbtTag::Compound(state) => nbt_to_block_state(state),
+            _ => None,
+        })
+        .collect();
+    let mut blocks = Vec::new();
+    for entry in compound.get_list("BlockList")? {
+        let NbtTag::Compound(entry) = entry else {
+            continue;
+        };
+        let state_id = *states.get(usize::try_from(entry.get_int("State")?).ok()?)?;
+        blocks.push(ContraptionBlock {
+            local_pos: BlockPos::from_i64(entry.get_long("Pos")?),
+            state_id,
+            nbt: entry.get_compound("Data").cloned(),
+            update_tag: entry.get_compound("UpdateTag").cloned(),
+        });
+    }
+    Some(blocks)
 }
 
 /// A block's place along `axis`, and its squared distance from it.

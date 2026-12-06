@@ -34,6 +34,7 @@ use crate::entity::EntityBase;
 use crate::entity::item::ItemEntity;
 use crate::entity::player::Player;
 use crate::item::{ItemBehaviour, ItemMetadata};
+use crate::mods::create::contraption::{direction_3d, direction_from_3d};
 use crate::mods::create::wrench;
 use crate::mods::is_item;
 use crate::mods::sails::dye_colour;
@@ -189,24 +190,9 @@ fn direction_on(axis: Axis, positive: bool) -> BlockDirection {
         .unwrap_or(BlockDirection::South)
 }
 
-/// `Direction.get3DDataValue`: down 0, up 1, north 2, south 3, west 4, east 5.
-const fn direction_3d(direction: BlockDirection) -> i32 {
-    match direction {
-        BlockDirection::Down => 0,
-        BlockDirection::Up => 1,
-        BlockDirection::North => 2,
-        BlockDirection::South => 3,
-        BlockDirection::West => 4,
-        BlockDirection::East => 5,
-    }
-}
-
 /// `Direction.from3DDataValue`.
-fn direction_from_3d(value: i32) -> BlockDirection {
-    BlockDirection::all()
-        .into_iter()
-        .find(|direction| direction_3d(*direction) == value)
-        .unwrap_or(BlockDirection::Down)
+fn inserted_from_3d(value: i32) -> BlockDirection {
+    direction_from_3d(value).unwrap_or(BlockDirection::Down)
 }
 
 /// `BeltBlock.nextSegmentPosition`: the segment after, or before, the one
@@ -395,7 +381,7 @@ impl TransportedItemStack {
         item.prev_side_offset = nbt.get_float("PrevOffset").unwrap_or(0.0);
         item.inserted_at = nbt.get_int("InSegment").unwrap_or(0);
         item.angle = nbt.get_int("Angle").unwrap_or(0);
-        item.inserted_from = direction_from_3d(nbt.get_int("InDirection").unwrap_or(1));
+        item.inserted_from = inserted_from_3d(nbt.get_int("InDirection").unwrap_or(1));
         item.locked = nbt.get_bool("Locked").unwrap_or(false);
         item.locked_externally = nbt.get_bool("LockedExternally").unwrap_or(false);
         Some(item)

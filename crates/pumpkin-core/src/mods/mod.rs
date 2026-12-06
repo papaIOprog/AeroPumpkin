@@ -22,6 +22,11 @@ use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_util::math::position::BlockPos;
 use tracing::{error, info, warn};
 
+use crate::entity::EntityBase;
+
+/// An entity's behaviour, shared as the world keeps it.
+type EntityBaseRef = std::sync::Arc<dyn EntityBase>;
+
 /// The installed profile, with what was installed with it.
 struct Installed {
     /// The mods the profile shows content of, by namespace.
@@ -218,6 +223,31 @@ pub(crate) fn block_entity_from_nbt(
 ) -> Option<std::sync::Arc<dyn crate::block::entities::BlockEntity>> {
     create::kinetics::blocks::block_entity_from_nbt(kind, nbt, position)
         .or_else(|| simulated::block_entity_from_nbt(kind, nbt, position))
+}
+
+/// What gives an entity of a mod's type its behaviour (`EntityType.create`),
+/// by the type it was saved as; `None` for a vanilla type. What the entity
+/// kept is read into it after, by `read_nbt_non_mut`.
+pub(crate) fn entity_constructor(
+    entity_type: &'static pumpkin_data::entity::EntityType,
+) -> Option<fn(crate::entity::Entity) -> EntityBaseRef> {
+    match entity_type.resource_name {
+        create::contraption::entity::CONTRAPTION_ENTITY
+        | create::contraption::propeller::PROPELLER_CONTRAPTION_ENTITY => Some(|entity| {
+            create::contraption::entity::ControlledContraptionEntity::from_entity(entity)
+                as EntityBaseRef
+        }),
+        create::contraption::seat::SEAT => Some(|entity| {
+            create::contraption::seat::SeatEntity::from_entity(entity) as EntityBaseRef
+        }),
+        "create:super_glue" => Some(|entity| {
+            glue::GlueEntity::from_entity(entity, glue::GlueKind::Super) as EntityBaseRef
+        }),
+        "simulated:honey_glue" => Some(|entity| {
+            glue::GlueEntity::from_entity(entity, glue::GlueKind::Honey) as EntityBaseRef
+        }),
+        _ => None,
+    }
 }
 
 /// Whether the installed profile shows content of the mod `namespace`.

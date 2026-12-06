@@ -83,6 +83,10 @@ pub struct MechanicalBearingBlockEntity {
     mode: Mutex<RotationMode>,
     /// `movedContraption`: the `create:stationary_contraption` turned while running.
     contraption: Mutex<Option<Arc<ControlledContraptionEntity>>>,
+    /// `WindmillBearingBlockEntity.lastGeneratedSpeed`: the speed the windmill
+    /// made when its rotation was last made again, kept for as long as its
+    /// entity is away.
+    last_generated_speed: Mutex<f32>,
     /// `lastException`, as its message.
     last_exception: Mutex<Option<String>>,
     /// Ticks until the clients next hear the angle, as `lazyTick` tells it.
@@ -111,6 +115,7 @@ impl MechanicalBearingBlockEntity {
             re_activate: AtomicBool::new(false),
             mode: Mutex::new(RotationMode::RotatePlace),
             contraption: Mutex::new(None),
+            last_generated_speed: Mutex::new(0.0),
             last_exception: Mutex::new(None),
             sync_countdown: AtomicU32::new(0),
         }
@@ -142,7 +147,61 @@ impl MechanicalBearingBlockEntity {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) =
             RotationMode::from_index(nbt.get_int("ScrollValue").unwrap_or(0));
+        // A running bearing waits for its contraption, an entity that is
+        // loaded with its chunk and finds the bearing again.
         bearing
+            .running
+            .store(nbt.get_bool("Running").unwrap_or(false), Ordering::Relaxed);
+        *bearing
+            .last_generated_speed
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            nbt.get_float("LastGenerated").unwrap_or(0.0);
+        bearing
+    }
+
+    /// `attach`: a contraption that found its bearing again is held and
+    /// turned from here on.
+    fn attach(&self, world: &Arc<World>, contraption: &Arc<ControlledContraptionEntity>) {
+        if !matches!(
+            contraption.kind(),
+            super::entity::ContraptionKind::Bearing
+                | super::entity::ContraptionKind::PropellerBearing
+        ) {
+            return;
+        }
+        let Some(facing) = self.facing(world) else {
+            return;
+        };
+        let was_running = self.running();
+        let anchor = self.position.offset(facing.to_offset());
+        *self
+            .contraption
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Arc::clone(contraption));
+        contraption.set_position(anchor.0.to_f64());
+        self.running.store(true, Ordering::Relaxed);
+        if self.windmill && !was_running {
+            // The pass has the windmill as making nothing so far: it looks again.
+            self.update_generated_rotation(world);
+        }
+        self.tell(world);
+    }
+
+    /// `updateGeneratedRotation`: the network looks at the windmill again,
+    /// which keeps the speed it makes now for while its entity is away.
+    fn update_generated_rotation(&self, world: &Arc<World>) {
+        let speed = self.windmill_speed();
+        *self
+            .last_generated_speed
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = speed;
+        self.request_reactivation();
+        world
+            .kinetics
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .attend(self.position);
     }
 
     fn angle(&self) -> f32 {
@@ -188,7 +247,10 @@ impl MechanicalBearingBlockEntity {
             return 0.0;
         }
         let Some(contraption) = self.contraption() else {
-            return 0.0;
+            return *self
+                .last_generated_speed
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
         };
         let rpm = (contraption.sail_blocks() / WINDMILL_SAILS_PER_RPM).clamp(1, 16) as f32;
         let sign = if self.mode().index() == 0 { 1.0 } else { -1.0 };
@@ -273,12 +335,7 @@ impl MechanicalBearingBlockEntity {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = 0.0;
         if self.windmill {
-            self.request_reactivation();
-            world
-                .kinetics
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .attend(self.position);
+            self.update_generated_rotation(world);
         }
         self.tell(world);
     }
@@ -313,12 +370,7 @@ impl MechanicalBearingBlockEntity {
         self.running.store(false, Ordering::Relaxed);
         self.assemble_next_tick.store(false, Ordering::Relaxed);
         if self.windmill {
-            self.request_reactivation();
-            world
-                .kinetics
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .attend(self.position);
+            self.update_generated_rotation(world);
         }
         self.tell(world);
     }
@@ -365,6 +417,30 @@ pub(super) fn holds(entity: &dyn BlockEntity, contraption: &ControlledContraptio
             .is_some_and(|held| std::ptr::eq(Arc::as_ptr(&held), std::ptr::from_ref(contraption)));
     }
     super::clockwork::holds(entity, contraption)
+}
+
+/// `IControlContraption`: a mechanical or windmill bearing, or a clockwork's.
+pub(super) fn is_controller(entity: &dyn BlockEntity) -> bool {
+    entity
+        .as_any()
+        .downcast_ref::<MechanicalBearingBlockEntity>()
+        .is_some()
+        || super::clockwork::is_controller(entity)
+}
+
+/// `IControlContraption.attach` for a bearing's or a clockwork's block entity.
+pub(super) fn attach(
+    world: &Arc<World>,
+    entity: &dyn BlockEntity,
+    contraption: &Arc<ControlledContraptionEntity>,
+) {
+    if let Some(bearing) = entity
+        .as_any()
+        .downcast_ref::<MechanicalBearingBlockEntity>()
+    {
+        bearing.attach(world, contraption);
+    }
+    super::clockwork::attach(world, entity, contraption);
 }
 
 impl KineticEntity for MechanicalBearingBlockEntity {
@@ -429,6 +505,15 @@ impl BlockEntity for MechanicalBearingBlockEntity {
             kinetics::blocks::count_down(&mut data, reactivated)
         };
         if attend {
+            // `GeneratingKineticBlockEntity.tick`: a windmill whose rotation
+            // is made again keeps the speed it makes then.
+            if reactivated && self.windmill {
+                let speed = self.windmill_speed();
+                *self
+                    .last_generated_speed
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = speed;
+            }
             world
                 .kinetics
                 .lock()
@@ -457,11 +542,22 @@ impl BlockEntity for MechanicalBearingBlockEntity {
         if !self.running() {
             return;
         }
-        let Some(contraption) = self.contraption() else {
-            self.disassemble(world);
-            return;
-        };
-        if !contraption.is_stalled() {
+        // A running bearing whose entity is gone for the moment, unloaded
+        // with its chunk, keeps turning until the entity is back.
+        if self
+            .contraption()
+            .is_some_and(|contraption| contraption.get_entity().is_removed())
+        {
+            *self
+                .contraption
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        }
+        let held = self.contraption();
+        if held
+            .as_ref()
+            .is_none_or(|contraption| !contraption.is_stalled())
+        {
             let angular_speed = self.angular_speed(world);
             let mut angle = self
                 .angle
@@ -469,7 +565,9 @@ impl BlockEntity for MechanicalBearingBlockEntity {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             *angle = (*angle + angular_speed) % 360.0;
         }
-        self.apply_rotation(world, &contraption);
+        if let Some(contraption) = held {
+            self.apply_rotation(world, &contraption);
+        }
         // `lazyTick`: every 3 ticks clients hear our angle so prediction stays synced.
         if self.sync_countdown.fetch_add(1, Ordering::Relaxed) >= SYNC_TICKS - 1 {
             self.sync_countdown.store(0, Ordering::Relaxed);
@@ -490,7 +588,13 @@ impl BlockEntity for MechanicalBearingBlockEntity {
         nbt.put_float("Angle", self.angle());
         nbt.put_int("ScrollValue", self.mode().index());
         if self.windmill {
-            nbt.put_float("LastGenerated", self.windmill_speed());
+            nbt.put_float(
+                "LastGenerated",
+                *self
+                    .last_generated_speed
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner),
+            );
         }
         kinetics::write_nbt(
             &self
@@ -578,12 +682,7 @@ fn set_bearing_value(args: &SetValueSettingsArgs<'_>) {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = mode;
     if bearing.windmill && bearing.running() {
-        bearing.request_reactivation();
-        args.world
-            .kinetics
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .attend(*args.position);
+        bearing.update_generated_rotation(args.world);
     }
     bearing.tell(args.world);
     feedback_sound(args.world, args.position);

@@ -128,6 +128,38 @@ impl GlueEntity {
         self.entity.pos.load()
     }
 
+    /// The entity a saved glue is read into (`EntityType.create`); its box
+    /// comes with `read_nbt_non_mut`.
+    pub(crate) fn from_entity(entity: Entity, kind: GlueKind) -> Arc<Self> {
+        entity
+            .no_physics
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        Arc::new(Self {
+            entity,
+            kind,
+            size: Mutex::new(Vector3::new(0.0, 0.0, 0.0)),
+        })
+    }
+
+    /// `readAdditionalSaveData`: the box, counted from where the entity
+    /// stands.
+    fn load(&self, nbt: &NbtCompound) {
+        let corner = |key: &str| -> Option<Vector3<f64>> {
+            let list = nbt.get_list(key)?;
+            Some(Vector3::new(
+                list.first()?.extract_double().unwrap_or(0.0),
+                list.get(1)?.extract_double().unwrap_or(0.0),
+                list.get(2)?.extract_double().unwrap_or(0.0),
+            ))
+        };
+        if let (Some(from), Some(to)) = (corner("From"), corner("To")) {
+            *self
+                .size
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = to.sub(&from);
+        }
+    }
+
     /// The middle of the box: where a sound about the glue belongs.
     #[must_use]
     pub fn centre(&self) -> Vector3<f64> {
@@ -393,6 +425,10 @@ impl EntityBase for GlueEntity {
 
     fn write_custom_nbt(&self, nbt: &mut NbtCompound) {
         self.save(nbt);
+    }
+
+    fn read_custom_nbt(&self, nbt: &NbtCompound) {
+        self.load(nbt);
     }
 
     /// The box, which the clients read right after the spawn packet.
