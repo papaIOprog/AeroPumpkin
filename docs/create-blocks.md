@@ -79,7 +79,7 @@ The kinetic network is ported (`mods/create/kinetics/`): every block below keeps
 
 ## Contraptions
 
-Create's moving assemblies. The largest system: blocks are gathered into an entity that is moved, collided and put back. Here a contraption is a sub-level: the bearing gathers the blocks in front of it into one, turns it about its anchor, and places it back at the nearest quarter turn when the network stops, as Create's `StructureTransform` has each block end up. At the end of every tick each non-player entity near one is collided with its blocks, as `ContraptionCollider` does: pushed out of them, and carried along by the surface it stands on (`contraption/collider.rs`); what it moved reaches the clients that same tick, every tick, since the tracker runs after it; players are left to Create's client, which collides its own.
+Create's moving assemblies. The largest system: blocks are gathered into an entity that is moved, collided and put back. Here a contraption is a sub-level: the bearing gathers the blocks in front of it into one, turns it about its anchor, and places it back at the nearest quarter turn when the network stops, as Create's `StructureTransform` has each block end up. At the end of every tick each non-player entity near one is collided with its blocks, as `ContraptionCollider` does: pushed out of them, and carried along by the surface it stands on (`contraption/collider.rs`); what it moved reaches the clients that same tick, every tick and two ticks of the contraption's motion ahead (a client lerps a mob over three ticks); players are left to Create's client, which collides its own.
 
 | Blocks | What it does | Status | Needs |
 |:--|:--|:--|:--|
