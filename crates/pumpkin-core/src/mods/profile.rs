@@ -1194,6 +1194,7 @@ pub(crate) mod tests {
                 ("sable:bouncy", 0),
                 ("aeronautics:levitite", 3),
                 ("simulated:symmetric_sails", 4),
+                ("create:windmill_sails", 5),
                 ("simulated:handles", 6),
             ] {
                 block_tags.push(serde_json::json!([tag, [block + 1 + of]]));
@@ -1443,6 +1444,7 @@ pub(crate) mod tests {
                 "aeronautics:airtight",
                 "aeronautics:envelope",
                 "aeronautics:levitite",
+                "create:windmill_sails",
                 "minecraft:mineable/pickaxe",
                 "sable:bouncy",
                 "sable:super_light",

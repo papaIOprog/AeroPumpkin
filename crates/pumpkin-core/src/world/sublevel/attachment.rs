@@ -120,6 +120,13 @@ pub(crate) fn attached_towards(
     if mods::block_has_tag(block, "simulated:symmetric_sails") {
         return mods::state_prop(state.id, "axis") != Some(axis_of(direction));
     }
+    // Create's sails hold onto what lies beside them, across the way they
+    // face. Their tag names wool too, which has no `facing` and is left out,
+    // as Create's own `SailBlock` check leaves it.
+    if mods::block_has_tag(block, "create:windmill_sails") {
+        return crate::mods::simulated::directional_axis::facing(state.id)
+            .is_some_and(|facing| facing.to_axis() != direction.to_axis());
+    }
     if block.name == "simulated:spring" {
         return mods::state_prop(state.id, "facing") == Some(direction_name(direction.opposite()));
     }
@@ -493,6 +500,17 @@ mod tests {
             sail,
             Vector3::new(0, 1, 0)
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn creates_sails_hold_each_other_across_the_way_they_face() -> Result<(), &'static str> {
+        crate::mods::profile::tests::install_test_profile();
+        let sail = Block::from_registry_key("create:white_sail").ok_or("sail")?;
+        let east = mods::state_with(sail, &[("facing", "east")]).ok_or("sail state")?;
+        // Facing east, a sail takes the one above it, not the one in front of it.
+        assert!(takes(sail, east, sail, east, Vector3::new(0, 1, 0)));
+        assert!(!takes(sail, east, sail, east, Vector3::new(1, 0, 0)));
         Ok(())
     }
 
