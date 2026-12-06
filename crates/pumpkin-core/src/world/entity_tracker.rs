@@ -78,6 +78,9 @@ pub struct TrackedEntity {
     teleport_delay: AtomicU32,
     was_on_ground: AtomicBool,
     was_riding: AtomicBool,
+    /// Where the next position packet sends the entity, ahead of where it
+    /// stands: what carried it this tick (see [`Self::set_sync_lead`]).
+    sync_lead: AtomicCell<Vector3<f64>>,
     bedrock_pos: AtomicCell<Vector3<f64>>,
     /// Packed pitch, yaw, head yaw.
     bedrock_rot: AtomicCell<[u8; 3]>,
@@ -125,6 +128,7 @@ impl TrackedEntity {
             teleport_delay: AtomicU32::new(0),
             was_on_ground: AtomicBool::new(on_ground),
             was_riding: AtomicBool::new(false),
+            sync_lead: AtomicCell::new(Vector3::default()),
             bedrock_pos: AtomicCell::new(bedrock_pos),
             bedrock_rot: AtomicCell::new(rot),
         }
@@ -133,6 +137,13 @@ impl TrackedEntity {
     #[must_use]
     pub fn has_bedrock_watchers(&self) -> bool {
         self.bedrock_watchers.load(Relaxed) > 0
+    }
+
+    /// What carried the entity this tick says where its next position packet
+    /// sends it. Clients lerp a mob over three ticks, so an entity moving with
+    /// something else is sent ahead of where it stands.
+    pub fn set_sync_lead(&self, lead: Vector3<f64>) {
+        self.sync_lead.store(lead);
     }
 
     /// Vanilla `ServerEntity.sendChanges`. Non-player entities only.
@@ -164,7 +175,7 @@ impl TrackedEntity {
 
             if self.entity.is_passenger() {
                 if rot_changed {
-                    self.send_move(entity, MoveSync::Rot, yaw, pitch, world);
+                    self.send_move(entity, MoveSync::Rot, entity.pos.load(), yaw, pitch, world);
                     entity.last_sent_yaw.store(yaw, Relaxed);
                     entity.last_sent_pitch.store(pitch, Relaxed);
                 }
@@ -172,13 +183,16 @@ impl TrackedEntity {
                 entity.send_dirty_entity_data();
                 self.was_riding.store(true, Relaxed);
             } else {
-                let pos = entity.pos.load();
+                let pos = entity
+                    .pos
+                    .load()
+                    .add(&self.sync_lead.swap(Vector3::default()));
                 let sync = self.pick_move(entity, pos, tick, rot_changed);
                 if needs_sync || self.track_deltas || entity.is_fall_flying() {
                     self.send_motion(entity, world);
                 }
                 if let Some(sync) = sync {
-                    self.send_move(entity, sync, yaw, pitch, world);
+                    self.send_move(entity, sync, pos, yaw, pitch, world);
                 }
                 entity.send_dirty_entity_data();
                 if let Some(sync) = sync {
@@ -271,8 +285,17 @@ impl TrackedEntity {
         }
     }
 
-    /// Java only -> Bedrock uses [`Self::send_bedrock_move`].
-    fn send_move(&self, entity: &Entity, sync: MoveSync, yaw: u8, pitch: u8, world: &World) {
+    /// Java only -> Bedrock uses [`Self::send_bedrock_move`]. `pos` is where
+    /// the entity is sent, lead included.
+    fn send_move(
+        &self,
+        entity: &Entity,
+        sync: MoveSync,
+        pos: Vector3<f64>,
+        yaw: u8,
+        pitch: u8,
+        world: &World,
+    ) {
         let on_ground = entity.on_ground.load(Relaxed);
         let id = VarInt(self.entity_id);
         match sync {
@@ -292,7 +315,7 @@ impl TrackedEntity {
             MoveSync::Absolute => self.send_to_tracking_players(
                 &CTeleportEntity::new(
                     id,
-                    entity.pos.load(),
+                    pos,
                     Vector3::new(0.0, 0.0, 0.0),
                     entity.yaw.load(),
                     entity.pitch.load(),
