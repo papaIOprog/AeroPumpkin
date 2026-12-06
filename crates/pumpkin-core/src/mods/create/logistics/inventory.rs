@@ -1,0 +1,623 @@
+//! How a machine moves stacks in and out of an inventory.
+//!
+//! That is `NeoForge`'s `IItemHandler` over Pumpkin's inventories and
+//! Create's own, `ItemHandlerHelper.insertItemStacked`, Create's
+//! `ItemHelper.extract` and its `VersionedInventoryTrackerBehaviour`. `C:` is
+//! `com.simibubi.create.foundation` and `com.simibubi.create.content.logistics`.
+
+use std::hash::{Hash, Hasher};
+use std::sync::{Arc, Mutex};
+
+use pumpkin_data::item_stack::ItemStack;
+use pumpkin_inventory::inventory::Inventory;
+use pumpkin_nbt::compound::NbtCompound;
+use pumpkin_nbt::tag::NbtTag;
+use pumpkin_util::math::position::BlockPos;
+use rustc_hash::FxHasher;
+
+use super::depot::DepotBlockEntity;
+use crate::block::entities::BlockEntity;
+use crate::world::World;
+
+/// `IItemHandler`: the slots of an inventory, as a machine sees them.
+pub trait ItemHandler: Send + Sync {
+    fn slots(&self) -> usize;
+
+    fn stack_in_slot(&self, slot: usize) -> ItemStack;
+
+    /// `insertItem`: what of `stack` did not fit into `slot`.
+    fn insert(&self, slot: usize, stack: &ItemStack, simulate: bool) -> ItemStack;
+
+    /// `extractItem`: what was taken out of `slot`, at most `amount`.
+    fn extract(&self, slot: usize, amount: u8, simulate: bool) -> ItemStack;
+
+    fn slot_limit(&self, slot: usize) -> u8;
+
+    fn is_item_valid(&self, slot: usize, stack: &ItemStack) -> bool;
+}
+
+/// `InvWrapper`: a container's inventory, every slot from every side, as
+/// Pumpkin's hoppers see it too.
+impl ItemHandler for Arc<dyn Inventory> {
+    fn slots(&self) -> usize {
+        self.size()
+    }
+
+    fn stack_in_slot(&self, slot: usize) -> ItemStack {
+        self.get_stack(slot)
+    }
+
+    fn insert(&self, slot: usize, stack: &ItemStack, simulate: bool) -> ItemStack {
+        if stack.is_empty() {
+            return ItemStack::EMPTY.clone();
+        }
+        let in_slot = self.get_stack(slot);
+        let limit = self
+            .get_max_count_per_stack()
+            .min(stack.get_max_stack_size());
+        let accepted = if in_slot.is_empty() {
+            if !self.is_valid_slot_for(slot, stack) {
+                return stack.clone();
+            }
+            limit
+        } else if in_slot.are_items_and_components_equal(stack) {
+            limit.saturating_sub(in_slot.item_count)
+        } else {
+            return stack.clone();
+        }
+        .min(stack.item_count);
+        if !simulate {
+            if in_slot.is_empty() {
+                self.set_stack(slot, stack.copy_with_count(accepted));
+            } else {
+                let mut grown = in_slot;
+                grown.increment(accepted);
+                self.set_stack(slot, grown);
+            }
+            self.mark_dirty();
+        }
+        stack.copy_with_count(stack.item_count - accepted)
+    }
+
+    fn extract(&self, slot: usize, amount: u8, simulate: bool) -> ItemStack {
+        let in_slot = self.get_stack(slot);
+        if in_slot.is_empty() {
+            return ItemStack::EMPTY.clone();
+        }
+        // No more than the slot holds: a simulation promises what the real one takes.
+        let taken = amount
+            .min(in_slot.item_count)
+            .min(self.get_max_count_per_stack());
+        if simulate {
+            return in_slot.copy_with_count(taken);
+        }
+        let taken = self.remove_stack_specific(slot, taken);
+        if !taken.is_empty() {
+            self.mark_dirty();
+        }
+        taken
+    }
+
+    fn slot_limit(&self, _slot: usize) -> u8 {
+        self.get_max_count_per_stack()
+    }
+
+    fn is_item_valid(&self, slot: usize, stack: &ItemStack) -> bool {
+        self.is_valid_slot_for(slot, stack)
+    }
+}
+
+/// A block entity as the block's own type, if it is one.
+#[must_use]
+pub fn downcast_block_entity<T: BlockEntity>(entity: &Arc<dyn BlockEntity>) -> Option<Arc<T>> {
+    let entity: Arc<dyn BlockEntity> = Arc::clone(entity);
+    Arc::downcast::<T>(entity).ok()
+}
+
+/// `Capabilities.ItemHandler.BLOCK` of a block: the inventory its
+/// neighbours move stacks with.
+#[derive(Clone)]
+pub enum Handler {
+    Container(Arc<dyn Inventory>),
+    Depot(Arc<DepotBlockEntity>),
+}
+
+/// The handler at `position`, if the block there has an inventory.
+#[must_use]
+pub fn handler_at(world: &Arc<World>, position: &BlockPos) -> Option<Handler> {
+    let entity = world.get_block_entity(position)?;
+    if let Some(depot) = downcast_block_entity::<DepotBlockEntity>(&entity) {
+        return Some(Handler::Depot(depot));
+    }
+    Arc::clone(&entity).get_inventory().map(Handler::Container)
+}
+
+impl ItemHandler for Handler {
+    fn slots(&self) -> usize {
+        match self {
+            Self::Container(inventory) => inventory.slots(),
+            Self::Depot(depot) => depot.slots(),
+        }
+    }
+
+    fn stack_in_slot(&self, slot: usize) -> ItemStack {
+        match self {
+            Self::Container(inventory) => inventory.stack_in_slot(slot),
+            Self::Depot(depot) => depot.stack_in_slot(slot),
+        }
+    }
+
+    fn insert(&self, slot: usize, stack: &ItemStack, simulate: bool) -> ItemStack {
+        match self {
+            Self::Container(inventory) => inventory.insert(slot, stack, simulate),
+            Self::Depot(depot) => depot.insert(slot, stack, simulate),
+        }
+    }
+
+    fn extract(&self, slot: usize, amount: u8, simulate: bool) -> ItemStack {
+        match self {
+            Self::Container(inventory) => inventory.extract(slot, amount, simulate),
+            Self::Depot(depot) => depot.extract(slot, amount, simulate),
+        }
+    }
+
+    fn slot_limit(&self, slot: usize) -> u8 {
+        match self {
+            Self::Container(inventory) => inventory.slot_limit(slot),
+            Self::Depot(depot) => depot.slot_limit(slot),
+        }
+    }
+
+    fn is_item_valid(&self, slot: usize, stack: &ItemStack) -> bool {
+        match self {
+            Self::Container(inventory) => inventory.is_item_valid(slot, stack),
+            Self::Depot(depot) => depot.is_item_valid(slot, stack),
+        }
+    }
+}
+
+/// `ItemHandlerHelper.canItemStacksStack`.
+fn can_stack(a: &ItemStack, b: &ItemStack) -> bool {
+    a.are_items_and_components_equal(b)
+}
+
+/// `ItemHandlerHelper.insertItem`: into the first slot that takes some of
+/// `stack`; what did not fit.
+fn insert_anywhere(handler: &dyn ItemHandler, stack: &ItemStack, simulate: bool) -> ItemStack {
+    let mut remaining = stack.clone();
+    for slot in 0..handler.slots() {
+        if !handler.is_item_valid(slot, &remaining) {
+            continue;
+        }
+        let rest = handler.insert(slot, &remaining, simulate);
+        if rest.item_count != remaining.item_count {
+            return rest;
+        }
+        remaining = rest;
+    }
+    remaining
+}
+
+/// `ItemHandlerHelper.insertItemStacked`: into stacks of the same kind
+/// first, then into empty slots; what did not fit.
+#[must_use]
+pub fn insert_stacked(handler: &dyn ItemHandler, stack: &ItemStack, simulate: bool) -> ItemStack {
+    if stack.is_empty() {
+        return ItemStack::EMPTY.clone();
+    }
+    if !stack.is_stackable() {
+        return insert_anywhere(handler, stack, simulate);
+    }
+    let mut remaining = stack.clone();
+    for slot in 0..handler.slots() {
+        if remaining.is_empty() {
+            break;
+        }
+        let in_slot = handler.stack_in_slot(slot);
+        if in_slot.is_empty() || !can_stack(&remaining, &in_slot) {
+            continue;
+        }
+        remaining = handler.insert(slot, &remaining, simulate);
+    }
+    if remaining.is_empty() {
+        return remaining;
+    }
+    for slot in 0..handler.slots() {
+        if handler.stack_in_slot(slot).is_empty() {
+            remaining = handler.insert(slot, &remaining, simulate);
+            if remaining.is_empty() {
+                break;
+            }
+        }
+    }
+    remaining
+}
+
+/// `ItemHelper.ExtractionCountMode`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExtractionCountMode {
+    /// Only when the matching stacks hold `amount` between them.
+    Exactly,
+    /// Whatever the matching stacks hold, up to `amount`.
+    UpTo,
+}
+
+/// `ItemHelper.extract`: what the matching stacks of `handler` give.
+///
+/// That is up to `amount` of one kind; nothing at all when `Exactly` and
+/// they hold less. The first kind found that runs short is set aside for a
+/// kind that has enough.
+#[must_use]
+pub fn extract(
+    handler: &dyn ItemHandler,
+    mut test: impl FnMut(&ItemStack) -> bool,
+    mode: ExtractionCountMode,
+    amount: u8,
+    simulate: bool,
+) -> ItemStack {
+    let mut extracting = ItemStack::EMPTY.clone();
+    let amount_required = mode == ExtractionCountMode::Exactly;
+    let mut check_has_enough = amount_required;
+    let mut has_enough = !amount_required;
+    let mut potential_other_match = false;
+    let mut blacklisted: Option<ItemStack> = None;
+    'extraction: loop {
+        extracting.clear();
+        for slot in 0..handler.slots() {
+            let slot_stack = handler.stack_in_slot(slot);
+            if slot_stack.is_empty() {
+                continue;
+            }
+            let wanted = amount.saturating_sub(extracting.item_count);
+            let stack = handler.extract(slot, wanted.min(slot_stack.get_max_stack_size()), true);
+            if stack.is_empty()
+                || !test(&stack)
+                || blacklisted
+                    .as_ref()
+                    .is_some_and(|banned| can_stack(banned, &stack))
+            {
+                continue;
+            }
+            if !extracting.is_empty() && !can_stack(&stack, &extracting) {
+                potential_other_match = true;
+                continue;
+            }
+            if extracting.is_empty() {
+                extracting = stack.clone();
+            } else {
+                extracting.increment(stack.item_count);
+            }
+            if !simulate && has_enough {
+                handler.extract(slot, stack.item_count, false);
+            }
+            if extracting.item_count >= amount {
+                if check_has_enough {
+                    has_enough = true;
+                    check_has_enough = false;
+                    continue 'extraction;
+                }
+                break 'extraction;
+            }
+        }
+        if !extracting.is_empty() && !has_enough && potential_other_match {
+            blacklisted = Some(extracting.clone());
+            potential_other_match = false;
+            continue;
+        }
+        if check_has_enough {
+            check_has_enough = false;
+        } else {
+            break 'extraction;
+        }
+    }
+    if amount_required && extracting.item_count < amount {
+        return ItemStack::EMPTY.clone();
+    }
+    extracting
+}
+
+/// The most slots a saved stack handler may say it has.
+const MAX_HANDLER_SLOTS: usize = 1024;
+
+/// `ItemStackHandler.serializeNBT`: the size, and the non-empty stacks by slot.
+pub fn write_stacks(stacks: &[ItemStack], nbt: &mut NbtCompound) {
+    let mut list = Vec::new();
+    for (slot, stack) in stacks.iter().enumerate() {
+        if stack.is_empty() {
+            continue;
+        }
+        let mut item = NbtCompound::new();
+        item.put_int("Slot", slot as i32);
+        stack.write_item_stack(&mut item);
+        list.push(NbtTag::Compound(item));
+    }
+    nbt.put_list("Items", list);
+    nbt.put_int("Size", stacks.len() as i32);
+}
+
+/// `ItemStackHandler.deserializeNBT`: the stacks as `write_stacks` saved
+/// them, in as many slots as it says; `None` without a size a handler can have.
+#[must_use]
+pub fn read_stacks(nbt: &NbtCompound) -> Option<Vec<ItemStack>> {
+    let size = usize::try_from(nbt.get_int("Size")?).ok()?;
+    if size > MAX_HANDLER_SLOTS {
+        return None;
+    }
+    let mut stacks = vec![ItemStack::EMPTY.clone(); size];
+    for tag in nbt.get_list("Items").unwrap_or(&[]) {
+        if let NbtTag::Compound(item) = tag
+            && let Some(stack) = ItemStack::read_item_stack(item)
+            && let Ok(slot) = usize::try_from(item.get_int("Slot").unwrap_or(-1))
+            && let Some(entry) = stacks.get_mut(slot)
+        {
+            *entry = stack;
+        }
+    }
+    Some(stacks)
+}
+
+/// `VersionedInventoryTrackerBehaviour`: an extractor that found nothing in
+/// an inventory waits for the inventory's contents to change before it
+/// looks there again.
+#[derive(Default)]
+pub struct VersionedInventoryTracker {
+    /// The inventory waited for, with what it held then: its kinds, and
+    /// their counts.
+    awaiting: Mutex<Option<(BlockPos, u64, u64)>>,
+}
+
+impl VersionedInventoryTracker {
+    /// Forgets what it waited for.
+    pub fn reset(&self) {
+        *self
+            .awaiting
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    }
+
+    /// Whether the inventory at `at` still holds what it held when the
+    /// extractor gave up on it.
+    pub fn still_waiting(&self, handler: &dyn ItemHandler, at: BlockPos) -> bool {
+        let awaiting = self
+            .awaiting
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        awaiting.is_some_and(|(position, kinds, counts)| {
+            position == at && {
+                let (now_kinds, now_counts) = version(handler);
+                now_kinds == kinds && now_counts == counts
+            }
+        })
+    }
+
+    /// Waits for the inventory at `at` to change.
+    pub fn await_new_version(&self, handler: &dyn ItemHandler, at: BlockPos) {
+        let (kinds, counts) = version(handler);
+        *self
+            .awaiting
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((at, kinds, counts));
+    }
+}
+
+/// `VersionedInventoryWrapper.getId` and `getVersion`: what the inventory
+/// holds by kind, and by count, in either case by slot.
+fn version(handler: &dyn ItemHandler) -> (u64, u64) {
+    let mut kinds = FxHasher::default();
+    let mut counts = FxHasher::default();
+    for slot in 0..handler.slots() {
+        let stack = handler.stack_in_slot(slot);
+        if stack.is_empty() {
+            continue;
+        }
+        slot.hash(&mut kinds);
+        stack.item.namespaced_key().hash(&mut kinds);
+        for (component, data) in &stack.patch {
+            component.hash(&mut kinds);
+            if let Some(data) = data {
+                data.get_hash().hash(&mut kinds);
+            }
+        }
+        for component in &stack.modded {
+            component.type_id.hash(&mut kinds);
+            if let Some(value) = &component.value {
+                hash_tag(value, &mut kinds);
+            }
+        }
+        slot.hash(&mut counts);
+        stack.item_count.hash(&mut counts);
+    }
+    (kinds.finish(), counts.finish())
+}
+
+/// An NBT tag's worth, for a hash. A compound's tags are summed, as a map
+/// has no order to hash by.
+fn hash_tag(tag: &NbtTag, hasher: &mut FxHasher) {
+    std::mem::discriminant(tag).hash(hasher);
+    match tag {
+        NbtTag::End => {}
+        NbtTag::Byte(value) => value.hash(hasher),
+        NbtTag::Short(value) => value.hash(hasher),
+        NbtTag::Int(value) => value.hash(hasher),
+        NbtTag::Long(value) => value.hash(hasher),
+        NbtTag::Float(value) => value.to_bits().hash(hasher),
+        NbtTag::Double(value) => value.to_bits().hash(hasher),
+        NbtTag::ByteArray(value) => value.hash(hasher),
+        NbtTag::String(value) => value.hash(hasher),
+        NbtTag::List(value) => {
+            value.len().hash(hasher);
+            for tag in value {
+                hash_tag(tag, hasher);
+            }
+        }
+        NbtTag::Compound(value) => {
+            let mut sum = 0u64;
+            for (key, tag) in &value.child_tags {
+                let mut entry = FxHasher::default();
+                key.hash(&mut entry);
+                hash_tag(tag, &mut entry);
+                sum = sum.wrapping_add(entry.finish());
+            }
+            sum.hash(hasher);
+        }
+        NbtTag::IntArray(value) => value.hash(hasher),
+        NbtTag::LongArray(value) => value.hash(hasher),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use pumpkin_data::item::Item;
+
+    use super::*;
+
+    fn stack(item: &str, count: u8) -> ItemStack {
+        ItemStack::new(count, Item::from_registry_key(item).unwrap())
+    }
+
+    fn inventory(stacks: &[ItemStack]) -> Arc<dyn Inventory> {
+        let inventory = Arc::new(pumpkin_inventory::inventory::SimpleInventory::new(
+            stacks.len().max(3),
+        ));
+        for (slot, stack) in stacks.iter().enumerate() {
+            inventory.set_stack(slot, stack.clone());
+        }
+        inventory
+    }
+
+    fn contents(inventory: &Arc<dyn Inventory>) -> Vec<(u16, u8)> {
+        (0..inventory.size())
+            .map(|slot| {
+                let stack = inventory.get_stack(slot);
+                (stack.get_item().id, stack.item_count)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn extract_upto_takes_the_matching_stacks_in_turn_and_no_more_than_they_hold() {
+        let iron = stack("minecraft:iron_ingot", 3);
+        let gold = stack("minecraft:gold_ingot", 5);
+        let inventory = inventory(&[iron.clone(), gold, iron, stack("minecraft:iron_ingot", 10)]);
+        let taken = extract(
+            &inventory,
+            |stack| stack.get_item().id == Item::IRON_INGOT.id,
+            ExtractionCountMode::UpTo,
+            8,
+            false,
+        );
+        assert_eq!(
+            (taken.get_item().id, taken.item_count),
+            (Item::IRON_INGOT.id, 8)
+        );
+        // The matching stacks are emptied in turn until the amount is together; the gold
+        // is never touched, and a stack gives only what it holds.
+        assert_eq!(
+            contents(&inventory),
+            vec![
+                (0, 0),
+                (Item::GOLD_INGOT.id, 5),
+                (0, 0),
+                (Item::IRON_INGOT.id, 8),
+            ]
+        );
+    }
+
+    #[test]
+    fn extract_exactly_takes_nothing_without_enough_and_skips_a_short_kind() {
+        let inventory = inventory(&[
+            stack("minecraft:iron_ingot", 3),
+            stack("minecraft:gold_ingot", 5),
+            stack("minecraft:gold_ingot", 5),
+        ]);
+        let anything = |_: &ItemStack| true;
+        let taken = extract(
+            &inventory,
+            anything,
+            ExtractionCountMode::Exactly,
+            12,
+            false,
+        );
+        assert!(
+            taken.is_empty(),
+            "12 of nothing: the simulation takes nothing"
+        );
+        assert_eq!(contents(&inventory)[0].1, 3);
+
+        // 10: the iron runs short, so the gold is taken instead.
+        let taken = extract(
+            &inventory,
+            anything,
+            ExtractionCountMode::Exactly,
+            10,
+            false,
+        );
+        assert_eq!(
+            (taken.get_item().id, taken.item_count),
+            (Item::GOLD_INGOT.id, 10)
+        );
+        assert_eq!(
+            contents(&inventory),
+            vec![(Item::IRON_INGOT.id, 3), (0, 0), (0, 0)]
+        );
+    }
+
+    #[test]
+    fn extract_simulated_leaves_the_inventory() {
+        let inventory = inventory(&[stack("minecraft:iron_ingot", 7)]);
+        let taken = extract(
+            &inventory,
+            |_: &ItemStack| true,
+            ExtractionCountMode::UpTo,
+            4,
+            true,
+        );
+        assert_eq!(taken.item_count, 4);
+        assert_eq!(contents(&inventory)[0].1, 7);
+    }
+
+    #[test]
+    fn insert_stacked_fills_stacks_of_the_kind_before_empty_slots() {
+        let inventory = inventory(&[
+            stack("minecraft:iron_ingot", 60),
+            stack("minecraft:gold_ingot", 64),
+            ItemStack::EMPTY.clone(),
+        ]);
+        let rest = insert_stacked(&inventory, &stack("minecraft:iron_ingot", 10), false);
+        assert_eq!(rest.item_count, 0);
+        assert_eq!(
+            contents(&inventory),
+            vec![
+                (Item::IRON_INGOT.id, 64),
+                (Item::GOLD_INGOT.id, 64),
+                (Item::IRON_INGOT.id, 6),
+            ]
+        );
+        // What does not fit stays with the caller, and a simulation puts nothing: 58 go,
+        // 12 stay.
+        let rest = insert_stacked(&inventory, &stack("minecraft:iron_ingot", 70), true);
+        assert_eq!(rest.item_count, 12);
+        assert_eq!(contents(&inventory)[2], (Item::IRON_INGOT.id, 6));
+    }
+
+    #[test]
+    fn the_tracker_waits_for_the_inventory_to_change() {
+        let tracker = VersionedInventoryTracker::default();
+        let inventory = inventory(&[stack("minecraft:iron_ingot", 3), ItemStack::EMPTY.clone()]);
+        let at = BlockPos::new(1, 2, 3);
+        assert!(!tracker.still_waiting(&inventory, at));
+        tracker.await_new_version(&inventory, at);
+        assert!(tracker.still_waiting(&inventory, at));
+        inventory.set_stack(1, stack("minecraft:iron_ingot", 1));
+        assert!(!tracker.still_waiting(&inventory, at));
+        tracker.await_new_version(&inventory, at);
+        // The same items in the same counts, moved between slots, are a change too.
+        inventory.set_stack(0, ItemStack::EMPTY.clone());
+        assert!(!tracker.still_waiting(&inventory, at));
+        tracker.await_new_version(&inventory, at);
+        assert!(tracker.still_waiting(&inventory, at));
+        assert!(!tracker.still_waiting(&inventory, BlockPos::new(4, 5, 6)));
+        tracker.reset();
+        assert!(!tracker.still_waiting(&inventory, at));
+    }
+}

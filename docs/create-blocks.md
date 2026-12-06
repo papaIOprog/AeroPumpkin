@@ -11,7 +11,7 @@ Status:
 - **inert**: the block exists and nothing else happens on the server.
 - **static**: nothing to port (decoration, or behaviour the client computes itself).
 
-Ports live in `crates/pumpkin-core/src/mods/create/` (kinetics in `kinetics/`, contraptions in `contraption/`, redstone in `redstone.rs`), `mods/sails.rs` for the sails and `mods/glue.rs` for the glue. When a block is ported, move its status here.
+Ports live in `crates/pumpkin-core/src/mods/create/` (kinetics in `kinetics/`, contraptions in `contraption/`, item logistics in `logistics/`, redstone in `redstone.rs`), `mods/sails.rs` for the sails and `mods/glue.rs` for the glue. When a block is ported, move its status here.
 
 ## Summary
 
@@ -21,7 +21,7 @@ Ports live in `crates/pumpkin-core/src/mods/create/` (kinetics in `kinetics/`, c
 | Generators | 26 | 0 | 0 | 26 | 0 |
 | Kinetic actors and machines | 17 | 5 | 0 | 12 | 0 |
 | Contraptions | 40 | 9 | 17 | 14 | 0 |
-| Item logistics | 55 | 0 | 0 | 55 | 0 |
+| Item logistics | 55 | 1 | 0 | 54 | 0 |
 | Fluids | 13 | 0 | 0 | 13 | 0 |
 | Redstone and displays | 35 | 9 | 0 | 26 | 0 |
 | Processing | 3 | 0 | 0 | 3 | 0 |
@@ -29,9 +29,9 @@ Ports live in `crates/pumpkin-core/src/mods/create/` (kinetics in `kinetics/`, c
 | Trains | 8 | 0 | 0 | 8 | 0 |
 | Sails | 17 | 17 | 0 | 0 | 0 |
 | Decoration and materials | 374 | 245 | 0 | 0 | 129 |
-| **All** | **643** | **308** | **17** | **189** | **129** |
+| **All** | **643** | **309** | **17** | **188** | **129** |
 
-So 308 blocks do something, 17 do part of it (the seats, on a contraption), 189 are waiting, and 129 are pure static full blocks.
+So 309 blocks do something, 17 do part of it (the seats, on a contraption), 188 are waiting, and 129 are pure static full blocks.
 
 ## Rotational networks
 
@@ -112,7 +112,8 @@ Aeronautics' propellers are not `create:` blocks and are not counted above; they
 
 | Blocks | What it does | Status | Needs |
 |:--|:--|:--|:--|
-| `depot`, `weighted_ejector` | hold items, throw them | inert | item logistics |
+| `depot` | holds one stack: a belt hands its end to it, an item entity that falls onto it lands on it and belts, funnels and arms take from it; a click from above gives the held stack and the output buffer to the player and puts a stack in the hand on it instead (not a mechanical arm); the stack slides to the middle once it is on, a comparator reads how full the depot is | ported | |
+| `weighted_ejector` | holds items and entities on a scale, throws them when powered | inert | item logistics |
 | `chute`, `smart_chute` | drop items down | inert | item logistics |
 | `andesite_funnel`, `brass_funnel`, `andesite_belt_funnel`, `brass_belt_funnel` | move items in and out of inventories and belts | inert | item logistics |
 | `andesite_tunnel`, `brass_tunnel` | take items off a belt or put them on | inert | item logistics |

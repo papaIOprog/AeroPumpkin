@@ -5,6 +5,7 @@
 pub mod contraption;
 pub mod decoration;
 pub mod kinetics;
+pub mod logistics;
 pub mod palette;
 pub mod redstone;
 pub mod super_glue;
@@ -104,6 +105,7 @@ pub fn register_blocks(blocks: &mut crate::block::registry::BlockRegistry) {
     blocks.register(contraption::elevator::RedstoneContactBlock);
     blocks.register(contraption::actors::AttachedActorBlock);
     blocks.register(contraption::seat::SeatBlock);
+    blocks.register(logistics::depot::DepotBlock);
     contraption::chassis::register_blocks(blocks);
     decoration::register_blocks(blocks);
     palette::register_blocks(blocks);

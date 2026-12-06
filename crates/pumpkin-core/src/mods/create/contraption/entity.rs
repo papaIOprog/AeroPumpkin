@@ -51,6 +51,7 @@ use crate::entity::living::LivingEntity;
 use crate::entity::player::Player;
 use crate::entity::{Entity, EntityBase};
 use crate::mods::create::kinetics::{self, breaking, saw};
+use crate::mods::create::logistics::inventory;
 use crate::mods::glue::{GlueEntity, GlueKind, with_glue_by_id};
 use crate::mods::packets::read_block_pos;
 use crate::net::bedrock::BedrockClient;
@@ -334,44 +335,19 @@ impl MountedInventory {
         }
     }
 
-    /// `ItemStackHandler.serializeNBT`, under its type what a saved
-    /// `MountedItemStorage` is: the size, and the non-empty stacks by slot.
+    /// The handler of a saved `MountedItemStorage`: `ItemStackHandler.serializeNBT`.
     fn write(&self, nbt: &mut NbtCompound) {
         let items = self
             .items
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let mut list = Vec::new();
-        for (slot, stack) in items.iter().enumerate() {
-            if stack.is_empty() {
-                continue;
-            }
-            let mut item = NbtCompound::new();
-            item.put_int("Slot", slot as i32);
-            stack.write_item_stack(&mut item);
-            list.push(NbtTag::Compound(item));
-        }
-        nbt.put_list("Items", list);
-        nbt.put_int("Size", items.len() as i32);
+        inventory::write_stacks(&items, nbt);
     }
 
     /// The same storage back from `write`: `None` without a size a container
     /// can have.
     fn read(local_pos: BlockPos, block: &Block, nbt: &NbtCompound) -> Option<Self> {
-        let size = usize::try_from(nbt.get_int("Size")?).ok()?;
-        if size > MOUNTED_STORAGE_MAX_SLOTS {
-            return None;
-        }
-        let mut items = vec![ItemStack::EMPTY.clone(); size];
-        for tag in nbt.get_list("Items").unwrap_or(&[]) {
-            if let NbtTag::Compound(item) = tag
-                && let Some(stack) = ItemStack::read_item_stack(item)
-                && let Ok(slot) = usize::try_from(item.get_int("Slot").unwrap_or(-1))
-                && let Some(entry) = items.get_mut(slot)
-            {
-                *entry = stack;
-            }
-        }
+        let items = inventory::read_stacks(nbt)?;
         Some(Self::from_stacks(local_pos, block, items))
     }
 
@@ -567,9 +543,6 @@ impl ScreenHandlerFactory for MountedScreenFactory {
         TextComponent::text(self.title.clone())
     }
 }
-
-/// The most slots a saved mounted storage may say it has.
-const MOUNTED_STORAGE_MAX_SLOTS: usize = 1024;
 
 /// Whether `block` mounts as contraption item storage (`create:chest_mounted_storage`,
 /// `create:simple_mounted_storage`, dispensers and droppers).

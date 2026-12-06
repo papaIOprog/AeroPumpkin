@@ -35,6 +35,7 @@ use crate::entity::item::ItemEntity;
 use crate::entity::player::Player;
 use crate::item::{ItemBehaviour, ItemMetadata};
 use crate::mods::create::contraption::{direction_3d, direction_from_3d};
+use crate::mods::create::logistics::depot;
 use crate::mods::create::wrench;
 use crate::mods::is_item;
 use crate::mods::sails::dye_colour;
@@ -301,19 +302,19 @@ pub fn as_belt(entity: &Arc<dyn BlockEntity>) -> Option<&BeltBlockEntity> {
     entity.as_any().downcast_ref()
 }
 
-/// One stack on a belt: `TransportedItemStack`.
+/// One stack on a belt: `TransportedItemStack`. A depot holds one too.
 #[derive(Clone)]
 pub struct TransportedItemStack {
-    stack: ItemStack,
-    belt_position: f32,
-    side_offset: f32,
-    angle: i32,
+    pub(in crate::mods::create) stack: ItemStack,
+    pub(in crate::mods::create) belt_position: f32,
+    pub(in crate::mods::create) side_offset: f32,
+    pub(in crate::mods::create) angle: i32,
     inserted_at: i32,
-    inserted_from: BlockDirection,
-    locked: bool,
+    pub(in crate::mods::create) inserted_from: BlockDirection,
+    pub(in crate::mods::create) locked: bool,
     locked_externally: bool,
-    prev_belt_position: f32,
-    prev_side_offset: f32,
+    pub(in crate::mods::create) prev_belt_position: f32,
+    pub(in crate::mods::create) prev_side_offset: f32,
     /// Taken by a player or handed on: it goes at the next tick.
     removed: bool,
 }
@@ -321,7 +322,7 @@ pub struct TransportedItemStack {
 impl TransportedItemStack {
     /// `TransportedItemStack(ItemStack)`: its angle is random, upright
     /// where the item says so.
-    fn new(stack: ItemStack) -> Self {
+    pub(in crate::mods::create) fn new(stack: ItemStack) -> Self {
         let upright = mods::item_has_tag(stack.item, "create:upright_on_belt");
         let angle = if upright {
             180
@@ -349,7 +350,7 @@ impl TransportedItemStack {
     }
 
     /// `serializeNBT`.
-    fn nbt(&self) -> NbtCompound {
+    pub(in crate::mods::create) fn nbt(&self) -> NbtCompound {
         let mut nbt = NbtCompound::new();
         let mut item = NbtCompound::new();
         self.stack.write_item_stack(&mut item);
@@ -371,7 +372,7 @@ impl TransportedItemStack {
     }
 
     /// `read`.
-    fn from_nbt(nbt: &NbtCompound) -> Option<Self> {
+    pub(in crate::mods::create) fn from_nbt(nbt: &NbtCompound) -> Option<Self> {
         let stack =
             ItemStack::read_item_stack(&nbt.get_compound("Item").cloned().unwrap_or_default())?;
         let mut item = Self::new(stack);
@@ -1810,9 +1811,12 @@ impl BlockEntity for BeltBlockEntity {
 }
 
 /// `DirectBeltInputBehaviour.get`: the block entity at `position` that
-/// takes what a belt hands on, if any.
+/// takes what a belt hands on, if any: a belt, a crushing wheel's
+/// controller or a depot.
 pub fn direct_input_at(world: &Arc<World>, position: &BlockPos) -> Option<Arc<dyn BlockEntity>> {
-    belt_at(world, position).or_else(|| crusher::controller_at(world, position))
+    belt_at(world, position)
+        .or_else(|| crusher::controller_at(world, position))
+        .or_else(|| depot::depot_at(world, position).map(|depot| depot as Arc<dyn BlockEntity>))
 }
 
 /// `canInsertFromSide` of the input at `entity`.
@@ -1823,6 +1827,9 @@ pub fn can_insert_from_side(
 ) -> bool {
     if let Some(crusher) = crusher::as_controller(entity) {
         return crusher.takes_from_side(world, side);
+    }
+    if let Some(depot) = depot::as_depot(entity) {
+        return !depot.is_occupied();
     }
     let Some(belt) = as_belt(entity) else {
         return false;
@@ -1842,6 +1849,9 @@ fn handle_insertion(
 ) -> ItemStack {
     if let Some(crusher) = crusher::as_controller(entity) {
         return crusher.insert_stack(world, &transported.stack, simulate);
+    }
+    if let Some(depot) = depot::as_depot(entity) {
+        return depot.try_inserting_from_side(transported, side, simulate);
     }
     match as_belt(entity) {
         Some(belt) => belt.try_inserting_from_side(world, transported, side, simulate),
