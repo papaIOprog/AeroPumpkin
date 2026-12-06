@@ -375,16 +375,17 @@ impl ClockworkBearingBlockEntity {
         self.running.store(true, Ordering::Relaxed);
     }
 
-    /// The minute hand: the blocks past the hour hand's first gap along the
-    /// facing, searched from the same block but leaving the hour hand's
-    /// blocks where they are. `None` without any.
+    /// The minute hand: `ClockworkContraption.assembleClockworkAt`, which
+    /// looks for the run of blocks starting right behind the hour hand's
+    /// last, leaving the hour hand's blocks where they are. `None` without any.
     fn assemble_minute_hand(
         &self,
         world: &Arc<World>,
         facing: BlockDirection,
         hour: &gather::Gathered,
     ) -> Result<Option<Arc<ControlledContraptionEntity>>, String> {
-        // How long the hour hand is: the first gap along the facing.
+        // How long the hour hand is: the first of the 16 blocks along the
+        // facing, counted from its anchor, that is not one of its blocks.
         let offset = facing.to_offset();
         let hour_blocks: FxHashSet<Vector3<i32>> = hour.blocks.iter().copied().collect();
         let mut hour_length = 0;
@@ -398,19 +399,18 @@ impl ClockworkBearingBlockEntity {
         if hour_length == 0 {
             return Ok(None);
         }
-        let hour_anchor = self.position.offset(offset);
-        let minute = gather::search_ignoring(world, hour_anchor.0, self.position.0, &hour_blocks)?
+        // The minute hand's anchor is `offset` blocks further along than the
+        // hour hand's.
+        let minute_anchor = self.position.0 + offset * (hour_length + 1);
+        let minute = gather::search_ignoring(world, minute_anchor, self.position.0, &hour_blocks)?
             .filter(|minute| !minute.blocks.is_empty());
         let Some(minute) = minute else {
             return Ok(None);
         };
-        // `attach`: the minute hand's anchor is `offset` blocks further
-        // along than the hour hand's.
-        let minute_anchor = self.position.offset(offset * (hour_length + 1));
         ControlledContraptionEntity::assemble_kind(
             world,
             self.position,
-            minute_anchor,
+            BlockPos(minute_anchor),
             facing,
             &minute,
             0,
