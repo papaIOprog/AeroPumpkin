@@ -38,12 +38,12 @@ const CENTER_OF_ORIGIN: Vec3 = Vector3::new(0.5, 0.5, 0.5);
 /// A client lerps a mob a third of the way to its last packet every tick
 /// (`LivingEntity.lerpPositionAndRotationStep`), so it trails what moves at a
 /// steady speed by two ticks. That much of the contraption's motion is sent
-/// ahead of what it carries, which has the mob move exactly with it.
+/// ahead of what it carries.
 const LERP_LEAD_TICKS: f64 = 2.0;
 
 /// Half a pixel under the surface. A client has no physics for a mob and its
-/// `ContraptionCollider` only pushes up, so a hair low is what keeps the mob
-/// on the contraption rather than hovering over it.
+/// `ContraptionCollider` only pushes up, so a rider is sent low and put on the
+/// contraption there.
 const SYNC_SINK: f64 = 0.03125;
 
 /// `AbstractContraptionEntity.ContraptionRotationState`: how the contraption
@@ -407,10 +407,15 @@ fn collide_entity(
         if entity.get_living_entity().is_some()
             && let Some(tracked) = world.entity_tracker.get_tracked_entity(other.entity_id)
         {
+            // A tick's height of motion low besides the half pixel: when the
+            // client's ticks and the packets' arrivals fall out of step, its
+            // lerp swings that far either side of the floor, and only the
+            // swing below it can be lifted back.
+            let sink = SYNC_SINK + contact_point_motion.y.abs();
             tracked.set_sync_lead(
                 contact_point_motion
                     .multiply(LERP_LEAD_TICKS, LERP_LEAD_TICKS, LERP_LEAD_TICKS)
-                    .sub(&Vector3::new(0.0, SYNC_SINK, 0.0)),
+                    .sub(&Vector3::new(0.0, sink, 0.0)),
             );
         }
     }
