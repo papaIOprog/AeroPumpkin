@@ -354,7 +354,6 @@ fn collide_entity(
         );
     }
 
-    // `hurtMarked`: the tracker sends where the entity went with this tick's movement.
     if !hard_collision && !surface_collision {
         return;
     }
@@ -362,6 +361,11 @@ fn collide_entity(
     let allowed_movement = collide(world, entity, other.bounding_box.load(), total_response);
     other.set_pos(entity_position.add(&allowed_movement));
     let entity_position = other.pos.load();
+
+    // `entity.hurtMarked = true`: makes the tracker send this entity every
+    // tick. Clients lerp mobs over three ticks, so the `update_interval`
+    // cadence left them sinking into a fast-moving contraption.
+    other.velocity_dirty.store(true, Ordering::SeqCst);
 
     if surface_collision {
         contraption.register_colliding(other.entity_id);

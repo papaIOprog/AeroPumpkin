@@ -1665,13 +1665,11 @@ impl World {
             });
         let entity_elapsed = t_entities.elapsed();
 
-        // The handles' pulls come first, then sub-levels carry their riders
-        // here, before the tracker broadcasts, so clients receive the
-        // post-carry positions in the same tick.
+        // The handles' pulls come first, then sub-levels carry their riders,
+        // before the tracker broadcasts, so clients receive the post-carry
+        // positions in the same tick.
         self.tick_handles();
         self.tick_sublevels();
-
-        self.entity_tracker.update_all(self);
 
         let mut block_entities: Vec<Arc<dyn BlockEntity>> = Vec::new();
         if self.block_entities.len() < ticking_chunks.len() {
@@ -1706,6 +1704,10 @@ impl World {
         // Where Create's contraptions collide what stands on them
         // (`LevelTickEvent.Post`): once the block entities have moved them.
         crate::mods::create::contraption::collider::tick(self);
+
+        // Last, after the block entities' belts and contraptions carried what
+        // stands on them: clients get where the entities ended up.
+        self.entity_tracker.update_all(self);
 
         self.level
             .chunk_loading
