@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use crate::entity::EntityBase;
 use crate::entity::player::Player;
@@ -17,12 +18,16 @@ impl ItemMetadata for NameTagItem {
 
 impl ItemBehaviour for NameTagItem {
     fn use_on_entity(&self, item: &mut ItemStack, player: &Player, entity: Arc<dyn EntityBase>) {
-        let entity = entity.get_entity();
-        if entity.entity_type.saveable
+        let raw_entity = entity.get_entity();
+        if raw_entity.entity_type.saveable
             && let Some(name) = item.get_data_component::<CustomNameImpl>()
         {
-            // TODO
             entity.set_custom_name(name.name.clone());
+            if let Some(mob) = entity.get_mob() {
+                mob.get_mob_entity()
+                    .persistence_required
+                    .store(true, Ordering::Relaxed);
+            }
             item.decrement_unless_creative(player.gamemode.load(), 1);
         }
     }
