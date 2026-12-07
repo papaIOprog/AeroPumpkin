@@ -247,6 +247,12 @@ impl NbtCompound {
         self.get(name).and_then(super::tag::NbtTag::extract_int)
     }
 
+    /// Returns any named numeric value as an int
+    #[must_use]
+    pub fn get_numeric_int(&self, name: &str) -> Option<i32> {
+        self.get(name).and_then(super::tag::NbtTag::as_numeric_int)
+    }
+
     /// Returns the named long value, or `None` if the tag is absent or has another type.
     #[must_use]
     pub fn get_long(&self, name: &str) -> Option<i64> {
@@ -471,5 +477,26 @@ mod tests {
         let mut short = NbtCompound::new();
         short.put("UUID", crate::tag::NbtTag::IntArray(vec![1, 2, 3]));
         assert_eq!(short.get_uuid("UUID"), None);
+    }
+
+    #[test]
+    fn numeric_int_reads_every_numeric_tag() {
+        let mut nbt = NbtCompound::new();
+        nbt.put_byte("Byte", 7);
+        nbt.put_short("Short", 300);
+        nbt.put_int("Int", 70_000);
+        nbt.put_long("Long", 1 << 33);
+        nbt.put_float("Float", 2.75);
+        nbt.put("Double", crate::tag::NbtTag::Double(9.5));
+        nbt.put_string("String", "1".to_string());
+        assert_eq!(nbt.get_numeric_int("Byte"), Some(7));
+        assert_eq!(nbt.get_numeric_int("Short"), Some(300));
+        assert_eq!(nbt.get_numeric_int("Int"), Some(70_000));
+        assert_eq!(nbt.get_int("Short"), None);
+        assert_eq!(nbt.get_numeric_int("Long"), Some(0));
+        assert_eq!(nbt.get_numeric_int("Float"), Some(2));
+        assert_eq!(nbt.get_numeric_int("Double"), Some(9));
+        assert_eq!(nbt.get_numeric_int("String"), None);
+        assert_eq!(nbt.get_numeric_int("missing"), None);
     }
 }

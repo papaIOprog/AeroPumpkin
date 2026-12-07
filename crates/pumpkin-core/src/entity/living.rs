@@ -3343,6 +3343,12 @@ impl LivingEntity {
                     for effect in read_effects {
                         active_effects.insert(effect.effect_type, effect);
                     }
+                    self.entity
+                        .set_glowing(active_effects.contains_key(&StatusEffect::GLOWING));
+                    self.entity
+                        .set_invisible(active_effects.contains_key(&StatusEffect::INVISIBILITY));
+                    drop(active_effects);
+                    self.sync_effect_particles();
                 }
             }
         }
