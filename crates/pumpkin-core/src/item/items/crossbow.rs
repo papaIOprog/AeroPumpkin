@@ -6,7 +6,7 @@ use crate::entity::player::Player;
 use crate::item::items::projectile_weapon::ProjectileWeaponItem;
 use crate::item::{ItemBehaviour, ItemMetadata};
 use pumpkin_data::data_component::DataComponent;
-use pumpkin_data::data_component_impl::ChargedProjectilesImpl;
+use pumpkin_data::data_component_impl::{ChargedProjectilesImpl, EnchantmentsImpl};
 use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::sound::{Sound, SoundCategory};
@@ -103,7 +103,7 @@ impl ItemBehaviour for CrossbowItem {
     }
 
     fn get_use_duration(&self) -> i32 {
-        72000
+        Self::USE_DURATION
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -112,7 +112,27 @@ impl ItemBehaviour for CrossbowItem {
 }
 
 impl CrossbowItem {
+    pub const USE_DURATION: i32 = 72000;
     pub const ARROW_POWER: f32 = 3.15;
+
+    /// Vanilla `getChargeDuration`: 1.25 s, Quick Charge taking a quarter off per level.
+    #[must_use]
+    pub fn get_charge_duration(stack: &ItemStack) -> i32 {
+        (25 - 5 * Self::quick_charge_level(stack)).max(0)
+    }
+
+    fn quick_charge_level(stack: &ItemStack) -> i32 {
+        stack
+            .get_data_component::<EnchantmentsImpl>()
+            .and_then(|enchantments| {
+                enchantments
+                    .enchantment
+                    .iter()
+                    .find(|(e, _)| **e == pumpkin_data::Enchantment::QUICK_CHARGE)
+                    .map(|(_, level)| *level)
+            })
+            .unwrap_or(0)
+    }
 
     fn fire_projectiles(player: &Player) {
         let mut held = player.inventory().held_item();

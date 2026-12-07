@@ -89,22 +89,16 @@ pub trait PatrollingMonster: Mob {
         self.set_patrol_target(target);
     }
 
+    /// Vanilla `PatrollingMonster.finalizeSpawn`: a spawn that isn't a patrol rolls a 6 %
+    /// leader, who wears the ominous banner.
     fn finalize_patrol_spawn(&self, is_patrol_spawn: bool) {
-        if !is_patrol_spawn && self.can_be_leader() {
-            let r: f32 = rand::random();
-            if r < 0.06 {
-                self.set_patrol_leader(true);
-            }
+        if !is_patrol_spawn && self.can_be_leader() && rand::random::<f32>() < 0.06 {
+            self.set_patrol_leader(true);
         }
 
         if self.is_patrol_leader() {
-            let banner = create_ominous_banner();
-            let living = &self.get_mob_entity().living_entity;
-            if let Ok(mut equipment) = living.entity_equipment.try_lock() {
-                equipment.put(&EquipmentSlot::HEAD, banner.clone());
-                drop(equipment);
-                living.send_equipment_changes(&[(EquipmentSlot::HEAD, banner)]);
-            }
+            self.get_mob_entity()
+                .set_item_slot_and_drop_when_killed(&EquipmentSlot::HEAD, create_ominous_banner());
         }
 
         if is_patrol_spawn {

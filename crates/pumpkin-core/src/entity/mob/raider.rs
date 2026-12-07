@@ -17,6 +17,7 @@ use crate::entity::ai::goal::{Controls, Goal};
 use crate::entity::ai::pathfinder::NavigatorGoal;
 use crate::entity::mob::Mob;
 use crate::entity::mob::patrol::{PatrolData, PatrollingMonster};
+use crate::world::raid::Raid;
 
 #[must_use]
 pub fn is_raider(entity_type: &'static EntityType) -> bool {
@@ -124,7 +125,7 @@ pub trait Raider: PatrollingMonster {
 
     fn get_celebrate_sound(&self) -> Sound;
 
-    fn apply_raid_buffs(&self, _wave: i32, _is_captain: bool) {}
+    fn apply_raid_buffs(&self, _raid: &Raid, _wave: i32, _is_captain: bool) {}
 
     fn write_raider_nbt(&self, nbt: &mut NbtCompound) {
         self.write_patrol_nbt(nbt);
