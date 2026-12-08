@@ -3622,10 +3622,11 @@ impl LivingEntity {
             amount *= 5.0;
         }
 
-        // Check for shield blocking before armor/magic/cooldown
+        // Check for shield blocking before armor/magic/cooldown. Vanilla measures the angle to
+        // the direct attacker when the damage source has no position of its own.
         if self.is_blocking()
             && !damage_type.has_tag(&tag::DamageType::MINECRAFT_BYPASSES_SHIELD)
-            && let Some(pos) = position
+            && let Some(pos) = position.or_else(|| source.map(|src| src.get_entity().pos.load()))
         {
             let player_pos = self.entity.pos.load();
             let look_vec = Vector3::rotation_vector(0.0, self.entity.yaw.load() as f64);
@@ -3688,6 +3689,13 @@ impl LivingEntity {
                             self.clear_active_hand();
                         }
                     }
+                }
+
+                // Vanilla `blockUsingShield`: a non-projectile living attacker reacts to the block.
+                if !damage_type.has_tag(&tag::DamageType::MINECRAFT_IS_PROJECTILE)
+                    && let Some(attacker) = source.filter(|src| src.get_living_entity().is_some())
+                {
+                    attacker.blocked_by_shield(caller);
                 }
 
                 return false;
@@ -3853,6 +3861,19 @@ impl LivingEntity {
         let resistance = self.get_attribute_value(&Attributes::GENERIC_KNOCKBACK_RESISTANCE);
         self.entity
             .apply_knockback(knockback_after_resistance(strength, resistance), x, z);
+    }
+
+    /// Vanilla `LivingEntity.blockedByShield`: an attacker whose hit a shield blocked is knocked
+    /// away from `defender`.
+    pub(crate) fn blocked_by_shield(&self, defender: &dyn EntityBase) {
+        let pos = self.entity.pos.load();
+        let defender_pos = defender.get_entity().pos.load();
+        let resistance = self.get_attribute_value(&Attributes::GENERIC_KNOCKBACK_RESISTANCE);
+        self.entity.apply_knockback(
+            knockback_after_resistance(0.5, resistance),
+            pos.x - defender_pos.x,
+            pos.z - defender_pos.z,
+        );
     }
 
     /// Vanilla `LivingEntity.actuallyHurt`: armor, enchantments and effects, then absorption and

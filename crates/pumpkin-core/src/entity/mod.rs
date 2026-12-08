@@ -877,6 +877,16 @@ pub trait EntityBase: Send + Sync + std::any::Any {
             .map_or_else(|| self.get_entity().is_on_fire(), mob::Mob::is_on_fire)
     }
 
+    /// Vanilla `LivingEntity.blockedByShield`: an attacker whose hit a shield blocked reacts,
+    /// by default by being knocked away from `defender`. Mobs react through [`mob::Mob::blocked_by_shield`].
+    fn blocked_by_shield(&self, defender: &dyn EntityBase) {
+        if let Some(mob) = self.get_mob() {
+            mob::Mob::blocked_by_shield(mob, defender);
+        } else if let Some(living) = self.get_living_entity() {
+            living.blocked_by_shield(defender);
+        }
+    }
+
     /// Puts out the fire, with the hiss if it was burning.
     fn extinguish_fire(&self) {
         let entity = self.get_entity();
@@ -1344,6 +1354,44 @@ impl Entity {
 
     pub fn add_velocity(&self, velocity: Vector3<f64>) {
         self.set_velocity(self.velocity.load() + velocity);
+    }
+
+    /// Vanilla `Entity.push(double, double, double)`: adds to the velocity and syncs it.
+    pub fn push(&self, x: f64, y: f64, z: f64) {
+        self.add_velocity(Vector3::new(x, y, z));
+    }
+
+    /// Vanilla `Entity.push(Entity)`: a small shove of both away from each other.
+    pub fn push_entity(&self, other: &Self) {
+        if self.is_passenger_of_same_vehicle(other)
+            || other.no_physics.load(Ordering::Relaxed)
+            || self.no_physics.load(Ordering::Relaxed)
+        {
+            return;
+        }
+        let (self_pos, other_pos) = (self.pos.load(), other.pos.load());
+        let (mut dx, mut dz) = (other_pos.x - self_pos.x, other_pos.z - self_pos.z);
+        let mut dist = dx.abs().max(dz.abs());
+        if dist < 0.01 {
+            return;
+        }
+        dist = dist.sqrt();
+        let scale = (1.0 / dist).min(1.0) * 0.05;
+        dx = dx / dist * scale;
+        dz = dz / dist * scale;
+        let carries_passengers = |entity: &Self| {
+            !entity
+                .passengers
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .is_empty()
+        };
+        if !carries_passengers(self) && self.is_alive() {
+            self.push(-dx, 0.0, -dz);
+        }
+        if !carries_passengers(other) && other.is_alive() {
+            other.push(dx, 0.0, dz);
+        }
     }
 
     pub fn set_velocity(&self, velocity: Vector3<f64>) {
