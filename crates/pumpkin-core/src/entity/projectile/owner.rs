@@ -98,7 +98,7 @@ impl EntityReference {
         self.set_uuid(None);
     }
 
-    fn set_uuid(&self, uuid: Option<Uuid>) {
+    pub fn set_uuid(&self, uuid: Option<Uuid>) {
         self.uuid.store(uuid);
         *self.resolved.lock().unwrap_or_else(PoisonError::into_inner) = None;
     }
