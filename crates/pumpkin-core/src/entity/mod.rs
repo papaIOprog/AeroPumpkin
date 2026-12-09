@@ -887,6 +887,15 @@ pub trait EntityBase: Send + Sync + std::any::Any {
         }
     }
 
+    /// Vanilla `isAffectedByBlocks`: whether blocks the entity is inside act on it. Mobs
+    /// override it through [`mob::Mob::mob_is_affected_by_blocks`].
+    fn is_affected_by_blocks(&self) -> bool {
+        self.get_mob().map_or_else(
+            || self.get_entity().is_affected_by_blocks(),
+            |mob| mob.mob_is_affected_by_blocks(),
+        )
+    }
+
     /// Puts out the fire, with the hiss if it was burning.
     fn extinguish_fire(&self) {
         let entity = self.get_entity();
@@ -2071,7 +2080,7 @@ impl Entity {
     }
 
     pub fn tick_block_collisions(&self, caller: &dyn EntityBase) -> bool {
-        if !self.is_affected_by_blocks() {
+        if !caller.is_affected_by_blocks() {
             return false;
         }
 
@@ -2093,6 +2102,9 @@ impl Entity {
         eye_level_box.min.y += eye_height;
         eye_level_box.max.y = eye_level_box.min.y;
 
+        // Vanilla `Entity.isInWall` returns false whenever `noPhysics` is set, even if
+        // `isAffectedByBlocks` still runs block-inside effects (e.g. Vex).
+        let can_suffocate = !self.no_physics.load(Relaxed);
         let mut suffocating = false;
         let world = self.world.load();
 
@@ -2104,8 +2116,10 @@ impl Entity {
 
             // TODO: this is default predicate, vanilla overwrites it for some blocks,
             // see .suffocates(...) in Blocks.java
-            let check_suffocation =
-                !suffocating && blocks_movement(state, block.id) && state.is_full_cube();
+            let check_suffocation = can_suffocate
+                && !suffocating
+                && blocks_movement(state, block.id)
+                && state.is_full_cube();
 
             World::check_collision(
                 &bounding_box,

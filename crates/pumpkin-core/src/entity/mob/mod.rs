@@ -1632,6 +1632,12 @@ pub trait Mob: EntityBase + Send + Sync {
     fn pushes_entities(&self) -> bool {
         true
     }
+
+    /// See [`EntityBase::is_affected_by_blocks`].
+    fn mob_is_affected_by_blocks(&self) -> bool {
+        self.get_entity().is_affected_by_blocks()
+    }
+
     fn before_mob_ai_step(&self) {}
 
     fn mob_ai_step(&self) {}

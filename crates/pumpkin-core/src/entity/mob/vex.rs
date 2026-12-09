@@ -190,6 +190,11 @@ impl Mob for VexEntity {
         self.set_charging(self.is_charging.load(Ordering::Relaxed));
     }
 
+    /// Vanilla `Vex.isAffectedByBlocks`: block effects run while the vex is in the world.
+    fn mob_is_affected_by_blocks(&self) -> bool {
+        !self.mob_entity.living_entity.entity.is_removed()
+    }
+
     fn mob_tick(&self, caller: &dyn EntityBase) {
         let entity = &self.mob_entity.living_entity.entity;
         entity.no_physics.store(true, Ordering::Relaxed);
