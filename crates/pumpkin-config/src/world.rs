@@ -15,11 +15,19 @@ pub struct LevelConfig {
     /// Number of ticks between autosave checks. If 0, autosave is disabled.
     #[serde(default = "default_autosave_ticks")]
     pub autosave_ticks: u64,
+    /// Threads that read and write region files; 0 picks the core count, at least 16.
+    /// Raise it for storage with high latency, such as network volumes.
+    #[serde(default = "default_chunk_io_threads")]
+    pub chunk_io_threads: usize,
     // TODO: More options
 }
 
 const fn default_autosave_ticks() -> u64 {
     6000 // Default to 5 minutes at 20 TPS
+}
+
+const fn default_chunk_io_threads() -> usize {
+    0
 }
 
 impl Default for LevelConfig {
@@ -28,6 +36,7 @@ impl Default for LevelConfig {
             chunk: ChunkConfig::default(),
             lighting: LightingEngineConfig::default(),
             autosave_ticks: default_autosave_ticks(),
+            chunk_io_threads: 0,
         }
     }
 }

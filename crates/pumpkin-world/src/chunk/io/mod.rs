@@ -7,14 +7,9 @@ use super::{ChunkReadingError, ChunkWritingError};
 use crate::level::LevelFolder;
 
 pub mod file_manager;
+mod pool;
 
-pub(crate) async fn run_blocking<T, F>(task: F) -> Result<T, tokio::task::JoinError>
-where
-    T: Send + 'static,
-    F: FnOnce() -> T + Send + 'static,
-{
-    tokio::task::spawn_blocking(task).await
-}
+pub(crate) use pool::{init_io_pool, run_cpu, run_io};
 
 /// The result of loading a chunk data.
 ///
