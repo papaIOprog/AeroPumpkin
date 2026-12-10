@@ -171,10 +171,12 @@ impl Mob for CreeperEntity {
     }
 
     fn mob_tick(&self, _caller: &dyn EntityBase) {
-        let entity = &self.mob_entity.living_entity.entity;
-        if !entity.is_alive() {
+        let living = &self.mob_entity.living_entity;
+        // Vanilla `Creeper.tick` returns on `!isAlive()`, so lethal damage stops the fuse.
+        if !living.is_alive() {
             return;
         }
+        let entity = &living.entity;
 
         self.last_fuse_time.store(
             self.current_fuse_time.load(Ordering::Relaxed),
