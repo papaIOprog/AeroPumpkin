@@ -117,28 +117,9 @@ pub fn create_block_entity(kind: &str, position: BlockPos) -> Option<Arc<dyn Blo
         )),
         WHEEL => Some(Arc::new(CrushingWheelBlockEntity::new(position))),
         CONTROLLER => Some(Arc::new(CrushingWheelControllerBlockEntity::new(position))),
-        crate::mods::create::logistics::depot::DEPOT => Some(Arc::new(
-            crate::mods::create::logistics::depot::DepotBlockEntity::new(position),
-        )),
-        crate::mods::create::logistics::chute::CHUTE => Some(Arc::new(
-            crate::mods::create::logistics::chute::ChuteBlockEntity::new(position, false),
-        )),
-        crate::mods::create::logistics::chute::SMART_CHUTE => Some(Arc::new(
-            crate::mods::create::logistics::chute::ChuteBlockEntity::new(position, true),
-        )),
-        crate::mods::create::logistics::funnel::FUNNEL_BE => Some(Arc::new(
-            crate::mods::create::logistics::funnel::FunnelBlockEntity::new(position),
-        )),
-        crate::mods::create::logistics::vault::ITEM_VAULT => Some(Arc::new(
-            crate::mods::create::logistics::vault::ItemVaultBlockEntity::new(position),
-        )),
-        crate::mods::create::logistics::storage::CREATIVE_CRATE => Some(Arc::new(
-            crate::mods::create::logistics::storage::CreativeCrateBlockEntity::new(position),
-        )),
-        crate::mods::create::logistics::storage::ITEM_HATCH => Some(Arc::new(
-            crate::mods::create::logistics::storage::ItemHatchBlockEntity::new(position),
-        )),
-        _ => crate::mods::create::decoration::create_block_entity(kind, position)
+        super::arm::MECHANICAL_ARM => Some(Arc::new(super::arm::ArmBlockEntity::new(position))),
+        _ => crate::mods::create::logistics::create_block_entity(kind, position)
+            .or_else(|| crate::mods::create::decoration::create_block_entity(kind, position))
             .or_else(|| crate::mods::create::redstone::create_block_entity(kind, position)),
     }
 }
@@ -224,28 +205,11 @@ pub fn block_entity_from_nbt(
         CONTROLLER => Some(Arc::new(CrushingWheelControllerBlockEntity::read(
             nbt, position,
         ))),
-        crate::mods::create::logistics::depot::DEPOT => Some(Arc::new(
-            crate::mods::create::logistics::depot::DepotBlockEntity::from_nbt(nbt, position),
-        )),
-        crate::mods::create::logistics::chute::CHUTE => Some(Arc::new(
-            crate::mods::create::logistics::chute::ChuteBlockEntity::read(nbt, position, false),
-        )),
-        crate::mods::create::logistics::chute::SMART_CHUTE => Some(Arc::new(
-            crate::mods::create::logistics::chute::ChuteBlockEntity::read(nbt, position, true),
-        )),
-        crate::mods::create::logistics::funnel::FUNNEL_BE => Some(Arc::new(
-            crate::mods::create::logistics::funnel::FunnelBlockEntity::read(nbt, position),
-        )),
-        crate::mods::create::logistics::vault::ITEM_VAULT => Some(Arc::new(
-            crate::mods::create::logistics::vault::ItemVaultBlockEntity::read(nbt, position),
-        )),
-        crate::mods::create::logistics::storage::CREATIVE_CRATE => Some(Arc::new(
-            crate::mods::create::logistics::storage::CreativeCrateBlockEntity::read(nbt, position),
-        )),
-        crate::mods::create::logistics::storage::ITEM_HATCH => Some(Arc::new(
-            crate::mods::create::logistics::storage::ItemHatchBlockEntity::read(nbt, position),
-        )),
-        _ => crate::mods::create::decoration::block_entity_from_nbt(kind, nbt, position)
+        super::arm::MECHANICAL_ARM => {
+            Some(Arc::new(super::arm::ArmBlockEntity::read(nbt, position)))
+        }
+        _ => crate::mods::create::logistics::block_entity_from_nbt(kind, nbt, position)
+            .or_else(|| crate::mods::create::decoration::block_entity_from_nbt(kind, nbt, position))
             .or_else(|| crate::mods::create::redstone::block_entity_from_nbt(kind, nbt, position)),
     }
 }

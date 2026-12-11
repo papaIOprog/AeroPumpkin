@@ -20,6 +20,7 @@ use super::depot::DepotBlockEntity;
 use super::storage::CreativeCrateBlockEntity;
 use super::vault::ItemVaultBlockEntity;
 use crate::block::entities::BlockEntity;
+use crate::mods::create::kinetics::belt;
 use crate::world::World;
 
 /// `IItemHandler`: the slots of an inventory, as a machine sees them.
@@ -140,6 +141,9 @@ pub fn handler_at(world: &Arc<World>, position: &BlockPos) -> Option<Handler> {
     }
     if let Some(crate_be) = downcast_block_entity::<CreativeCrateBlockEntity>(&entity) {
         return Some(crate_be);
+    }
+    if let Some(belt_handler) = belt::segment_handler(world, position) {
+        return Some(belt_handler);
     }
     Arc::clone(&entity)
         .get_inventory()

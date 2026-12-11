@@ -19,7 +19,7 @@ Ports live in `crates/pumpkin-core/src/mods/create/` (kinetics in `kinetics/`, c
 |:--|--:|--:|--:|--:|--:|
 | Rotational networks | 22 | 11 | 0 | 11 | 0 |
 | Generators | 26 | 0 | 0 | 26 | 0 |
-| Kinetic actors and machines | 17 | 5 | 0 | 12 | 0 |
+| Kinetic actors and machines | 17 | 6 | 0 | 11 | 0 |
 | Contraptions | 40 | 9 | 17 | 14 | 0 |
 | Item logistics | 55 | 10 | 0 | 45 | 0 |
 | Fluids | 13 | 0 | 0 | 13 | 0 |
@@ -29,9 +29,9 @@ Ports live in `crates/pumpkin-core/src/mods/create/` (kinetics in `kinetics/`, c
 | Trains | 8 | 0 | 0 | 8 | 0 |
 | Sails | 17 | 17 | 0 | 0 | 0 |
 | Decoration and materials | 374 | 245 | 0 | 0 | 129 |
-| **All** | **643** | **318** | **17** | **179** | **129** |
+| **All** | **643** | **319** | **17** | **178** | **129** |
 
-So 318 blocks do something, 17 do part of it (the seats, on a contraption), 179 are waiting, and 129 are pure static full blocks.
+So 319 blocks do something, 17 do part of it (the seats, on a contraption), 178 are waiting, and 129 are pure static full blocks.
 
 ## Rotational networks
 
@@ -74,7 +74,7 @@ The kinetic network is ported (`mods/create/kinetics/`): every block below keeps
 | `mechanical_press`, `mechanical_mixer`, `millstone` | processing machines driven by rotation | inert | network, item logistics, recipes |
 | `crushing_wheel`, `crushing_wheel_controller` | a pair of wheels turning against each other; the controller between them draws in what enters, crushes items by the `create:crushing` (else `create:milling`) recipes of the profile, hurts the rest, and hands the results to the belt below and beyond, or throws them out; items passing under a controller on a belt are crushed on the way | ported | the recipes come with a dump of the dump tool 1.1.0's Create section; the crushed damage type and the particles |
 | `mechanical_crafter` | a grid of them crafts | inert | network, item logistics |
-| `mechanical_arm` | moves items between inventories | inert | network, item logistics |
+| `mechanical_arm` | cogwheel-driven arm (floor or ceiling) that selects take/deposit interaction points via `create:s_place_arm` / `create:place_arm`, transfers stacks between depots, belts, chutes, funnels, crushing wheels and vanilla targets with round-robin / forced round-robin / prefer-first selection modes, redstone lock, goggles, held-item retrieval and jukebox dancing | ported | |
 | `gantry_shaft`, `gantry_carriage` | a carriage that rides along shafts | inert | contraptions |
 
 ## Contraptions

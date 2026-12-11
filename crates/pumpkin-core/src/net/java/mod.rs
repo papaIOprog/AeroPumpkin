@@ -1100,6 +1100,8 @@ impl JavaClient {
                     crate::mods::create::super_glue::glue_removed(player, payload.data);
                 } else if channel_str == crate::mods::create::VALUE_SETTINGS {
                     crate::mods::create::value_settings::set(player, payload.data);
+                } else if channel_str == crate::mods::create::kinetics::arm::PLACE_ARM {
+                    crate::mods::create::kinetics::arm::handle_place_arm(player, payload.data);
                 } else if channel_str == crate::mods::create::CONTRAPTION_INTERACT {
                     crate::mods::create::contraption::entity::handle_interact(player, payload.data);
                 } else if channel_str

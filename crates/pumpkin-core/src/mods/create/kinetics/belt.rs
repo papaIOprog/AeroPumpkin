@@ -1996,6 +1996,162 @@ pub(in crate::mods::create) fn can_support_belt_funnels(
     depot::depot_at(world, position).is_some()
 }
 
+/// `BeltPoint.keepAlive`: locks the first item on the belt segment at
+/// `position` for one tick so a mechanical arm reaching for it does not miss.
+pub(in crate::mods::create) fn lock_item_at_segment(world: &World, position: &BlockPos) {
+    let Some(entity) = belt_at(world, position) else {
+        return;
+    };
+    let Some(belt) = as_belt(&entity) else {
+        return;
+    };
+    let offset = belt.lock_chain().index;
+    let Some(ctrl_entity) = belt_at(world, &belt.controller()) else {
+        return;
+    };
+    let Some(controller) = as_belt(&ctrl_entity) else {
+        return;
+    };
+    let min = offset as f32;
+    let max = (offset + 1) as f32;
+    let mut inventory = controller.lock_inventory();
+    if let Some(item) = inventory
+        .items
+        .iter_mut()
+        .find(|item| !item.removed && item.belt_position > min && item.belt_position <= max)
+    {
+        item.locked_externally = true;
+    }
+}
+
+/// `ItemHandlerBeltSegment`: 1-slot item handler for a single belt segment.
+struct BeltSegmentHandler {
+    world: Arc<World>,
+    segment_entity: Arc<dyn BlockEntity>,
+    controller_entity: Arc<dyn BlockEntity>,
+    offset: i32,
+}
+
+impl ItemHandler for BeltSegmentHandler {
+    fn slots(&self) -> usize {
+        1
+    }
+
+    fn stack_in_slot(&self, _slot: usize) -> ItemStack {
+        let Some(controller) = as_belt(&self.controller_entity) else {
+            return ItemStack::EMPTY.clone();
+        };
+        let min = self.offset as f32;
+        let max = (self.offset + 1) as f32;
+        let inventory = controller.lock_inventory();
+        inventory
+            .items
+            .iter()
+            .find(|item| !item.removed && item.belt_position > min && item.belt_position <= max)
+            .map_or_else(|| ItemStack::EMPTY.clone(), |item| item.stack.clone())
+    }
+
+    fn insert(&self, _slot: usize, stack: &ItemStack, simulate: bool) -> ItemStack {
+        if stack.is_empty() {
+            return ItemStack::EMPTY.clone();
+        }
+        let (Some(segment), Some(controller)) = (
+            as_belt(&self.segment_entity),
+            as_belt(&self.controller_entity),
+        ) else {
+            return stack.clone();
+        };
+        let mut inventory = controller.lock_inventory();
+        if !inventory.can_insert_at_from_side(segment, &self.world, self.offset, BlockDirection::Up)
+        {
+            return stack.clone();
+        }
+        let max = stack.get_max_stack_size();
+        let accepted = stack.item_count.min(max);
+        let remainder = stack.copy_with_count(stack.item_count - accepted);
+        if !simulate {
+            let mut new_stack = TransportedItemStack::new(stack.copy_with_count(accepted));
+            new_stack.inserted_at = self.offset;
+            new_stack.belt_position = self.offset as f32
+                + 0.5
+                + if inventory.movement_positive {
+                    -1.0
+                } else {
+                    1.0
+                } / 16.0;
+            new_stack.prev_belt_position = new_stack.belt_position;
+            inventory.to_insert.push(new_stack);
+            drop(inventory);
+            controller.send_data(&self.world);
+        }
+        remainder
+    }
+
+    fn extract(&self, _slot: usize, amount: u8, simulate: bool) -> ItemStack {
+        if amount == 0 {
+            return ItemStack::EMPTY.clone();
+        }
+        let Some(controller) = as_belt(&self.controller_entity) else {
+            return ItemStack::EMPTY.clone();
+        };
+        let min = self.offset as f32;
+        let max = (self.offset + 1) as f32;
+        let mut inventory = controller.lock_inventory();
+        let Some(item) = inventory
+            .items
+            .iter_mut()
+            .find(|item| !item.removed && item.belt_position > min && item.belt_position <= max)
+        else {
+            return ItemStack::EMPTY.clone();
+        };
+        let taken = amount.min(item.stack.item_count);
+        let extracted = item.stack.copy_with_count(taken);
+        if !simulate {
+            item.stack.decrement(taken);
+            if item.stack.is_empty() {
+                item.removed = true;
+            }
+            drop(inventory);
+            controller.send_data(&self.world);
+        }
+        extracted
+    }
+
+    fn slot_limit(&self, slot: usize) -> u8 {
+        let held = self.stack_in_slot(slot);
+        if held.is_empty() {
+            64
+        } else {
+            held.get_max_stack_size()
+        }
+    }
+
+    fn is_item_valid(&self, _slot: usize, _stack: &ItemStack) -> bool {
+        true
+    }
+}
+
+/// `BeltBlockEntity`'s `ItemHandlerBeltSegment` at `position`, when the belt
+/// segment can carry items.
+pub(in crate::mods::create) fn segment_handler(
+    world: &Arc<World>,
+    position: &BlockPos,
+) -> Option<inventory::Handler> {
+    if !can_transport(world.get_block_state_id(position)) {
+        return None;
+    }
+    let segment_entity = belt_at(world, position)?;
+    let belt = as_belt(&segment_entity)?;
+    let offset = belt.lock_chain().index;
+    let controller_entity = belt_at(world, &belt.controller())?;
+    Some(Arc::new(BeltSegmentHandler {
+        world: Arc::clone(world),
+        segment_entity,
+        controller_entity,
+        offset,
+    }))
+}
+
 /// `DirectBeltInputBehaviour.get`: the block entity at `position` that
 /// takes what a belt hands on, if any: a belt, a crushing wheel's
 /// controller, a depot, a chute or an upward collecting funnel.

@@ -6,6 +6,7 @@
 //! and the propagation of speed are in [`rotation`]. `C:` is
 //! `com.simibubi.create.content.kinetics`.
 
+pub mod arm;
 pub mod belt;
 pub mod blocks;
 pub mod breaking;
@@ -176,6 +177,9 @@ pub fn of(entity: &Arc<dyn BlockEntity>) -> Option<&dyn KineticEntity> {
         any.downcast_ref::<super::contraption::elevator::ElevatorPulleyBlockEntity>()
     {
         return Some(pulley);
+    }
+    if let Some(arm) = any.downcast_ref::<arm::ArmBlockEntity>() {
+        return Some(arm);
     }
     any.downcast_ref::<blocks::CreativeMotorBlockEntity>()
         .map(|motor| motor as &dyn KineticEntity)

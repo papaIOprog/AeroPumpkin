@@ -43,6 +43,8 @@ pub enum Shafts {
     Down,
     /// The face above: a smart propeller hanging from the ceiling.
     Up,
+    /// No shaft on any face, driven only through its cogwheel teeth (mechanical arm).
+    None,
 }
 
 /// `ICogWheel`.
@@ -68,6 +70,7 @@ impl Rotation {
             }
             Shafts::Down => face == BlockDirection::Down,
             Shafts::Up => face == BlockDirection::Up,
+            Shafts::None => false,
         }
     }
 }
@@ -156,6 +159,14 @@ pub fn rotation(block: &Block, state: BlockStateId) -> Option<Rotation> {
                 axis: Axis::Y,
                 shafts: Shafts::Down,
                 cog: Cog::None,
+            });
+        }
+        // `ArmBlock`: about Y, driven through its small cogwheel base.
+        "create:mechanical_arm" => {
+            return Some(Rotation {
+                axis: Axis::Y,
+                shafts: Shafts::None,
+                cog: Cog::Small,
             });
         }
         _ => return None,
