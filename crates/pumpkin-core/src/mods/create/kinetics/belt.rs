@@ -35,7 +35,8 @@ use crate::entity::item::ItemEntity;
 use crate::entity::player::Player;
 use crate::item::{ItemBehaviour, ItemMetadata};
 use crate::mods::create::contraption::{direction_3d, direction_from_3d};
-use crate::mods::create::logistics::depot;
+use crate::mods::create::logistics::inventory::ItemHandler;
+use crate::mods::create::logistics::{chute, depot};
 use crate::mods::create::wrench;
 use crate::mods::is_item;
 use crate::mods::sails::dye_colour;
@@ -1812,11 +1813,12 @@ impl BlockEntity for BeltBlockEntity {
 
 /// `DirectBeltInputBehaviour.get`: the block entity at `position` that
 /// takes what a belt hands on, if any: a belt, a crushing wheel's
-/// controller or a depot.
+/// controller, a depot or a chute.
 pub fn direct_input_at(world: &Arc<World>, position: &BlockPos) -> Option<Arc<dyn BlockEntity>> {
     belt_at(world, position)
         .or_else(|| crusher::controller_at(world, position))
         .or_else(|| depot::depot_at(world, position).map(|depot| depot as Arc<dyn BlockEntity>))
+        .or_else(|| chute::chute_at(world, position).map(|chute| chute as Arc<dyn BlockEntity>))
 }
 
 /// `canInsertFromSide` of the input at `entity`.
@@ -1830,6 +1832,9 @@ pub fn can_insert_from_side(
     }
     if let Some(depot) = depot::as_depot(entity) {
         return !depot.is_occupied();
+    }
+    if let Some(chute) = chute::as_chute(entity) {
+        return chute.can_pick_up();
     }
     let Some(belt) = as_belt(entity) else {
         return false;
@@ -1852,6 +1857,9 @@ fn handle_insertion(
     }
     if let Some(depot) = depot::as_depot(entity) {
         return depot.try_inserting_from_side(transported, side, simulate);
+    }
+    if let Some(chute) = chute::as_chute(entity) {
+        return chute.insert(0, &transported.stack, simulate);
     }
     match as_belt(entity) {
         Some(belt) => belt.try_inserting_from_side(world, transported, side, simulate),

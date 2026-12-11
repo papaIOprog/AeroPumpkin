@@ -15,6 +15,7 @@ use pumpkin_nbt::tag::NbtTag;
 use pumpkin_util::math::position::BlockPos;
 use rustc_hash::FxHasher;
 
+use super::chute::ChuteBlockEntity;
 use super::depot::DepotBlockEntity;
 use crate::block::entities::BlockEntity;
 use crate::world::World;
@@ -38,25 +39,28 @@ pub trait ItemHandler: Send + Sync {
 
 /// `InvWrapper`: a container's inventory, every slot from every side, as
 /// Pumpkin's hoppers see it too.
-impl ItemHandler for Arc<dyn Inventory> {
+pub struct Container(pub Arc<dyn Inventory>);
+
+impl ItemHandler for Container {
     fn slots(&self) -> usize {
-        self.size()
+        self.0.size()
     }
 
     fn stack_in_slot(&self, slot: usize) -> ItemStack {
-        self.get_stack(slot)
+        self.0.get_stack(slot)
     }
 
     fn insert(&self, slot: usize, stack: &ItemStack, simulate: bool) -> ItemStack {
         if stack.is_empty() {
             return ItemStack::EMPTY.clone();
         }
-        let in_slot = self.get_stack(slot);
+        let in_slot = self.0.get_stack(slot);
         let limit = self
+            .0
             .get_max_count_per_stack()
             .min(stack.get_max_stack_size());
         let accepted = if in_slot.is_empty() {
-            if !self.is_valid_slot_for(slot, stack) {
+            if !self.0.is_valid_slot_for(slot, stack) {
                 return stack.clone();
             }
             limit
@@ -68,42 +72,42 @@ impl ItemHandler for Arc<dyn Inventory> {
         .min(stack.item_count);
         if !simulate {
             if in_slot.is_empty() {
-                self.set_stack(slot, stack.copy_with_count(accepted));
+                self.0.set_stack(slot, stack.copy_with_count(accepted));
             } else {
                 let mut grown = in_slot;
                 grown.increment(accepted);
-                self.set_stack(slot, grown);
+                self.0.set_stack(slot, grown);
             }
-            self.mark_dirty();
+            self.0.mark_dirty();
         }
         stack.copy_with_count(stack.item_count - accepted)
     }
 
     fn extract(&self, slot: usize, amount: u8, simulate: bool) -> ItemStack {
-        let in_slot = self.get_stack(slot);
+        let in_slot = self.0.get_stack(slot);
         if in_slot.is_empty() {
             return ItemStack::EMPTY.clone();
         }
         // No more than the slot holds: a simulation promises what the real one takes.
         let taken = amount
             .min(in_slot.item_count)
-            .min(self.get_max_count_per_stack());
+            .min(self.0.get_max_count_per_stack());
         if simulate {
             return in_slot.copy_with_count(taken);
         }
-        let taken = self.remove_stack_specific(slot, taken);
+        let taken = self.0.remove_stack_specific(slot, taken);
         if !taken.is_empty() {
-            self.mark_dirty();
+            self.0.mark_dirty();
         }
         taken
     }
 
     fn slot_limit(&self, _slot: usize) -> u8 {
-        self.get_max_count_per_stack()
+        self.0.get_max_count_per_stack()
     }
 
     fn is_item_valid(&self, slot: usize, stack: &ItemStack) -> bool {
-        self.is_valid_slot_for(slot, stack)
+        self.0.is_valid_slot_for(slot, stack)
     }
 }
 
@@ -114,66 +118,24 @@ pub fn downcast_block_entity<T: BlockEntity>(entity: &Arc<dyn BlockEntity>) -> O
     Arc::downcast::<T>(entity).ok()
 }
 
-/// `Capabilities.ItemHandler.BLOCK` of a block: the inventory its
-/// neighbours move stacks with.
-#[derive(Clone)]
-pub enum Handler {
-    Container(Arc<dyn Inventory>),
-    Depot(Arc<DepotBlockEntity>),
-}
+/// `Capabilities.ItemHandler.BLOCK` of a block: what its neighbours move
+/// stacks with.
+pub type Handler = Arc<dyn ItemHandler>;
 
-/// The handler at `position`, if the block there has an inventory.
+/// The handler at `position`, if the block there has an inventory: a
+/// container's, a depot's or a chute's.
 #[must_use]
 pub fn handler_at(world: &Arc<World>, position: &BlockPos) -> Option<Handler> {
     let entity = world.get_block_entity(position)?;
     if let Some(depot) = downcast_block_entity::<DepotBlockEntity>(&entity) {
-        return Some(Handler::Depot(depot));
+        return Some(depot);
     }
-    Arc::clone(&entity).get_inventory().map(Handler::Container)
-}
-
-impl ItemHandler for Handler {
-    fn slots(&self) -> usize {
-        match self {
-            Self::Container(inventory) => inventory.slots(),
-            Self::Depot(depot) => depot.slots(),
-        }
+    if let Some(chute) = downcast_block_entity::<ChuteBlockEntity>(&entity) {
+        return Some(chute);
     }
-
-    fn stack_in_slot(&self, slot: usize) -> ItemStack {
-        match self {
-            Self::Container(inventory) => inventory.stack_in_slot(slot),
-            Self::Depot(depot) => depot.stack_in_slot(slot),
-        }
-    }
-
-    fn insert(&self, slot: usize, stack: &ItemStack, simulate: bool) -> ItemStack {
-        match self {
-            Self::Container(inventory) => inventory.insert(slot, stack, simulate),
-            Self::Depot(depot) => depot.insert(slot, stack, simulate),
-        }
-    }
-
-    fn extract(&self, slot: usize, amount: u8, simulate: bool) -> ItemStack {
-        match self {
-            Self::Container(inventory) => inventory.extract(slot, amount, simulate),
-            Self::Depot(depot) => depot.extract(slot, amount, simulate),
-        }
-    }
-
-    fn slot_limit(&self, slot: usize) -> u8 {
-        match self {
-            Self::Container(inventory) => inventory.slot_limit(slot),
-            Self::Depot(depot) => depot.slot_limit(slot),
-        }
-    }
-
-    fn is_item_valid(&self, slot: usize, stack: &ItemStack) -> bool {
-        match self {
-            Self::Container(inventory) => inventory.is_item_valid(slot, stack),
-            Self::Depot(depot) => depot.is_item_valid(slot, stack),
-        }
-    }
+    Arc::clone(&entity)
+        .get_inventory()
+        .map(|inventory| Arc::new(Container(inventory)) as Handler)
 }
 
 /// `ItemHandlerHelper.canItemStacksStack`.
@@ -475,20 +437,20 @@ mod tests {
         ItemStack::new(count, Item::from_registry_key(item).unwrap())
     }
 
-    fn inventory(stacks: &[ItemStack]) -> Arc<dyn Inventory> {
+    fn inventory(stacks: &[ItemStack]) -> Container {
         let inventory = Arc::new(pumpkin_inventory::inventory::SimpleInventory::new(
             stacks.len().max(3),
         ));
         for (slot, stack) in stacks.iter().enumerate() {
             inventory.set_stack(slot, stack.clone());
         }
-        inventory
+        Container(inventory)
     }
 
-    fn contents(inventory: &Arc<dyn Inventory>) -> Vec<(u16, u8)> {
-        (0..inventory.size())
+    fn contents(inventory: &Container) -> Vec<(u16, u8)> {
+        (0..inventory.0.size())
             .map(|slot| {
-                let stack = inventory.get_stack(slot);
+                let stack = inventory.0.get_stack(slot);
                 (stack.get_item().id, stack.item_count)
             })
             .collect()
@@ -608,11 +570,11 @@ mod tests {
         assert!(!tracker.still_waiting(&inventory, at));
         tracker.await_new_version(&inventory, at);
         assert!(tracker.still_waiting(&inventory, at));
-        inventory.set_stack(1, stack("minecraft:iron_ingot", 1));
+        inventory.0.set_stack(1, stack("minecraft:iron_ingot", 1));
         assert!(!tracker.still_waiting(&inventory, at));
         tracker.await_new_version(&inventory, at);
         // The same items in the same counts, moved between slots, are a change too.
-        inventory.set_stack(0, ItemStack::EMPTY.clone());
+        inventory.0.set_stack(0, ItemStack::EMPTY.clone());
         assert!(!tracker.still_waiting(&inventory, at));
         tracker.await_new_version(&inventory, at);
         assert!(tracker.still_waiting(&inventory, at));

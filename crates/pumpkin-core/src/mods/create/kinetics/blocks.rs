@@ -120,6 +120,12 @@ pub fn create_block_entity(kind: &str, position: BlockPos) -> Option<Arc<dyn Blo
         crate::mods::create::logistics::depot::DEPOT => Some(Arc::new(
             crate::mods::create::logistics::depot::DepotBlockEntity::new(position),
         )),
+        crate::mods::create::logistics::chute::CHUTE => Some(Arc::new(
+            crate::mods::create::logistics::chute::ChuteBlockEntity::new(position, false),
+        )),
+        crate::mods::create::logistics::chute::SMART_CHUTE => Some(Arc::new(
+            crate::mods::create::logistics::chute::ChuteBlockEntity::new(position, true),
+        )),
         _ => crate::mods::create::decoration::create_block_entity(kind, position)
             .or_else(|| crate::mods::create::redstone::create_block_entity(kind, position)),
     }
@@ -208,6 +214,12 @@ pub fn block_entity_from_nbt(
         ))),
         crate::mods::create::logistics::depot::DEPOT => Some(Arc::new(
             crate::mods::create::logistics::depot::DepotBlockEntity::from_nbt(nbt, position),
+        )),
+        crate::mods::create::logistics::chute::CHUTE => Some(Arc::new(
+            crate::mods::create::logistics::chute::ChuteBlockEntity::read(nbt, position, false),
+        )),
+        crate::mods::create::logistics::chute::SMART_CHUTE => Some(Arc::new(
+            crate::mods::create::logistics::chute::ChuteBlockEntity::read(nbt, position, true),
         )),
         _ => crate::mods::create::decoration::block_entity_from_nbt(kind, nbt, position)
             .or_else(|| crate::mods::create::redstone::block_entity_from_nbt(kind, nbt, position)),
