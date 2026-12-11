@@ -129,6 +129,15 @@ pub fn create_block_entity(kind: &str, position: BlockPos) -> Option<Arc<dyn Blo
         crate::mods::create::logistics::funnel::FUNNEL_BE => Some(Arc::new(
             crate::mods::create::logistics::funnel::FunnelBlockEntity::new(position),
         )),
+        crate::mods::create::logistics::vault::ITEM_VAULT => Some(Arc::new(
+            crate::mods::create::logistics::vault::ItemVaultBlockEntity::new(position),
+        )),
+        crate::mods::create::logistics::storage::CREATIVE_CRATE => Some(Arc::new(
+            crate::mods::create::logistics::storage::CreativeCrateBlockEntity::new(position),
+        )),
+        crate::mods::create::logistics::storage::ITEM_HATCH => Some(Arc::new(
+            crate::mods::create::logistics::storage::ItemHatchBlockEntity::new(position),
+        )),
         _ => crate::mods::create::decoration::create_block_entity(kind, position)
             .or_else(|| crate::mods::create::redstone::create_block_entity(kind, position)),
     }
@@ -226,6 +235,15 @@ pub fn block_entity_from_nbt(
         )),
         crate::mods::create::logistics::funnel::FUNNEL_BE => Some(Arc::new(
             crate::mods::create::logistics::funnel::FunnelBlockEntity::read(nbt, position),
+        )),
+        crate::mods::create::logistics::vault::ITEM_VAULT => Some(Arc::new(
+            crate::mods::create::logistics::vault::ItemVaultBlockEntity::read(nbt, position),
+        )),
+        crate::mods::create::logistics::storage::CREATIVE_CRATE => Some(Arc::new(
+            crate::mods::create::logistics::storage::CreativeCrateBlockEntity::read(nbt, position),
+        )),
+        crate::mods::create::logistics::storage::ITEM_HATCH => Some(Arc::new(
+            crate::mods::create::logistics::storage::ItemHatchBlockEntity::read(nbt, position),
         )),
         _ => crate::mods::create::decoration::block_entity_from_nbt(kind, nbt, position)
             .or_else(|| crate::mods::create::redstone::block_entity_from_nbt(kind, nbt, position)),

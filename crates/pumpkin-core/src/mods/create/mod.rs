@@ -77,6 +77,7 @@ pub fn register_items(items: &mut ItemRegistry) {
     items.register(kinetics::blocks::CogwheelItem::<false>);
     items.register(kinetics::blocks::CogwheelItem::<true>);
     items.register(logistics::chute::ChuteItem);
+    items.register(logistics::vault::ItemVaultItem);
     decoration::register_items(items);
 }
 
@@ -112,6 +113,9 @@ pub fn register_blocks(blocks: &mut crate::block::registry::BlockRegistry) {
     blocks.register(logistics::chute::SmartChuteBlock);
     blocks.register(logistics::funnel::FunnelBlock);
     blocks.register(logistics::funnel::BeltFunnelBlock);
+    blocks.register(logistics::vault::ItemVaultBlock);
+    blocks.register(logistics::storage::CreativeCrateBlock);
+    blocks.register(logistics::storage::ItemHatchBlock);
     contraption::chassis::register_blocks(blocks);
     decoration::register_blocks(blocks);
     palette::register_blocks(blocks);

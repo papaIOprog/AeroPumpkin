@@ -17,6 +17,8 @@ use rustc_hash::FxHasher;
 
 use super::chute::ChuteBlockEntity;
 use super::depot::DepotBlockEntity;
+use super::storage::CreativeCrateBlockEntity;
+use super::vault::ItemVaultBlockEntity;
 use crate::block::entities::BlockEntity;
 use crate::world::World;
 
@@ -123,7 +125,7 @@ pub fn downcast_block_entity<T: BlockEntity>(entity: &Arc<dyn BlockEntity>) -> O
 pub type Handler = Arc<dyn ItemHandler>;
 
 /// The handler at `position`, if the block there has an inventory: a
-/// container's, a depot's or a chute's.
+/// container's, a depot's, a chute's, a vault's or a creative crate's.
 #[must_use]
 pub fn handler_at(world: &Arc<World>, position: &BlockPos) -> Option<Handler> {
     let entity = world.get_block_entity(position)?;
@@ -132,6 +134,12 @@ pub fn handler_at(world: &Arc<World>, position: &BlockPos) -> Option<Handler> {
     }
     if let Some(chute) = downcast_block_entity::<ChuteBlockEntity>(&entity) {
         return Some(chute);
+    }
+    if let Some(vault) = downcast_block_entity::<ItemVaultBlockEntity>(&entity) {
+        return vault.combined_handler(world);
+    }
+    if let Some(crate_be) = downcast_block_entity::<CreativeCrateBlockEntity>(&entity) {
+        return Some(crate_be);
     }
     Arc::clone(&entity)
         .get_inventory()

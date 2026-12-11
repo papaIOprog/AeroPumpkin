@@ -1877,13 +1877,13 @@ impl BeltBlockEntity {
 }
 
 /// `NbtUtils.writeBlockPos` (1.21.1 `IntArrayTag([x, y, z])`).
-fn write_block_pos(at: BlockPos, key: &str, nbt: &mut NbtCompound) {
+pub(in crate::mods::create) fn write_block_pos(at: BlockPos, key: &str, nbt: &mut NbtCompound) {
     nbt.put(key, NbtTag::IntArray(vec![at.0.x, at.0.y, at.0.z]));
 }
 
 /// `NBTHelper.readBlockPos`: 1.21.1 `[x, y, z]` int array, or the older
 /// `{X, Y, Z}` compound.
-fn read_block_pos(nbt: &NbtCompound, key: &str) -> Option<BlockPos> {
+pub(in crate::mods::create) fn read_block_pos(nbt: &NbtCompound, key: &str) -> Option<BlockPos> {
     if let Some([x, y, z]) = nbt.get_int_array(key) {
         return Some(BlockPos::new(*x, *y, *z));
     }

@@ -113,7 +113,10 @@ impl JavaClient {
         // Code based on the java class ServerPlayerInteractionManager.
         // `FunnelItem.funnelItemAlwaysPlacesWhenUsed`: a funnel in hand places
         // onto a container instead of opening it.
-        if !(sneaking && (!held_item_empty || !off_hand_item_empty))
+        // `ItemHatchHandler.useOnItemHatchIgnoresSneak`: sneaking on a hatch
+        // still activates it to deposit the backpack.
+        let bypass_sneak = block.name == crate::mods::create::logistics::storage::ITEM_HATCH;
+        if (!(sneaking && (!held_item_empty || !off_hand_item_empty)) || bypass_sneak)
             && !crate::mods::create::logistics::funnel::is_funnel_item(&item)
         {
             let result = Self::call_use_item_on(
