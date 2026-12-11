@@ -3,4 +3,6 @@
 
 pub mod chute;
 pub mod depot;
+pub mod filter;
+pub mod funnel;
 pub mod inventory;

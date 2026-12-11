@@ -3,13 +3,51 @@
 //! A stack keeps their values as NBT (`ItemStack::modded`); a mod tells the
 //! server here which of the codecs below each type it wants passed along uses.
 
+use std::borrow::Cow;
+use std::cell::Cell;
 use std::sync::{OnceLock, RwLock};
 
+use pumpkin_data::item_stack::ItemStack;
+use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_nbt::tag::NbtTag;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
 
+use crate::VarInt;
+use crate::codec::item_stack_seralizer::ItemStackSerializer;
 use crate::ser::{NetworkReadExt, NetworkWriteExt, ReadingError, WritingError};
+
+/// `ItemContainerContents.MAX_SIZE`: the most slots a container component holds.
+const MAX_CONTAINER_SLOTS: usize = 256;
+/// The deepest container component nesting accepted from the wire.
+const MAX_CONTAINER_DEPTH: u8 = 8;
+
+thread_local! {
+    static CONTAINER_DEPTH: Cell<u8> = const { Cell::new(0) };
+}
+
+struct DepthGuard;
+
+impl DepthGuard {
+    fn enter() -> Result<Self, ReadingError> {
+        CONTAINER_DEPTH.with(|depth| {
+            let current = depth.get();
+            if current >= MAX_CONTAINER_DEPTH {
+                return Err(ReadingError::Message(
+                    "Nested container components went too deep".into(),
+                ));
+            }
+            depth.set(current + 1);
+            Ok(Self)
+        })
+    }
+}
+
+impl Drop for DepthGuard {
+    fn drop(&mut self) {
+        CONTAINER_DEPTH.with(|depth| depth.set(depth.get().saturating_sub(1)));
+    }
+}
 
 /// How the value of one of a mod's data component types is read from and
 /// written to an item stack. The NBT it is kept as is the codec's own.
@@ -18,6 +56,13 @@ pub enum ModdedComponentCodec {
     /// `BlockPos.CODEC` with `BlockPos.STREAM_CODEC`: `[x, y, z]` as NBT, a
     /// packed long on the wire.
     BlockPos,
+    /// `Codec.BOOL` with `ByteBufCodecs.BOOL`: a byte (`0` or `1`) as NBT and
+    /// on the wire.
+    Bool,
+    /// `ItemContainerContents.CODEC` with `ItemContainerContents.STREAM_CODEC`:
+    /// a list of `{slot, item}` compounds as NBT, and `VarInt(len)` optional
+    /// item stacks on the wire.
+    ItemContainerContents,
 }
 
 impl ModdedComponentCodec {
@@ -26,6 +71,33 @@ impl ModdedComponentCodec {
             Self::BlockPos => {
                 let pos = BlockPos::from_i64(from.get_i64_be()?);
                 Ok(NbtTag::IntArray(vec![pos.0.x, pos.0.y, pos.0.z]))
+            }
+            Self::Bool => Ok(NbtTag::Byte(i8::from(from.get_bool()?))),
+            Self::ItemContainerContents => {
+                let _guard = DepthGuard::enter()?;
+                let raw_len = from.get_var_int()?.0;
+                let len = usize::try_from(raw_len).map_err(|_| {
+                    ReadingError::Message(format!("Negative container length: {raw_len}"))
+                })?;
+                if len > MAX_CONTAINER_SLOTS {
+                    return Err(ReadingError::Message(format!(
+                        "Container component has {len} slots, max is {MAX_CONTAINER_SLOTS}"
+                    )));
+                }
+                let mut entries = Vec::new();
+                for slot in 0..len {
+                    let stack = ItemStackSerializer::read(from)?.to_stack();
+                    if stack.is_empty() {
+                        continue;
+                    }
+                    let mut item_nbt = NbtCompound::new();
+                    stack.write_item_stack(&mut item_nbt);
+                    let mut entry = NbtCompound::new();
+                    entry.put_int("slot", slot as i32);
+                    entry.put_compound("item", item_nbt);
+                    entries.push(NbtTag::Compound(entry));
+                }
+                Ok(NbtTag::List(entries))
             }
         }
     }
@@ -40,6 +112,52 @@ impl ModdedComponentCodec {
                     return Err(not_a_block_position());
                 };
                 to.write_i64_be(BlockPos(Vector3::new(x, y, z)).as_long())
+            }
+            Self::Bool => match value {
+                NbtTag::Byte(flag) => to.write_bool(*flag != 0),
+                _ => Err(WritingError::Message(
+                    "A boolean component holds a byte".into(),
+                )),
+            },
+            Self::ItemContainerContents => {
+                let NbtTag::List(entries) = value else {
+                    return Err(WritingError::Message(
+                        "A container component holds a list of slots".into(),
+                    ));
+                };
+                let mut slots: Vec<ItemStack> = Vec::new();
+                for entry in entries {
+                    let NbtTag::Compound(entry) = entry else {
+                        continue;
+                    };
+                    let Some(slot) = entry
+                        .get_int("slot")
+                        .and_then(|slot| usize::try_from(slot).ok())
+                    else {
+                        continue;
+                    };
+                    if slot >= MAX_CONTAINER_SLOTS {
+                        continue;
+                    }
+                    let Some(stack) = entry
+                        .get_compound("item")
+                        .and_then(ItemStack::read_item_stack)
+                    else {
+                        continue;
+                    };
+                    if stack.is_empty() {
+                        continue;
+                    }
+                    if slot >= slots.len() {
+                        slots.resize(slot + 1, ItemStack::EMPTY.clone());
+                    }
+                    slots[slot] = stack;
+                }
+                to.put_var_int(&VarInt::from(slots.len() as i32))?;
+                for stack in &slots {
+                    ItemStackSerializer(Cow::Borrowed(stack)).write(to)?;
+                }
+                Ok(())
             }
         }
     }
@@ -187,5 +305,79 @@ mod tests {
             ItemStackSerializer::read_length_prefixed_optional(&mut length_prefixed.as_slice())
                 .unwrap();
         assert!(read.to_stack().are_equal(&belt));
+    }
+
+    #[test]
+    fn a_boolean_component_travels_as_a_single_byte() {
+        let mut written = Vec::new();
+        ModdedComponentCodec::Bool
+            .write(&NbtTag::Byte(1), &mut written)
+            .unwrap();
+        assert_eq!(written, vec![1]);
+        assert_eq!(
+            ModdedComponentCodec::Bool
+                .read(&mut written.as_slice())
+                .unwrap(),
+            NbtTag::Byte(1)
+        );
+        assert!(
+            ModdedComponentCodec::Bool
+                .write(&NbtTag::Int(1), &mut Vec::new())
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn a_container_component_travels_as_optional_stacks_and_bounds_slot_count() {
+        use pumpkin_data::item::Item;
+
+        let mut item = NbtCompound::new();
+        ItemStack::new(2, &Item::IRON_INGOT).write_item_stack(&mut item);
+        let mut slot2 = NbtCompound::new();
+        slot2.put_int("slot", 2);
+        slot2.put_compound("item", item);
+        let list = NbtTag::List(vec![NbtTag::Compound(slot2)]);
+
+        let mut written = Vec::new();
+        ModdedComponentCodec::ItemContainerContents
+            .write(&list, &mut written)
+            .unwrap();
+
+        // len=3, slot 0 empty (VarInt 0), slot 1 empty (VarInt 0), slot 2 = 2x iron_ingot (0 added, 0 removed).
+        let mut expected = Vec::new();
+        expected.put_var_int(&VarInt(3)).unwrap();
+        expected.put_var_int(&VarInt(0)).unwrap();
+        expected.put_var_int(&VarInt(0)).unwrap();
+        expected.put_var_int(&VarInt(2)).unwrap();
+        expected
+            .put_var_int(&VarInt(i32::from(Item::IRON_INGOT.id)))
+            .unwrap();
+        expected.put_var_int(&VarInt(0)).unwrap();
+        expected.put_var_int(&VarInt(0)).unwrap();
+        assert_eq!(written, expected);
+
+        let decoded = ModdedComponentCodec::ItemContainerContents
+            .read(&mut written.as_slice())
+            .unwrap();
+        let NbtTag::List(entries) = decoded else {
+            panic!("expected list");
+        };
+        assert_eq!(entries.len(), 1);
+        let NbtTag::Compound(entry) = &entries[0] else {
+            panic!("expected compound");
+        };
+        assert_eq!(entry.get_int("slot"), Some(2));
+        let stack = ItemStack::read_item_stack(entry.get_compound("item").unwrap()).unwrap();
+        assert_eq!(stack.item.id, Item::IRON_INGOT.id);
+        assert_eq!(stack.item_count, 2);
+
+        // Over 256 slots is refused before allocating.
+        let mut huge = Vec::new();
+        huge.put_var_int(&VarInt(257)).unwrap();
+        assert!(
+            ModdedComponentCodec::ItemContainerContents
+                .read(&mut huge.as_slice())
+                .is_err()
+        );
     }
 }

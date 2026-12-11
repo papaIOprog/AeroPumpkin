@@ -71,6 +71,7 @@ pub fn register_items(items: &mut ItemRegistry) {
         kinetics::belt::BELT_FIRST_SHAFT,
         pumpkin_protocol::codec::modded_component::ModdedComponentCodec::BlockPos,
     );
+    logistics::filter::register_components();
     items.register(super_glue::SuperGlueItem);
     items.register(kinetics::belt::BeltConnectorItem);
     items.register(kinetics::blocks::CogwheelItem::<false>);
@@ -109,6 +110,8 @@ pub fn register_blocks(blocks: &mut crate::block::registry::BlockRegistry) {
     blocks.register(logistics::depot::DepotBlock);
     blocks.register(logistics::chute::ChuteBlock);
     blocks.register(logistics::chute::SmartChuteBlock);
+    blocks.register(logistics::funnel::FunnelBlock);
+    blocks.register(logistics::funnel::BeltFunnelBlock);
     contraption::chassis::register_blocks(blocks);
     decoration::register_blocks(blocks);
     palette::register_blocks(blocks);

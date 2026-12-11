@@ -110,8 +110,12 @@ impl JavaClient {
 
         let sneaking = player.get_entity().is_sneaking();
 
-        // Code based on the java class ServerPlayerInteractionManager
-        if !(sneaking && (!held_item_empty || !off_hand_item_empty)) {
+        // Code based on the java class ServerPlayerInteractionManager.
+        // `FunnelItem.funnelItemAlwaysPlacesWhenUsed`: a funnel in hand places
+        // onto a container instead of opening it.
+        if !(sneaking && (!held_item_empty || !off_hand_item_empty))
+            && !crate::mods::create::logistics::funnel::is_funnel_item(&item)
+        {
             let result = Self::call_use_item_on(
                 player,
                 &position,

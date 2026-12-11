@@ -593,14 +593,18 @@ pub fn block_drops(world: &World, block: &Block, params: &LootContextParameters)
 fn own_item_drop(block: &Block, params: &LootContextParameters) -> Vec<ItemStack> {
     let modded = usize::from(block.id.as_u16()) >= pumpkin_data::BlockId::COUNT as usize;
     if !modded
-        || block.item_id == u16::MAX
         || params
             .explosion_radius
             .is_some_and(|radius| rand::random::<f32>() >= 1.0 / radius)
     {
         return Vec::new();
     }
-    let Some(item) = pumpkin_data::item::Item::from_id(block.item_id) else {
+    let item = if block.item_id == u16::MAX {
+        crate::mods::fallback_drop_item(block.name)
+    } else {
+        pumpkin_data::item::Item::from_id(block.item_id)
+    };
+    let Some(item) = item else {
         return Vec::new();
     };
     vec![ItemStack::new(1, item)]

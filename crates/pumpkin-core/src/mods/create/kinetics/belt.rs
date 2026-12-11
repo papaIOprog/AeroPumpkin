@@ -35,8 +35,10 @@ use crate::entity::item::ItemEntity;
 use crate::entity::player::Player;
 use crate::item::{ItemBehaviour, ItemMetadata};
 use crate::mods::create::contraption::{direction_3d, direction_from_3d};
-use crate::mods::create::logistics::inventory::ItemHandler;
-use crate::mods::create::logistics::{chute, depot};
+use crate::mods::create::logistics::inventory::{
+    self, ExtractionCountMode, ItemHandler, VersionedInventoryTracker,
+};
+use crate::mods::create::logistics::{chute, depot, funnel};
 use crate::mods::create::wrench;
 use crate::mods::is_item;
 use crate::mods::sails::dye_colour;
@@ -293,7 +295,10 @@ fn vector_for_offset(
 }
 
 /// The belt block entity at `position`.
-fn belt_at(world: &World, position: &BlockPos) -> Option<Arc<dyn BlockEntity>> {
+pub(in crate::mods::create) fn belt_at(
+    world: &World,
+    position: &BlockPos,
+) -> Option<Arc<dyn BlockEntity>> {
     let entity = world.get_block_entity(position)?;
     as_belt(&entity).is_some().then_some(entity)
 }
@@ -591,6 +596,7 @@ pub struct BeltBlockEntity {
     covered: AtomicBool,
     inventory: Mutex<BeltInventory>,
     passengers: Mutex<HashMap<i32, TransportedEntityInfo>>,
+    tracker: VersionedInventoryTracker,
 }
 
 impl BeltBlockEntity {
@@ -605,6 +611,7 @@ impl BeltBlockEntity {
             covered: AtomicBool::new(false),
             inventory: Mutex::new(BeltInventory::default()),
             passengers: Mutex::new(HashMap::new()),
+            tracker: VersionedInventoryTracker::default(),
         }
     }
 
@@ -912,6 +919,15 @@ impl BeltBlockEntity {
         if tick.horizontal && current.locked {
             current.locked = false;
             tick.notify = true;
+        }
+        if self.check_for_funnels(
+            world,
+            current,
+            current.belt_position + limited,
+            positive,
+            &mut tick.notify,
+        ) {
+            return false;
         }
         if no_movement {
             return false;
@@ -1350,6 +1366,157 @@ impl BeltBlockEntity {
             ) * (diff_center * f64::from(movement_speed.abs().min(0.1)) * 4.0);
         }
         Some((movement, moving_down, on_slope))
+    }
+
+    /// `BeltFunnelInteractionHandler.checkForFunnels`: an item crossing a
+    /// taking belt funnel goes into the funnel's inventory, or waits at a
+    /// blocking funnel's face.
+    fn check_for_funnels(
+        &self,
+        world: &Arc<World>,
+        current: &mut TransportedItemStack,
+        next_offset: f32,
+        positive: bool,
+        notify: &mut bool,
+    ) -> bool {
+        let chain = self.lock_chain();
+        let (controller, length) = (chain.controller.unwrap_or(self.position), chain.length);
+        drop(chain);
+        let direction = self.belt_facing(world).unwrap_or(BlockDirection::North);
+        let slope = slope(self.state(world));
+        let movement_facing = self.movement_facing(world);
+        let step = if positive { 1 } else { -1 };
+        let mut segment = (current.belt_position.floor() as i32).clamp(0, length - 1);
+        while if positive {
+            f64::from(segment) <= f64::from(next_offset)
+        } else {
+            f64::from(segment + 1) >= f64::from(next_offset)
+        } {
+            let funnel_pos =
+                position_for_offset(controller, direction, slope, length, segment).up();
+            let funnel_state = world.get_block_state_id(&funnel_pos);
+            if !funnel::is_belt_funnel(funnel_state) {
+                segment += step;
+                continue;
+            }
+            let Some(funnel_facing) = funnel::funnel_facing(funnel_state) else {
+                segment += step;
+                continue;
+            };
+            let blocking = funnel_facing == movement_facing.opposite();
+            if funnel_facing == movement_facing
+                || funnel::belt_funnel_shape(funnel_state) == Some("pushing")
+            {
+                segment += step;
+                continue;
+            }
+
+            let mut funnel_entry = segment as f32 + 0.5;
+            if funnel::belt_funnel_shape(funnel_state) == Some("extended") {
+                funnel_entry += 0.499 * if positive { -1.0 } else { 1.0 };
+            }
+            let has_crossed = (next_offset > funnel_entry && positive)
+                || (next_offset < funnel_entry && !positive);
+            if !has_crossed {
+                return false;
+            }
+            if blocking {
+                current.belt_position = funnel_entry;
+            }
+            if mods::state_prop(funnel_state, "powered") == Some("true") {
+                if blocking {
+                    return true;
+                }
+                segment += step;
+                continue;
+            }
+            let Some(funnel_be) = funnel::funnel_at(world, &funnel_pos) else {
+                return true;
+            };
+            if self.try_insert_into_belt_funnel(
+                world,
+                &funnel_be,
+                funnel_state,
+                current,
+                blocking,
+                notify,
+            ) {
+                return true;
+            }
+            segment += step;
+        }
+        false
+    }
+
+    /// Inserts `current` into the taking belt funnel `funnel_be`; returns true
+    /// when a blocking funnel should stop further movement this tick.
+    fn try_insert_into_belt_funnel(
+        &self,
+        world: &Arc<World>,
+        funnel_be: &funnel::FunnelBlockEntity,
+        funnel_state: BlockStateId,
+        current: &mut TransportedItemStack,
+        blocking: bool,
+        notify: &mut bool,
+    ) -> bool {
+        let Some(inv_pos) = funnel_be.target_inventory_pos(funnel_state) else {
+            return blocking;
+        };
+        let Some(handler) = inventory::handler_at(world, &inv_pos) else {
+            return blocking;
+        };
+        if !funnel_be.accepts(funnel_state, &current.stack)
+            || self.tracker.still_waiting(handler.as_ref(), inv_pos)
+        {
+            return blocking;
+        }
+
+        let amount = funnel_be.amount_to_extract(world, funnel_state);
+        let mode = funnel_be.mode_to_extract(world, funnel_state);
+        let mut to_insert = current.stack.clone();
+        if mode != ExtractionCountMode::UpTo {
+            if amount > to_insert.item_count {
+                return blocking;
+            }
+            to_insert = to_insert.copy_with_count(amount.min(to_insert.item_count));
+            if !inventory::insert_stacked(handler.as_ref(), &to_insert, true).is_empty() {
+                return blocking;
+            }
+            self.tracker.await_new_version(handler.as_ref(), inv_pos);
+        }
+
+        let remainder = inventory::insert_stacked(handler.as_ref(), &to_insert, false);
+        if remainder.are_equal(&to_insert) {
+            self.tracker.await_new_version(handler.as_ref(), inv_pos);
+            return blocking;
+        }
+
+        let not_filled = current.stack.item_count - to_insert.item_count;
+        current.stack = if !remainder.is_empty() {
+            remainder.copy_with_count(remainder.item_count + not_filled)
+        } else if not_filled > 0 {
+            current.stack.copy_with_count(not_filled)
+        } else {
+            ItemStack::EMPTY.clone()
+        };
+        funnel_be.flap(world, true);
+        *notify = true;
+        blocking
+    }
+
+    /// `BeltBlockEntity.isOccupied`: whether inserting onto this segment from
+    /// `side` is currently blocked.
+    fn is_segment_occupied(&self, world: &Arc<World>, side: BlockDirection) -> bool {
+        let controller = belt_at(world, &self.controller());
+        let Some(controller) = controller.as_ref().and_then(|entity| as_belt(entity)) else {
+            return true;
+        };
+        if self.speed() == 0.0 || self.movement_facing(world) == side.opposite() {
+            return true;
+        }
+        let segment = self.lock_chain().index;
+        let inventory = controller.lock_inventory();
+        !inventory.can_insert_at_from_side(self, world, segment, side)
     }
 
     /// `BeltCrusherInteractionHandler.checkForCrushers`: an item passing
@@ -1811,14 +1978,33 @@ impl BlockEntity for BeltBlockEntity {
     }
 }
 
+/// `BeltBlockEntity.getMovementFacing` at `position`, if a belt stands there.
+pub(in crate::mods::create) fn movement_facing_at(
+    world: &Arc<World>,
+    position: &BlockPos,
+) -> Option<BlockDirection> {
+    let entity = belt_at(world, position)?;
+    Some(as_belt(&entity)?.movement_facing(world))
+}
+
+/// `DirectBeltInputBehaviour.canSupportBeltFunnels`: whether a belt funnel may
+/// sit on top of `position` (depots, or belts handled by `can_transport`).
+pub(in crate::mods::create) fn can_support_belt_funnels(
+    world: &World,
+    position: &BlockPos,
+) -> bool {
+    depot::depot_at(world, position).is_some()
+}
+
 /// `DirectBeltInputBehaviour.get`: the block entity at `position` that
 /// takes what a belt hands on, if any: a belt, a crushing wheel's
-/// controller, a depot or a chute.
+/// controller, a depot, a chute or an upward collecting funnel.
 pub fn direct_input_at(world: &Arc<World>, position: &BlockPos) -> Option<Arc<dyn BlockEntity>> {
     belt_at(world, position)
         .or_else(|| crusher::controller_at(world, position))
         .or_else(|| depot::depot_at(world, position).map(|depot| depot as Arc<dyn BlockEntity>))
         .or_else(|| chute::chute_at(world, position).map(|chute| chute as Arc<dyn BlockEntity>))
+        .or_else(|| funnel::funnel_at(world, position).map(|funnel| funnel as Arc<dyn BlockEntity>))
 }
 
 /// `canInsertFromSide` of the input at `entity`.
@@ -1836,12 +2022,31 @@ pub fn can_insert_from_side(
     if let Some(chute) = chute::as_chute(entity) {
         return chute.can_pick_up();
     }
+    if let Some(funnel) = funnel::as_funnel(entity) {
+        return funnel.supports_direct_belt_input(world);
+    }
     let Some(belt) = as_belt(entity) else {
         return false;
     };
     belt.speed() != 0.0
         && !matches!(slope(belt.state(world)), Slope::Sideways | Slope::Vertical)
         && belt.movement_facing(world) != side.opposite()
+}
+
+/// `DirectBeltInputBehaviour.isOccupied`: whether `entity` cannot take another
+/// stack from `side` right now.
+pub(in crate::mods::create) fn is_occupied(
+    entity: &Arc<dyn BlockEntity>,
+    world: &Arc<World>,
+    side: BlockDirection,
+) -> bool {
+    if let Some(depot) = depot::as_depot(entity) {
+        return depot.is_occupied();
+    }
+    if let Some(belt) = as_belt(entity) {
+        return belt.is_segment_occupied(world, side);
+    }
+    false
 }
 
 /// `handleInsertion` of the input at `entity`: what did not go onto the belt.
@@ -1861,10 +2066,31 @@ fn handle_insertion(
     if let Some(chute) = chute::as_chute(entity) {
         return chute.insert(0, &transported.stack, simulate);
     }
+    if let Some(funnel) = funnel::as_funnel(entity) {
+        return funnel.handle_direct_belt_input(world, &transported.stack, simulate);
+    }
     match as_belt(entity) {
         Some(belt) => belt.try_inserting_from_side(world, transported, side, simulate),
         None => transported.stack.clone(),
     }
+}
+
+/// `DirectBeltInputBehaviour.handleInsertion` of the input at `entity` for
+/// a stack, with optional simulation.
+pub(in crate::mods::create) fn handle_insertion_stack(
+    entity: &Arc<dyn BlockEntity>,
+    world: &Arc<World>,
+    stack: &ItemStack,
+    side: BlockDirection,
+    simulate: bool,
+) -> ItemStack {
+    handle_insertion(
+        entity,
+        world,
+        &mut TransportedItemStack::new(stack.clone()),
+        side,
+        simulate,
+    )
 }
 
 /// `DirectBeltInputBehaviour.handleInsertion` of the input at `entity` for
@@ -1875,13 +2101,7 @@ pub fn insert_from_side(
     stack: &ItemStack,
     side: BlockDirection,
 ) -> ItemStack {
-    handle_insertion(
-        entity,
-        world,
-        &mut TransportedItemStack::new(stack.clone()),
-        side,
-        false,
-    )
+    handle_insertion_stack(entity, world, stack, side, false)
 }
 
 /// Whether two belts belong to one chain.
@@ -1999,6 +2219,8 @@ fn is_block_covering_belt(world: &Arc<World>, position: &BlockPos) -> bool {
         return false;
     };
     block.name != "create:crushing_wheel_controller"
+        && !(funnel::is_funnel(state.id)
+            && funnel::funnel_facing(state.id) != Some(BlockDirection::Up))
         && !matches!(block.name, "create:andesite_tunnel" | "create:brass_tunnel")
         && bounds.max.x - bounds.min.x >= 0.5
         && bounds.max.z - bounds.min.z >= 0.5

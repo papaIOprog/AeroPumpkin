@@ -15,6 +15,7 @@ use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
 
+use super::funnel;
 use super::inventory::{self, ItemHandler};
 use crate::block::entities::BlockEntity;
 use crate::block::registry::BlockActionResult;
@@ -178,6 +179,70 @@ impl DepotBlockEntity {
         item.prev_belt_position = item.belt_position;
         self.insert(item, simulate)
     }
+
+    /// `DepotBehaviour.handleBeltFunnelOutput`: exports the output buffer or
+    /// the held stack into a pulling belt funnel standing on top of the depot.
+    fn handle_belt_funnel_output(&self, world: &Arc<World>) {
+        let funnel_state = world.get_block_state_id(&self.position.up());
+        if funnel::funnel_facing(funnel_state).is_none() {
+            return;
+        }
+
+        for slot in 0..OUTPUT_SLOTS {
+            let previous = self
+                .output
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .get(slot)
+                .cloned()
+                .unwrap_or_else(|| ItemStack::EMPTY.clone());
+            if previous.is_empty() {
+                continue;
+            }
+            let Some(after) =
+                funnel::try_exporting_to_belt_funnel(world, &self.position, &previous, None, false)
+            else {
+                return;
+            };
+            if after.item_count != previous.item_count {
+                if let Some(entry) = self
+                    .output
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .get_mut(slot)
+                {
+                    *entry = after;
+                }
+                self.changed(None);
+                self.flush(world);
+                return;
+            }
+        }
+
+        let previous = self.held_stack();
+        if previous.is_empty() {
+            return;
+        }
+        let Some(after) =
+            funnel::try_exporting_to_belt_funnel(world, &self.position, &previous, None, false)
+        else {
+            return;
+        };
+        if after.item_count != previous.item_count {
+            let mut held = self
+                .held
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if after.is_empty() {
+                *held = None;
+            } else if let Some(item) = held.as_mut() {
+                item.stack = after;
+            }
+            drop(held);
+            self.changed(None);
+            self.flush(world);
+        }
+    }
 }
 
 /// `DepotItemHandler`: the held stack is slot 0, the output buffer the rest.
@@ -231,11 +296,14 @@ impl ItemHandler for DepotBlockEntity {
         let Some(item) = held.as_mut() else {
             return ItemStack::EMPTY.clone();
         };
-        let extracted = item.stack.split(amount);
-        if item.stack.is_empty() {
-            *held = None;
-        }
+        let extracted = item
+            .stack
+            .copy_with_count(amount.min(item.stack.item_count));
         if !simulate {
+            item.stack.decrement(extracted.item_count);
+            if item.stack.is_empty() {
+                *held = None;
+            }
             self.changed(None);
         }
         extracted
@@ -291,6 +359,11 @@ impl BlockEntity for DepotBlockEntity {
                 item.angle += 1;
             }
             item.belt_position += diff / 4.0;
+        }
+        let centered = diff < 1.0 / 16.0;
+        drop(held);
+        if centered {
+            self.handle_belt_funnel_output(world);
         }
     }
 

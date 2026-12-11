@@ -10,17 +10,20 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use pumpkin_data::block_properties::Axis;
+use pumpkin_data::data_component_impl::EquipmentSlot;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_data::{Block, BlockDirection, BlockId, BlockState, BlockStateId, mods};
 use pumpkin_inventory::screen_handler::offer_or_drop_stack;
 use pumpkin_nbt::compound::NbtCompound;
-use pumpkin_util::GameMode;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
+use pumpkin_util::{GameMode, Hand};
 use pumpkin_world::tick::TickPriority;
 use pumpkin_world::world::BlockFlags;
 
+use super::filter::{self, FilteringBehaviour};
+use super::funnel;
 use super::inventory::{
     self, ExtractionCountMode, Handler, ItemHandler, VersionedInventoryTracker,
 };
@@ -29,9 +32,9 @@ use crate::block::entities::BlockEntity;
 use crate::block::registry::BlockActionResult;
 use crate::block::{
     BlockBehaviour, BlockMetadata, CanPlaceAtArgs, GetStateForNeighborUpdateArgs, NormalUseArgs,
-    OnNeighborUpdateArgs, OnPlaceArgs, OnScheduledTickArgs, OnStateReplacedArgs,
-    PathComputationType, PlacedArgs, UpdateEntityMovementAfterFallOnArgs, UseWithItemArgs,
-    stop_vertical_movement_after_fall,
+    OnNeighborUpdateArgs, OnPlaceArgs, OnScheduledTickArgs, OnShortInteractArgs,
+    OnStateReplacedArgs, PathComputationType, PlacedArgs, SetValueSettingsArgs,
+    UpdateEntityMovementAfterFallOnArgs, UseWithItemArgs, stop_vertical_movement_after_fall,
 };
 use crate::entity::EntityBase;
 use crate::entity::item::ItemEntity;
@@ -77,6 +80,7 @@ pub struct ChuteBlockEntity {
     /// What the clients have yet to hear.
     changed: AtomicBool,
     tracker: VersionedInventoryTracker,
+    filtering: FilteringBehaviour,
 }
 
 impl ChuteBlockEntity {
@@ -94,6 +98,7 @@ impl ChuteBlockEntity {
             active: AtomicBool::new(!smart),
             changed: AtomicBool::new(false),
             tracker: VersionedInventoryTracker::default(),
+            filtering: FilteringBehaviour::new(),
         }
     }
 
@@ -111,6 +116,9 @@ impl ChuteBlockEntity {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) =
             nbt.get_float("ItemPosition").unwrap_or(0.0);
+        if smart {
+            chute.filtering.read_nbt(nbt);
+        }
         chute
     }
 
@@ -132,9 +140,17 @@ impl ChuteBlockEntity {
         self.active.load(Ordering::Relaxed)
     }
 
-    /// `canAcceptItem`: one item at a time, while the chute may move items.
-    fn can_accept_item(&self, _stack: &ItemStack) -> bool {
-        self.can_activate() && self.item().is_empty()
+    /// `canAcceptItem`: one item at a time, while the chute may move items and
+    /// (for a smart chute) the filter accepts it.
+    fn can_accept_item(&self, stack: &ItemStack) -> bool {
+        self.can_activate() && self.item().is_empty() && (!self.smart || self.filtering.test(stack))
+    }
+
+    /// `SmartChuteBlockEntity.isExtracting`: true when pulling from a solid
+    /// block above rather than another chute or empty air.
+    fn is_extracting(&self, world: &World) -> bool {
+        let above = self.position.up();
+        !is_chute(world.get_block_state_id(&above)) && !is_replaceable(world, &above)
     }
 
     /// `setItem`: the item, where in the chute it is, and heard.
@@ -189,9 +205,22 @@ impl ChuteBlockEntity {
         inventory::handler_at(world, position)
     }
 
-    /// `getExtractionAmount`: 16 from a chute, all the smart chute takes.
-    const fn extraction_amount(&self) -> u8 {
-        if self.smart { 64 } else { EXTRACTION_AMOUNT }
+    /// `getExtractionAmount`: 16 from a chute, or the smart chute's filter count.
+    fn extraction_amount(&self, world: &World) -> u8 {
+        if self.smart {
+            self.filtering.smart_chute_amount(self.is_extracting(world))
+        } else {
+            EXTRACTION_AMOUNT
+        }
+    }
+
+    /// `getExtractionMode`: `UpTo` for a chute, or the smart chute's filter mode.
+    fn extraction_mode(&self, world: &World) -> ExtractionCountMode {
+        if self.smart {
+            self.filtering.smart_chute_mode(self.is_extracting(world))
+        } else {
+            ExtractionCountMode::UpTo
+        }
     }
 
     /// `getTargetChute`: the chute the item leaves into, below or beside
@@ -215,8 +244,8 @@ impl ChuteBlockEntity {
         let extracted = inventory::extract(
             handler.as_ref(),
             |stack| self.can_accept_item(stack),
-            ExtractionCountMode::UpTo,
-            self.extraction_amount(),
+            self.extraction_mode(world),
+            self.extraction_amount(world),
             false,
         );
         if extracted.is_empty() {
@@ -276,8 +305,12 @@ impl ChuteBlockEntity {
             }
             return can_insert;
         }
-        // A chute that leads sideways cannot drop items.
-        if direction.to_axis() != Axis::Y || world.get_block_state(&below).is_solid() {
+        // A chute that leads sideways cannot drop items, nor can a vertical
+        // chute drop through a downward-facing funnel or solid block below.
+        if direction.to_axis() != Axis::Y
+            || funnel::funnel_facing(world.get_block_state_id(&below)) == Some(BlockDirection::Down)
+            || world.get_block_state(&below).is_solid()
+        {
             return false;
         }
         if !simulate {
@@ -403,6 +436,9 @@ impl BlockEntity for ChuteBlockEntity {
         nbt.put_float("Pull", 0.0);
         nbt.put_float("Push", 0.0);
         nbt.put_float("BottomAirFlowDistance", 0.0);
+        if self.smart {
+            self.filtering.write_nbt(nbt);
+        }
     }
 
     fn from_nbt(nbt: &NbtCompound, position: BlockPos) -> Self {
@@ -434,6 +470,9 @@ impl BlockEntity for ChuteBlockEntity {
         );
         if !item.is_empty() {
             world.drop_stack_at(self.position.to_centered_f64(), Vector3::default(), item);
+        }
+        if self.smart {
+            self.filtering.destroy(world, &self.position);
         }
     }
 
@@ -505,7 +544,10 @@ fn update_chute_state(world: &World, position: &BlockPos, state: BlockStateId) -
                 == Some(*direction);
         amount += usize::from(connected[slot]);
     }
-    let above = chute_facing(world.get_block_state_id(&position.up()));
+    let above_state = world.get_block_state_id(&position.up());
+    let above = chute_facing(above_state);
+    let above_funnel_down = funnel::is_regular_funnel(above_state)
+        && funnel::funnel_facing(above_state) == Some(BlockDirection::Down);
     let leads_in = HORIZONTAL
         .iter()
         .position(|direction| *direction == facing)
@@ -522,7 +564,7 @@ fn update_chute_state(world: &World, position: &BlockPos, state: BlockStateId) -
         }
     } else if vertical || (connected[0] && connected[1]) || (connected[2] && connected[3]) {
         "intersection"
-    } else if amount == 1 && leads_in && above != Some(BlockDirection::Down) {
+    } else if amount == 1 && leads_in && above != Some(BlockDirection::Down) && !above_funnel_down {
         if shape == "encased" {
             "encased"
         } else {
@@ -875,6 +917,45 @@ impl BlockBehaviour for ChuteBlock {
     }
 }
 
+/// `SmartChuteFilterSlotPositioning`: horizontal sides, voxel `(8, 11, 15.5)`.
+fn smart_chute_slot_hit(side: BlockDirection, cursor_pos: &Vector3<f32>) -> bool {
+    filter::offset_for_horizontal(side, 8.0, 11.0, 15.5)
+        .is_some_and(|offset| filter::hit_within(cursor_pos, offset))
+}
+
+fn try_smart_chute_filter_click(
+    world: &Arc<World>,
+    position: &BlockPos,
+    player: &Arc<Player>,
+    side: BlockDirection,
+    cursor_pos: &Vector3<f32>,
+    hand: Hand,
+    held: &ItemStack,
+) -> Option<BlockActionResult> {
+    if player.get_entity().is_sneaking()
+        || !player.may_build()
+        || !filter::can_short_interact(held)
+        || !smart_chute_slot_hit(side, cursor_pos)
+    {
+        return None;
+    }
+    let chute = chute_at(world, position)?;
+    let show_count = chute.is_extracting(world);
+    if chute.filtering.is_count_visible(show_count) {
+        return Some(BlockActionResult::Success);
+    }
+    if chute
+        .filtering
+        .on_short_interact(world, position, player, hand)
+    {
+        chute.tracker.reset();
+        if let Some(entity) = world.get_block_entity(position) {
+            world.update_block_entity(&entity);
+        }
+    }
+    Some(BlockActionResult::Success)
+}
+
 /// Create's `SmartChuteBlock`: a chute that works only without power.
 pub struct SmartChuteBlock;
 
@@ -927,6 +1008,17 @@ impl BlockBehaviour for SmartChuteBlock {
     }
 
     fn normal_use(&self, args: NormalUseArgs<'_>) -> BlockActionResult {
+        if let Some(result) = try_smart_chute_filter_click(
+            args.world,
+            args.position,
+            args.player,
+            *args.hit.face,
+            args.hit.cursor_pos,
+            Hand::Right,
+            ItemStack::EMPTY,
+        ) {
+            return result;
+        }
         take_item(args.world, args.position, args.player)
     }
 
@@ -934,7 +1026,55 @@ impl BlockBehaviour for SmartChuteBlock {
         if wrench::is_wrench(args.item_stack) {
             return wrench::use_on(&args);
         }
+        let hand = if matches!(args.equipment_slot, EquipmentSlot::OffHand(_)) {
+            Hand::Left
+        } else {
+            Hand::Right
+        };
+        if let Some(result) = try_smart_chute_filter_click(
+            args.world,
+            args.position,
+            args.player,
+            *args.hit.face,
+            args.hit.cursor_pos,
+            hand,
+            args.item_stack,
+        ) {
+            return result;
+        }
         BlockActionResult::PassToDefaultBlockAction
+    }
+
+    fn on_short_interact(&self, args: OnShortInteractArgs<'_>) -> BlockActionResult {
+        let Some(chute) = chute_at(args.world, args.position) else {
+            return BlockActionResult::Pass;
+        };
+        if chute
+            .filtering
+            .on_short_interact(args.world, args.position, args.player, args.hand)
+        {
+            chute.tracker.reset();
+            if let Some(entity) = args.world.get_block_entity(args.position) {
+                args.world.update_block_entity(&entity);
+            }
+            return BlockActionResult::Success;
+        }
+        BlockActionResult::Pass
+    }
+
+    fn set_value_settings(&self, args: SetValueSettingsArgs<'_>) {
+        let Some(chute) = chute_at(args.world, args.position) else {
+            return;
+        };
+        if chute
+            .filtering
+            .set_value_settings(args.world, args.position, args.settings)
+        {
+            chute.tracker.reset();
+            if let Some(entity) = args.world.get_block_entity(args.position) {
+                args.world.update_block_entity(&entity);
+            }
+        }
     }
 
     fn update_entity_movement_after_fall_on(&self, args: UpdateEntityMovementAfterFallOnArgs<'_>) {

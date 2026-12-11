@@ -205,6 +205,20 @@ pub(crate) fn is_item(stack: &ItemStack, name: &str) -> bool {
     Item::from_registry_key(name).is_some_and(|item| item.id == stack.item.id)
 }
 
+/// Alternate item dropped by a modded block that has no item of its own
+/// (`Block.item_id == u16::MAX`), matching Create's `dropOther` loot tables.
+#[must_use]
+pub(crate) fn fallback_drop_item(block_name: &str) -> Option<&'static Item> {
+    let item_name = match block_name {
+        create::logistics::funnel::ANDESITE_BELT_FUNNEL => {
+            create::logistics::funnel::ANDESITE_FUNNEL
+        }
+        create::logistics::funnel::BRASS_BELT_FUNNEL => create::logistics::funnel::BRASS_FUNNEL,
+        _ => return None,
+    };
+    Item::from_registry_key(item_name)
+}
+
 /// The block entity of a mod's type `kind` whose logic Pumpkin runs, as a
 /// new one at `position`; `None` for any other type.
 pub(crate) fn create_block_entity(
