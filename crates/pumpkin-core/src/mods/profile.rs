@@ -1227,13 +1227,13 @@ pub(crate) mod tests {
             "game": { "version": "test" },
             "registries": {
                 "minecraft:block": { "sync": true, "entries": block_entries },
-                "minecraft:item": { "sync": true, "entries": [[0, "minecraft:air"], [item, "test:slab"], [item + 1, "test:dust"]] },
+                "minecraft:item": { "sync": true, "entries": [[0, "minecraft:air"], [item, "test:slab"], [item + 1, "test:dust"], [item + 2, "create:cardboard_package_12x12"]] },
                 "minecraft:entity_type": { "sync": true, "entries": [[0, "minecraft:allay"], [entity, "test:glue"]] },
                 "minecraft:block_entity_type": { "sync": true, "entries": [[BLOCK_ENTITY_TYPES.len() as u16 + 3, "test:holder"]] },
-                "minecraft:data_component_type": { "sync": true, "entries": [[0, "minecraft:custom_data"], [57, "test:first_shaft"], [59, "test:second"]] },
+                "minecraft:data_component_type": { "sync": true, "entries": [[0, "minecraft:custom_data"], [57, "test:first_shaft"], [59, "test:second"], [60, "create:package_address"], [61, "create:package_contents"], [62, "create:package_order_data"], [63, "create:package_order_context"]] },
             },
             "blocks": blocks,
-            "items": { "test:slab": { "maxStack": 16, "maxDamage": 250 }, "test:dust": { "maxStack": 64 } },
+            "items": { "test:slab": { "maxStack": 16, "maxDamage": 250 }, "test:dust": { "maxStack": 64 }, "create:cardboard_package_12x12": { "maxStack": 1 } },
             "processing": [
                 { "type": "create:crushing", "id": "create:crushing/gravel", "ingredients": [["minecraft:gravel"]],
                   "results": [{ "item": "minecraft:sand", "count": 1, "chance": 1.0 }, { "item": "minecraft:flint", "count": 1, "chance": 0.25 }], "time": 150 },
@@ -1414,7 +1414,7 @@ pub(crate) mod tests {
         );
         assert_eq!(modded.block_entity_types.by_id, ["", "", "", "test:holder"]);
         // A mod's data component types resolve by the client's id and by name; vanilla's stay out.
-        assert_eq!(modded.data_component_types.by_id.len(), 60);
+        assert_eq!(modded.data_component_types.by_id.len(), 64);
         data_component_types_resolve();
         // The recipes keep the dump's order and take modded items as well as vanilla's.
         let crushing =

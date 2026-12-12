@@ -205,6 +205,30 @@ fn seats_at(world: &World, pos: &BlockPos) -> Vec<Arc<dyn EntityBase>> {
         .collect()
 }
 
+/// `SeatEntity.isVehicle`: somebody rides a seat in the block at `pos`.
+#[must_use]
+pub(in crate::mods::create) fn occupied_seat_at(world: &World, pos: &BlockPos) -> bool {
+    seats_at(world, pos).iter().any(|seat| {
+        !seat
+            .get_entity()
+            .passengers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_empty()
+    })
+}
+
+/// `entity.getRootVehicle() instanceof SeatEntity`: what `entity` rides, in
+/// the end, is a Create seat.
+#[must_use]
+pub(in crate::mods::create) fn rides_a_seat(entity: &Arc<dyn EntityBase>) -> bool {
+    let mut current = Arc::clone(entity);
+    while let Some(vehicle) = current.get_entity().get_vehicle() {
+        current = vehicle;
+    }
+    current.get_entity().entity_type.resource_name == SEAT
+}
+
 /// `SeatBlock.sitDown`: the seat `passenger` rides, and them on it.
 fn sit_down(world: &Arc<World>, pos: BlockPos, passenger: Arc<dyn EntityBase>) {
     let Some(seat) = SeatEntity::spawn(world, pos) else {

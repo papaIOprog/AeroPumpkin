@@ -193,7 +193,7 @@ impl ItemVaultBlockEntity {
         controller.is_none_or(|c| c == self.position)
     }
 
-    fn controller_pos(&self) -> BlockPos {
+    pub(super) fn controller_pos(&self) -> BlockPos {
         self.multi().controller.unwrap_or(self.position)
     }
 

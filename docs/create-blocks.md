@@ -21,7 +21,7 @@ Ports live in `crates/pumpkin-core/src/mods/create/` (kinetics in `kinetics/`, c
 | Generators | 26 | 0 | 0 | 26 | 0 |
 | Kinetic actors and machines | 17 | 6 | 0 | 11 | 0 |
 | Contraptions | 40 | 9 | 17 | 14 | 0 |
-| Item logistics | 55 | 12 | 0 | 43 | 0 |
+| Item logistics | 55 | 15 | 0 | 40 | 0 |
 | Fluids | 13 | 0 | 0 | 13 | 0 |
 | Redstone and displays | 35 | 9 | 0 | 26 | 0 |
 | Processing | 3 | 0 | 0 | 3 | 0 |
@@ -29,9 +29,9 @@ Ports live in `crates/pumpkin-core/src/mods/create/` (kinetics in `kinetics/`, c
 | Trains | 8 | 0 | 0 | 8 | 0 |
 | Sails | 17 | 17 | 0 | 0 | 0 |
 | Decoration and materials | 374 | 245 | 0 | 0 | 129 |
-| **All** | **643** | **322** | **17** | **175** | **129** |
+| **All** | **643** | **325** | **17** | **172** | **129** |
 
-So 322 blocks do something, 17 do part of it (the seats, on a contraption), 175 are waiting, and 129 are pure static full blocks.
+So 325 blocks do something, 17 do part of it (the seats, on a contraption), 172 are waiting, and 129 are pure static full blocks.
 
 ## Rotational networks
 
@@ -120,9 +120,12 @@ Aeronautics' propellers are not `create:` blocks and are not counted above; they
 | `andesite_tunnel`, `brass_tunnel` | take items off a belt or put them on | inert | item logistics |
 | `creative_crate`, `item_vault`, `item_hatch` | `item_vault` forms horizontal multiblocks up to 3x3x9 sharing 20 slots per block (comparator output, slice multi-place, wrench split/rotate, re-forms on break); `creative_crate` supplies infinite stacks of its filter item and voids inserts; `item_hatch` deposits the held stack or (while sneaking) backpack into the inventory behind it with a filter slot and timed flap | ported | |
 | `*_table_cloth` | lay items out for packagers | inert | item logistics |
-| `packager` | packs up to 9 stacks from the attached inventory into cardboard packages on redstone pulse (addressed from adjacent signs), wakes a frogport above when done, unpacks incoming packages back into the inventory, and outputs comparator signal | ported | stock link / factory gauge integration |
+| `packager` | packs up to 9 stacks from the attached inventory into cardboard packages on redstone pulse (addressed from adjacent signs) or from stock-network orders (carrying `create:package_order_data` fragments and `order_context`), switches into stock-linked mode (`linked=true`) when a stock link mounts on it, wakes a frogport above when done, unpacks incoming packages back into the inventory, and outputs comparator signal | ported | factory gauge restock |
+| `repackager` | passes incoming packages unopened into the inventory behind it, collects fragmented packages of a stock order across links until every fragment is present, merges and splits them (by `ordered_stacks` or recipe patterns) into consolidated 9-slot packages on activation, and forwards plain packages | ported | |
 | `package_frogport` | attaches to chain conveyors (`create:s_place_package_port` / `create:place_package_port`), opens its 18-slot `PackagePortMenu` via `neoforge:advanced_open_screen`, configures address filter / accept toggle (`create:package_port_configuration`), launches outgoing packages onto chains and catches matching glob-addressed packages, pushes/pulls with inventories and packagers below, goggles and comparator output | ported | |
-| `repackager`, `*_postbox`, `stock_link`, `stock_ticker`, `redstone_requester`, `factory_gauge` | the remaining package and stock network | inert | item logistics |
+| `stock_link` | tunes in hand to another stock link or stock ticker (`BlockEntityData` `Freq`), clears tuning on air right-click, binds its packager into a stock network (deduplicating links on the same container or item vault, sorted by redstone priority, disabled at power 15), broadcasts Wi-Fi pulse packets (`create:packager_link_effect`) | ported | network ownership/lock persistence across restarts |
+| `stock_ticker` | joins a stock network, detects a living stock keeper seated on an adjacent Create seat (same level or one below), opens `create:stock_keeper_category` on block click (filter proxy slot, ghost submit, category edit/refund) and `create:stock_keeper_request` on right-clicking the seated keeper mob, responds with chunked stock snapshots (`create:logistics_stock_response`), broadcasts player orders (`create:logistics_package_request`), locks/unlocks networks (`create:lock_stock_keeper`) and stores per-player hidden categories (`create:stock_keeper_hide_category`) | ported | blaze burner keeper, shopping lists, redstone requester encoding |
+| `*_postbox`, `redstone_requester`, `factory_gauge` | the remaining package and stock network | inert | item logistics |
 
 ## Fluids
 

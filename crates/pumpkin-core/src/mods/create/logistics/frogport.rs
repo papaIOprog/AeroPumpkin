@@ -67,6 +67,12 @@ const LAZY_TICK_RATE: i32 = 10;
 /// `FrogportBlockEntity.animationProgress` step per tick (`chase(1, 0.1, LINEAR)`).
 const ANIMATION_STEP: f32 = 0.1;
 
+/// Whether `stack` places a frogport (`AllBlocks.PACKAGE_FROGPORT.isIn`).
+#[must_use]
+pub fn is_frogport_item(stack: &ItemStack) -> bool {
+    is_item(stack, PACKAGE_FROGPORT)
+}
+
 /// `PackagePortTarget`: where a frogport sends and catches packages.
 #[derive(Debug, Clone, PartialEq)]
 pub enum PackagePortTarget {

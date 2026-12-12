@@ -1130,6 +1130,55 @@ impl JavaClient {
                         player,
                         payload.data,
                     );
+                } else if channel_str
+                    == crate::mods::create::logistics::stock_ticker::LOGISTICS_STOCK_REQUEST
+                {
+                    crate::mods::create::logistics::stock_ticker::handle_stock_request(
+                        player,
+                        payload.data,
+                    );
+                } else if channel_str
+                    == crate::mods::create::logistics::stock_ticker::LOGISTICS_PACKAGE_REQUEST
+                {
+                    crate::mods::create::logistics::stock_ticker::handle_package_request(
+                        player,
+                        payload.data,
+                    );
+                } else if channel_str
+                    == crate::mods::create::logistics::stock_ticker::CONFIGURE_STOCK_KEEPER_CATEGORIES
+                {
+                    crate::mods::create::logistics::stock_ticker::handle_categories(
+                        player,
+                        payload.data,
+                    );
+                } else if channel_str
+                    == crate::mods::create::logistics::stock_ticker::REFUND_STOCK_KEEPER_CATEGORY
+                {
+                    crate::mods::create::logistics::stock_ticker::handle_refund(
+                        player,
+                        payload.data,
+                    );
+                } else if channel_str
+                    == crate::mods::create::logistics::stock_ticker::LOCK_STOCK_KEEPER
+                {
+                    crate::mods::create::logistics::stock_ticker::handle_lock(
+                        player,
+                        payload.data,
+                    );
+                } else if channel_str
+                    == crate::mods::create::logistics::stock_ticker::STOCK_KEEPER_HIDE_CATEGORY
+                {
+                    crate::mods::create::logistics::stock_ticker::handle_hide_categories(
+                        player,
+                        payload.data,
+                    );
+                } else if channel_str
+                    == crate::mods::create::logistics::stock_ticker::SUBMIT_GHOST_ITEM
+                {
+                    crate::mods::create::logistics::stock_ticker::handle_ghost_item(
+                        player,
+                        payload.data,
+                    );
                 } else if channel_str == crate::mods::create::CONTRAPTION_INTERACT {
                     crate::mods::create::contraption::entity::handle_interact(player, payload.data);
                 } else if channel_str

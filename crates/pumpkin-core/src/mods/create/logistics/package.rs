@@ -29,6 +29,8 @@ pub const PACKAGE_SLOTS: usize = 9;
 
 pub const PACKAGE_ADDRESS: &str = "create:package_address";
 pub const PACKAGE_CONTENTS: &str = "create:package_contents";
+pub const PACKAGE_ORDER_DATA: &str = "create:package_order_data";
+pub const PACKAGE_ORDER_CONTEXT: &str = "create:package_order_context";
 const PACKAGE_POP_SOUND: &str = "create:package_pop";
 
 /// `PackageStyles.STANDARD_BOXES`.
@@ -78,6 +80,166 @@ pub fn register_components() {
         PACKAGE_CONTENTS,
         ModdedComponentCodec::ItemContainerContents,
     );
+    register_modded_component(PACKAGE_ORDER_DATA, ModdedComponentCodec::PackageOrderData);
+    register_modded_component(
+        PACKAGE_ORDER_CONTEXT,
+        ModdedComponentCodec::PackageOrderContext,
+    );
+}
+
+/// `PackageItem.PackageOrderData`: fragment tracking for multi-packager orders
+/// reassembled by a re-packager.
+#[derive(Clone, Debug)]
+pub struct OrderData {
+    pub order_id: i32,
+    pub link_index: i32,
+    pub is_final_link: bool,
+    pub fragment_index: i32,
+    pub is_final: bool,
+    pub order_context: Option<NbtCompound>,
+}
+
+/// `PackageItem.setOrder`.
+pub fn set_order(stack: &mut ItemStack, data: &OrderData) {
+    let Some(id) = mods::data_component_type_id(PACKAGE_ORDER_DATA) else {
+        return;
+    };
+    let mut tag = NbtCompound::new();
+    tag.put_int("order_id", data.order_id);
+    tag.put_int("link_index", data.link_index);
+    tag.put_bool("is_final_link", data.is_final_link);
+    tag.put_int("fragment_index", data.fragment_index);
+    tag.put_bool("is_final", data.is_final);
+    if let Some(ctx) = &data.order_context {
+        tag.put_compound("order_context", ctx.clone());
+    }
+    stack.set_modded_component(id, NbtTag::Compound(tag));
+}
+
+/// `PackageItem.hasOrderData`.
+#[must_use]
+pub fn has_order_data(stack: &ItemStack) -> bool {
+    mods::data_component_type_id(PACKAGE_ORDER_DATA).is_some_and(|id| {
+        stack
+            .modded
+            .iter()
+            .any(|c| c.type_id == id && c.value.is_some())
+    })
+}
+
+/// `BigItemStack`: an item stack with an integer count that may exceed a
+/// stack.
+#[derive(Clone)]
+pub struct BigItemStack {
+    pub stack: ItemStack,
+    pub count: i32,
+}
+
+impl BigItemStack {
+    /// `BigItemStack.INF`: what a creative crate holds.
+    pub const INF: i32 = 1_000_000_000;
+
+    #[must_use]
+    pub const fn new(stack: ItemStack, count: i32) -> Self {
+        Self { stack, count }
+    }
+}
+
+/// `PackageOrder.CODEC`: `{ entries: [{ item_stack, count }] }`.
+#[must_use]
+pub fn write_package_order(stacks: &[BigItemStack]) -> NbtCompound {
+    let mut order = NbtCompound::new();
+    let entries: Vec<NbtTag> = stacks
+        .iter()
+        .map(|entry| {
+            let mut tag = NbtCompound::new();
+            let mut item = NbtCompound::new();
+            if !entry.stack.is_empty() {
+                entry.stack.write_item_stack(&mut item);
+            }
+            tag.put_compound("item_stack", item);
+            tag.put_int("count", entry.count);
+            NbtTag::Compound(tag)
+        })
+        .collect();
+    order.put_list("entries", entries);
+    order
+}
+
+/// Reads `PackageOrder.CODEC` (`{ entries: [...] }`) into big stacks.
+#[must_use]
+pub fn read_package_order_entries(order: &NbtCompound) -> Vec<BigItemStack> {
+    order
+        .get_list("entries")
+        .unwrap_or(&[])
+        .iter()
+        .filter_map(|entry| {
+            let entry = entry.extract_compound()?;
+            Some(BigItemStack::new(
+                entry
+                    .get_compound("item_stack")
+                    .and_then(ItemStack::read_item_stack)
+                    .unwrap_or_else(|| ItemStack::EMPTY.clone()),
+                entry.get_int("count").unwrap_or(0),
+            ))
+        })
+        .collect()
+}
+
+/// Reads `PackageOrder.CODEC` from `tag[key]`.
+#[must_use]
+pub fn read_big_stacks(tag: &NbtCompound, key: &str) -> Vec<BigItemStack> {
+    tag.get_compound(key)
+        .map_or_else(Vec::new, read_package_order_entries)
+}
+
+/// `PackageOrderWithCrafts.isEmpty`.
+#[must_use]
+pub fn order_is_empty(context: &NbtCompound) -> bool {
+    read_big_stacks(context, "ordered_stacks").is_empty()
+}
+
+/// `PackageOrderWithCrafts.simple`: an order of plain stacks.
+#[must_use]
+pub fn simple_order_context(stacks: &[BigItemStack]) -> NbtCompound {
+    let mut context = NbtCompound::new();
+    context.put_compound("ordered_stacks", write_package_order(stacks));
+    context.put_list("ordered_crafts", Vec::new());
+    context
+}
+
+/// `PackageOrderWithCrafts.singleRecipe`: one craft of `pattern`.
+#[must_use]
+pub fn single_recipe_context(pattern: &[BigItemStack]) -> NbtCompound {
+    let mut craft = NbtCompound::new();
+    craft.put_compound("pattern", write_package_order(pattern));
+    craft.put_int("count", 1);
+    let mut context = NbtCompound::new();
+    context.put_compound("ordered_stacks", write_package_order(&[]));
+    context.put_list("ordered_crafts", vec![NbtTag::Compound(craft)]);
+    context
+}
+
+/// Reads `create:package_order_data` from `stack`, if present.
+#[must_use]
+pub fn get_order_data(stack: &ItemStack) -> Option<OrderData> {
+    let id = mods::data_component_type_id(PACKAGE_ORDER_DATA)?;
+    let NbtTag::Compound(tag) = stack
+        .modded
+        .iter()
+        .find(|c| c.type_id == id)
+        .and_then(|c| c.value.as_ref())?
+    else {
+        return None;
+    };
+    Some(OrderData {
+        order_id: tag.get_int("order_id").unwrap_or(-1),
+        link_index: tag.get_int("link_index").unwrap_or(0),
+        is_final_link: tag.get_bool("is_final_link").unwrap_or(false),
+        fragment_index: tag.get_int("fragment_index").unwrap_or(0),
+        is_final: tag.get_bool("is_final").unwrap_or(false),
+        order_context: tag.get_compound("order_context").cloned(),
+    })
 }
 
 /// `PackageItem.isPackage`.

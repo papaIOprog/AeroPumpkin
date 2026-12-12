@@ -42,6 +42,117 @@ pub trait ItemHandler: Send + Sync {
     fn is_item_valid(&self, slot: usize, stack: &ItemStack) -> bool;
 }
 
+/// `ItemStackHandler`: a plain list of slots an `ItemHandler` works on, as
+/// Create collects a package's contents into.
+#[derive(Default)]
+pub struct SlotBuffer {
+    stacks: Mutex<Vec<ItemStack>>,
+}
+
+impl SlotBuffer {
+    #[must_use]
+    pub fn new(size: usize) -> Self {
+        Self {
+            stacks: Mutex::new(vec![ItemStack::EMPTY.clone(); size]),
+        }
+    }
+
+    /// `setStackInSlot`.
+    pub fn set_stack(&self, slot: usize, stack: ItemStack) {
+        let mut stacks = self
+            .stacks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(entry) = stacks.get_mut(slot) {
+            *entry = stack;
+        }
+    }
+
+    /// The slots' contents, in order.
+    #[must_use]
+    pub fn stacks(&self) -> Vec<ItemStack> {
+        self.stacks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+}
+
+impl ItemHandler for SlotBuffer {
+    fn slots(&self) -> usize {
+        self.stacks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .len()
+    }
+
+    fn stack_in_slot(&self, slot: usize) -> ItemStack {
+        self.stacks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(slot)
+            .cloned()
+            .unwrap_or_else(|| ItemStack::EMPTY.clone())
+    }
+
+    fn insert(&self, slot: usize, stack: &ItemStack, simulate: bool) -> ItemStack {
+        let mut stacks = self
+            .stacks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(in_slot) = stacks.get_mut(slot) else {
+            return stack.clone();
+        };
+        if stack.is_empty() {
+            return ItemStack::EMPTY.clone();
+        }
+        let limit = self.slot_limit(slot).min(stack.get_max_stack_size());
+        let accepted = if in_slot.is_empty() {
+            limit
+        } else if in_slot.are_items_and_components_equal(stack) {
+            limit.saturating_sub(in_slot.item_count)
+        } else {
+            return stack.clone();
+        }
+        .min(stack.item_count);
+        if !simulate {
+            if in_slot.is_empty() {
+                *in_slot = stack.copy_with_count(accepted);
+            } else {
+                in_slot.increment(accepted);
+            }
+        }
+        stack.copy_with_count(stack.item_count - accepted)
+    }
+
+    /// `ItemStackHandler.extractItem`: at most a stack's worth.
+    fn extract(&self, slot: usize, amount: u8, _simulate: bool) -> ItemStack {
+        let mut stacks = self
+            .stacks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(in_slot) = stacks.get_mut(slot) else {
+            return ItemStack::EMPTY.clone();
+        };
+        if in_slot.is_empty() || amount == 0 {
+            return ItemStack::EMPTY.clone();
+        }
+        let to_extract = amount.min(in_slot.get_max_stack_size());
+        if in_slot.item_count <= to_extract {
+            return std::mem::replace(in_slot, ItemStack::EMPTY.clone());
+        }
+        in_slot.split(to_extract)
+    }
+
+    fn slot_limit(&self, _slot: usize) -> u8 {
+        64
+    }
+
+    fn is_item_valid(&self, _slot: usize, _stack: &ItemStack) -> bool {
+        true
+    }
+}
+
 /// `InvWrapper`: a container's inventory, every slot from every side, as
 /// Pumpkin's hoppers see it too.
 pub struct Container(pub Arc<dyn Inventory>);
@@ -156,6 +267,44 @@ pub fn handler_at(world: &Arc<World>, position: &BlockPos) -> Option<Handler> {
     Arc::clone(&entity)
         .get_inventory()
         .map(|inventory| Arc::new(Container(inventory)) as Handler)
+}
+
+/// Whether the block at `position` exposes an item handler (excluding packagers
+/// when callers check separately), without needing an `Arc<World>`.
+#[must_use]
+pub fn has_handler_at(world: &World, position: &BlockPos) -> bool {
+    let Some(entity) = world.get_block_entity(position) else {
+        return false;
+    };
+    downcast_block_entity::<DepotBlockEntity>(&entity).is_some()
+        || downcast_block_entity::<ChuteBlockEntity>(&entity).is_some()
+        || downcast_block_entity::<ItemVaultBlockEntity>(&entity).is_some()
+        || downcast_block_entity::<CreativeCrateBlockEntity>(&entity).is_some()
+        || downcast_block_entity::<FrogportBlockEntity>(&entity).is_some()
+        || downcast_block_entity::<PackagerBlockEntity>(&entity).is_some()
+        || entity.get_inventory().is_some()
+}
+
+/// What `InventoryIdentifier.get` tells apart: which inventory a block holds.
+/// Two packagers on the same container or item vault share one key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum InventoryKey {
+    Container(usize),
+    Pos(BlockPos),
+}
+
+#[must_use]
+pub fn inventory_key(world: &Arc<World>, position: &BlockPos) -> Option<InventoryKey> {
+    let entity = world.get_block_entity(position)?;
+    if let Some(vault) = downcast_block_entity::<ItemVaultBlockEntity>(&entity) {
+        return Some(InventoryKey::Pos(vault.controller_pos()));
+    }
+    if let Some(inventory) = entity.get_inventory() {
+        return Some(InventoryKey::Container(
+            Arc::as_ptr(&inventory).cast::<u8>() as usize,
+        ));
+    }
+    Some(InventoryKey::Pos(*position))
 }
 
 /// `ItemHandlerHelper.canItemStacksStack`.

@@ -1,5 +1,7 @@
-//! Create's item logistics: depots, chutes, funnels and vaults move stacks
-//! between inventories and belts. `C:` is `com.simibubi.create.content.logistics`.
+//! Create's item logistics: depots, chutes, funnels, vaults, packagers,
+//! frogports, stock links and stock tickers.
+//!
+//! `C:` is `com.simibubi.create.content.logistics`.
 
 pub mod chute;
 pub mod depot;
@@ -9,6 +11,8 @@ pub mod funnel;
 pub mod inventory;
 pub mod package;
 pub mod packager;
+pub mod stock_link;
+pub mod stock_ticker;
 pub mod storage;
 pub mod vault;
 
@@ -31,7 +35,16 @@ pub(crate) fn create_block_entity(kind: &str, position: BlockPos) -> Option<Arc<
         storage::CREATIVE_CRATE => Some(Arc::new(storage::CreativeCrateBlockEntity::new(position))),
         storage::ITEM_HATCH => Some(Arc::new(storage::ItemHatchBlockEntity::new(position))),
         frogport::PACKAGE_FROGPORT => Some(Arc::new(frogport::FrogportBlockEntity::new(position))),
-        packager::PACKAGER => Some(Arc::new(packager::PackagerBlockEntity::new(position))),
+        packager::PACKAGER => Some(Arc::new(packager::PackagerBlockEntity::new(
+            position, false,
+        ))),
+        packager::REPACKAGER => Some(Arc::new(packager::PackagerBlockEntity::new(position, true))),
+        stock_link::PACKAGER_LINK_BE => {
+            Some(Arc::new(stock_link::PackagerLinkBlockEntity::new(position)))
+        }
+        stock_ticker::STOCK_TICKER => Some(Arc::new(stock_ticker::StockTickerBlockEntity::new(
+            position,
+        ))),
         _ => None,
     }
 }
@@ -58,7 +71,18 @@ pub(crate) fn block_entity_from_nbt(
         frogport::PACKAGE_FROGPORT => {
             Some(Arc::new(frogport::FrogportBlockEntity::read(nbt, position)))
         }
-        packager::PACKAGER => Some(Arc::new(packager::PackagerBlockEntity::read(nbt, position))),
+        packager::PACKAGER => Some(Arc::new(packager::PackagerBlockEntity::read(
+            nbt, position, false,
+        ))),
+        packager::REPACKAGER => Some(Arc::new(packager::PackagerBlockEntity::read(
+            nbt, position, true,
+        ))),
+        stock_link::PACKAGER_LINK_BE => Some(Arc::new(stock_link::PackagerLinkBlockEntity::read(
+            nbt, position,
+        ))),
+        stock_ticker::STOCK_TICKER => Some(Arc::new(stock_ticker::StockTickerBlockEntity::read(
+            nbt, position,
+        ))),
         _ => None,
     }
 }

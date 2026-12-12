@@ -99,6 +99,13 @@ impl JavaClient {
                                 }
                             }
                             if event.action == ActionType::InteractAt {
+                                // Create handles stock-keeper mob clicks in
+                                // NeoForge's `EntityInteractSpecific`, so the
+                                // client cancels the follow-up plain interact.
+                                let _ = crate::mods::create::logistics::stock_ticker::interact_with_logistics_manager(
+                                    player,
+                                    &event.target,
+                                );
                                 // Vanilla runs only `Entity.interactAt` for
                                 // this packet, which no Pumpkin entity
                                 // overrides; the client follows up with a

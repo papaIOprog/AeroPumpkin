@@ -81,6 +81,7 @@ pub fn register_items(items: &mut ItemRegistry) {
     items.register(logistics::vault::ItemVaultItem);
     items.register(logistics::package::PackageItem);
     items.register(logistics::frogport::FrogportItem);
+    items.register(logistics::stock_link::LogisticallyLinkedItem);
     items.register(kinetics::arm::ArmItem);
     decoration::register_items(items);
 }
@@ -124,6 +125,8 @@ pub fn register_blocks(blocks: &mut crate::block::registry::BlockRegistry) {
     blocks.register(logistics::storage::ItemHatchBlock);
     blocks.register(logistics::frogport::FrogportBlock);
     blocks.register(logistics::packager::PackagerBlock);
+    blocks.register(logistics::stock_link::PackagerLinkBlock);
+    blocks.register(logistics::stock_ticker::StockTickerBlock);
     contraption::chassis::register_blocks(blocks);
     decoration::register_blocks(blocks);
     palette::register_blocks(blocks);
