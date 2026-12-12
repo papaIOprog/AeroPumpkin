@@ -21,6 +21,9 @@ use crate::ser::{NetworkReadExt, NetworkWriteExt, ReadingError, WritingError};
 const MAX_CONTAINER_SLOTS: usize = 256;
 /// `ByteBufCodecs.STRING_UTF8` max length (vanilla 32767 characters).
 const MAX_STRING_LEN: usize = 32767;
+/// Bounds on `PackageOrder` / `CraftingEntry` lists decoded from the wire.
+const MAX_ORDER_ENTRIES: usize = 256;
+const MAX_CRAFT_ENTRIES: usize = 64;
 /// The deepest container component nesting accepted from the wire.
 const MAX_CONTAINER_DEPTH: u8 = 8;
 
@@ -68,6 +71,10 @@ pub enum ModdedComponentCodec {
     /// a list of `{slot, item}` compounds as NBT, and `VarInt(len)` optional
     /// item stacks on the wire.
     ItemContainerContents,
+    /// Create's `PackageItem.PackageOrderData` (`create:package_order_data`).
+    PackageOrderData,
+    /// Create's `PackageOrderWithCrafts` (`create:package_order_context`).
+    PackageOrderContext,
 }
 
 impl ModdedComponentCodec {
@@ -104,6 +111,29 @@ impl ModdedComponentCodec {
                     entries.push(NbtTag::Compound(entry));
                 }
                 Ok(NbtTag::List(entries))
+            }
+            Self::PackageOrderData => {
+                let _guard = DepthGuard::enter()?;
+                let order_id = from.get_i32_be()?;
+                let link_index = from.get_i32_be()?;
+                let is_final_link = from.get_bool()?;
+                let fragment_index = from.get_i32_be()?;
+                let is_final = from.get_bool()?;
+                let has_context = from.get_bool()?;
+                let mut tag = NbtCompound::new();
+                tag.put_int("order_id", order_id);
+                tag.put_int("link_index", link_index);
+                tag.put_bool("is_final_link", is_final_link);
+                tag.put_int("fragment_index", fragment_index);
+                tag.put_bool("is_final", is_final);
+                if has_context {
+                    tag.put_compound("order_context", read_order_with_crafts(from)?);
+                }
+                Ok(NbtTag::Compound(tag))
+            }
+            Self::PackageOrderContext => {
+                let _guard = DepthGuard::enter()?;
+                Ok(NbtTag::Compound(read_order_with_crafts(from)?))
             }
         }
     }
@@ -171,8 +201,143 @@ impl ModdedComponentCodec {
                 }
                 Ok(())
             }
+            Self::PackageOrderData => {
+                let NbtTag::Compound(tag) = value else {
+                    return Err(WritingError::Message(
+                        "PackageOrderData component holds a compound".into(),
+                    ));
+                };
+                to.write_i32_be(tag.get_int("order_id").unwrap_or(0))?;
+                to.write_i32_be(tag.get_int("link_index").unwrap_or(0))?;
+                to.write_bool(tag.get_bool("is_final_link").unwrap_or(false))?;
+                to.write_i32_be(tag.get_int("fragment_index").unwrap_or(0))?;
+                to.write_bool(tag.get_bool("is_final").unwrap_or(false))?;
+                if let Some(ctx) = tag.get_compound("order_context") {
+                    to.write_bool(true)?;
+                    write_order_with_crafts(ctx, to)
+                } else {
+                    to.write_bool(false)
+                }
+            }
+            Self::PackageOrderContext => {
+                let NbtTag::Compound(tag) = value else {
+                    return Err(WritingError::Message(
+                        "PackageOrderContext component holds a compound".into(),
+                    ));
+                };
+                write_order_with_crafts(tag, to)
+            }
         }
     }
+}
+
+/// Reads Create's `PackageOrder` (`VarInt(len)` + `BigItemStack`s) into its
+/// Codec NBT form `{ entries: [{ item_stack, count }] }`.
+pub fn read_package_order(from: &mut impl NetworkReadExt) -> Result<NbtCompound, ReadingError> {
+    let raw_len = from.get_var_int()?.0;
+    let len = usize::try_from(raw_len)
+        .map_err(|_| ReadingError::Message(format!("Negative order length: {raw_len}")))?;
+    if len > MAX_ORDER_ENTRIES {
+        return Err(ReadingError::Message(format!(
+            "PackageOrder has {len} entries, max is {MAX_ORDER_ENTRIES}"
+        )));
+    }
+    let mut entries = Vec::with_capacity(len);
+    for _ in 0..len {
+        let stack = ItemStackSerializer::read(from)?.to_stack();
+        let count = from.get_var_int()?.0.max(0);
+        let mut item_nbt = NbtCompound::new();
+        if !stack.is_empty() {
+            stack.write_item_stack(&mut item_nbt);
+        }
+        let mut entry = NbtCompound::new();
+        entry.put_compound("item_stack", item_nbt);
+        entry.put_int("count", count);
+        entries.push(NbtTag::Compound(entry));
+    }
+    let mut out = NbtCompound::new();
+    out.put_list("entries", entries);
+    Ok(out)
+}
+
+/// Writes Create's `PackageOrder` from its Codec NBT form `{ entries: [...] }`.
+pub fn write_package_order(
+    tag: &NbtCompound,
+    to: &mut impl NetworkWriteExt,
+) -> Result<(), WritingError> {
+    let list = tag.get_list("entries").unwrap_or(&[]);
+    let len = list.len().min(MAX_ORDER_ENTRIES);
+    to.put_var_int(&VarInt::from(len as i32))?;
+    for entry in list.iter().take(len) {
+        let (stack, count) = match entry {
+            NbtTag::Compound(c) => (
+                c.get_compound("item_stack")
+                    .and_then(ItemStack::read_item_stack)
+                    .unwrap_or_else(|| ItemStack::EMPTY.clone()),
+                c.get_int("count").unwrap_or(0).max(0),
+            ),
+            _ => (ItemStack::EMPTY.clone(), 0),
+        };
+        ItemStackSerializer(Cow::Borrowed(&stack)).write(to)?;
+        to.put_var_int(&VarInt(count))?;
+    }
+    Ok(())
+}
+
+/// Reads Create's `PackageOrderWithCrafts` into its Codec NBT form
+/// `{ ordered_stacks, ordered_crafts }`.
+pub fn read_order_with_crafts(from: &mut impl NetworkReadExt) -> Result<NbtCompound, ReadingError> {
+    let ordered_stacks = read_package_order(from)?;
+    let raw_crafts = from.get_var_int()?.0;
+    let crafts_len = usize::try_from(raw_crafts)
+        .map_err(|_| ReadingError::Message(format!("Negative crafts length: {raw_crafts}")))?;
+    if crafts_len > MAX_CRAFT_ENTRIES {
+        return Err(ReadingError::Message(format!(
+            "PackageOrderWithCrafts has {crafts_len} crafts, max is {MAX_CRAFT_ENTRIES}"
+        )));
+    }
+    let mut crafts = Vec::with_capacity(crafts_len);
+    for _ in 0..crafts_len {
+        let pattern = read_package_order(from)?;
+        let count = from.get_var_int()?.0.max(0);
+        let mut craft = NbtCompound::new();
+        craft.put_compound("pattern", pattern);
+        craft.put_int("count", count);
+        crafts.push(NbtTag::Compound(craft));
+    }
+    let mut out = NbtCompound::new();
+    out.put_compound("ordered_stacks", ordered_stacks);
+    out.put_list("ordered_crafts", crafts);
+    Ok(out)
+}
+
+/// Writes Create's `PackageOrderWithCrafts` from its Codec NBT form.
+pub fn write_order_with_crafts(
+    tag: &NbtCompound,
+    to: &mut impl NetworkWriteExt,
+) -> Result<(), WritingError> {
+    if let Some(ordered_stacks) = tag.get_compound("ordered_stacks") {
+        write_package_order(ordered_stacks, to)?;
+    } else {
+        to.put_var_int(&VarInt(0))?;
+    }
+    let crafts = tag.get_list("ordered_crafts").unwrap_or(&[]);
+    let len = crafts.len().min(MAX_CRAFT_ENTRIES);
+    to.put_var_int(&VarInt::from(len as i32))?;
+    for craft in crafts.iter().take(len) {
+        if let NbtTag::Compound(c) = craft {
+            if let Some(pattern) = c.get_compound("pattern") {
+                write_package_order(pattern, to)?;
+            } else {
+                to.put_var_int(&VarInt(0))?;
+            }
+            to.put_var_int(&VarInt(c.get_int("count").unwrap_or(0).max(0)))?;
+        } else {
+            to.put_var_int(&VarInt(0))?;
+            to.put_var_int(&VarInt(0))?;
+        }
+    }
+    Ok(())
 }
 
 fn not_a_block_position() -> WritingError {
@@ -414,5 +579,79 @@ mod tests {
                 .read(&mut huge.as_slice())
                 .is_err()
         );
+    }
+
+    #[test]
+    fn package_order_data_round_trips_with_order_context_and_matches_wire_layout() {
+        use pumpkin_data::item::Item;
+
+        let mut stack_nbt = NbtCompound::new();
+        ItemStack::new(1, &Item::DIAMOND).write_item_stack(&mut stack_nbt);
+        let mut entry = NbtCompound::new();
+        entry.put_compound("item_stack", stack_nbt);
+        entry.put_int("count", 150);
+
+        let mut ordered_stacks = NbtCompound::new();
+        ordered_stacks.put_list("entries", vec![NbtTag::Compound(entry)]);
+        let mut ctx = NbtCompound::new();
+        ctx.put_compound("ordered_stacks", ordered_stacks);
+        ctx.put_list("ordered_crafts", Vec::new());
+
+        let mut data = NbtCompound::new();
+        data.put_int("order_id", 42);
+        data.put_int("link_index", 1);
+        data.put_bool("is_final_link", true);
+        data.put_int("fragment_index", 0);
+        data.put_bool("is_final", false);
+        data.put_compound("order_context", ctx);
+
+        let mut written = Vec::new();
+        ModdedComponentCodec::PackageOrderData
+            .write(&NbtTag::Compound(data), &mut written)
+            .unwrap();
+
+        // Check header bytes: 4B BE order_id=42, 4B BE link_index=1, 1B true, 4B BE frag=0, 1B false, 1B has_ctx=true.
+        assert_eq!(&written[0..4], &42i32.to_be_bytes());
+        assert_eq!(&written[4..8], &1i32.to_be_bytes());
+        assert_eq!(written[8], 1);
+        assert_eq!(&written[9..13], &0i32.to_be_bytes());
+        assert_eq!(written[13], 0);
+        assert_eq!(written[14], 1);
+
+        let decoded = ModdedComponentCodec::PackageOrderData
+            .read(&mut written.as_slice())
+            .unwrap();
+        let NbtTag::Compound(decoded) = decoded else {
+            panic!("expected compound");
+        };
+        assert_eq!(decoded.get_int("order_id"), Some(42));
+        assert_eq!(decoded.get_int("link_index"), Some(1));
+        assert_eq!(decoded.get_bool("is_final_link"), Some(true));
+        assert_eq!(decoded.get_int("fragment_index"), Some(0));
+        assert_eq!(decoded.get_bool("is_final"), Some(false));
+        let ctx = decoded.get_compound("order_context").unwrap();
+        let entries = ctx
+            .get_compound("ordered_stacks")
+            .unwrap()
+            .get_list("entries")
+            .unwrap();
+        assert_eq!(entries.len(), 1);
+    }
+
+    #[test]
+    fn block_entity_data_uses_vanilla_1_21_1_unnamed_compound_without_type_prefix() {
+        use crate::codec::data_component::DataComponentCodec;
+        use pumpkin_data::data_component_impl::BlockEntityDataImpl;
+
+        let mut nbt = NbtCompound::new();
+        nbt.put_string("id", "create:packager_link".to_owned());
+        let mut written = Vec::new();
+        BlockEntityDataImpl { nbt: nbt.clone() }
+            .serialize(&mut written)
+            .unwrap();
+        // First byte MUST be TAG_Compound (0x0A), not a leading VarInt(0).
+        assert_eq!(written[0], 0x0A);
+        let decoded = BlockEntityDataImpl::deserialize(&mut written.as_slice()).unwrap();
+        assert_eq!(decoded.nbt.get_string("id"), Some("create:packager_link"));
     }
 }

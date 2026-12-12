@@ -2379,18 +2379,19 @@ impl DataComponentCodec<Self> for BucketEntityDataImpl {
 
 impl DataComponentCodec<Self> for BlockEntityDataImpl {
     fn serialize(&self, seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
-        seq.write_var_int(&VarInt(0))?;
-        seq.write_nbt(NbtTag::Compound(self.nbt.clone()))
+        // 1.21.1 `DataComponents.BLOCK_ENTITY_DATA` uses `CustomData.STREAM_CODEC`
+        // (an unnamed network compound tag, without the 1.21.9+ type id prefix).
+        let mut bytes = Vec::new();
+        NbtTag::Compound(self.nbt.clone())
+            .serialize(&mut NbtWriteHelperJava::new(&mut bytes))
+            .map_err(|e| WritingError::Message(e.to_string()))?;
+        seq.write_slice(&bytes)
     }
 
     fn deserialize(seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
-        let _type_id = seq.get_var_int()?;
-        let tag = seq.get_nbt_with_version(&JavaMinecraftVersion::V_1_21)?;
-        let nbt = if let Some(NbtTag::Compound(c)) = tag {
-            c
-        } else {
-            pumpkin_nbt::compound::NbtCompound::new()
-        };
+        let nbt = seq
+            .get_compound_nbt_with_version(&JavaMinecraftVersion::V_1_21)?
+            .unwrap_or_else(pumpkin_nbt::compound::NbtCompound::new);
         Ok(Self { nbt })
     }
 }
@@ -2902,6 +2903,24 @@ mod potion_wire_tests {
         let mut reader: &[u8] = &buf;
         let parsed = PotionContentsImpl::deserialize(&mut reader).unwrap();
         assert_eq!(parsed.potion_id, Some(8));
+        assert!(reader.is_empty());
+    }
+
+    /// 1.21.1 `BlockEntityData` is `CustomData.STREAM_CODEC` (unnamed network
+    /// compound starting with tag byte `0x0A`, without the 1.21.9+ type id).
+    #[test]
+    fn block_entity_data_is_unnamed_network_nbt() {
+        let mut nbt = pumpkin_nbt::compound::NbtCompound::new();
+        nbt.put_string("id", "create:packager_link".to_owned());
+        let data = BlockEntityDataImpl { nbt };
+
+        let mut buf = Vec::new();
+        data.serialize(&mut buf).unwrap();
+        assert_eq!(buf.first(), Some(&0x0A));
+
+        let mut reader: &[u8] = &buf;
+        let parsed = BlockEntityDataImpl::deserialize(&mut reader).unwrap();
+        assert_eq!(parsed.nbt.get_string("id"), Some("create:packager_link"));
         assert!(reader.is_empty());
     }
 }
