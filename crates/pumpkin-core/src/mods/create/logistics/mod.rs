@@ -6,6 +6,7 @@ pub mod depot;
 pub mod filter;
 pub mod funnel;
 pub mod inventory;
+pub mod package;
 pub mod storage;
 pub mod vault;
 

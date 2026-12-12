@@ -72,12 +72,14 @@ pub fn register_items(items: &mut ItemRegistry) {
         pumpkin_protocol::codec::modded_component::ModdedComponentCodec::BlockPos,
     );
     logistics::filter::register_components();
+    logistics::package::register_components();
     items.register(super_glue::SuperGlueItem);
     items.register(kinetics::belt::BeltConnectorItem);
     items.register(kinetics::blocks::CogwheelItem::<false>);
     items.register(kinetics::blocks::CogwheelItem::<true>);
     items.register(logistics::chute::ChuteItem);
     items.register(logistics::vault::ItemVaultItem);
+    items.register(logistics::package::PackageItem);
     items.register(kinetics::arm::ArmItem);
     decoration::register_items(items);
 }

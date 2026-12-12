@@ -19,6 +19,8 @@ use crate::ser::{NetworkReadExt, NetworkWriteExt, ReadingError, WritingError};
 
 /// `ItemContainerContents.MAX_SIZE`: the most slots a container component holds.
 const MAX_CONTAINER_SLOTS: usize = 256;
+/// `ByteBufCodecs.STRING_UTF8` max length (vanilla 32767 characters).
+const MAX_STRING_LEN: usize = 32767;
 /// The deepest container component nesting accepted from the wire.
 const MAX_CONTAINER_DEPTH: u8 = 8;
 
@@ -59,6 +61,9 @@ pub enum ModdedComponentCodec {
     /// `Codec.BOOL` with `ByteBufCodecs.BOOL`: a byte (`0` or `1`) as NBT and
     /// on the wire.
     Bool,
+    /// `Codec.STRING` with `ByteBufCodecs.STRING_UTF8`: UTF-8 string as NBT
+    /// and on the wire.
+    String,
     /// `ItemContainerContents.CODEC` with `ItemContainerContents.STREAM_CODEC`:
     /// a list of `{slot, item}` compounds as NBT, and `VarInt(len)` optional
     /// item stacks on the wire.
@@ -73,6 +78,7 @@ impl ModdedComponentCodec {
                 Ok(NbtTag::IntArray(vec![pos.0.x, pos.0.y, pos.0.z]))
             }
             Self::Bool => Ok(NbtTag::Byte(i8::from(from.get_bool()?))),
+            Self::String => Ok(NbtTag::String(from.get_str_bounded(MAX_STRING_LEN)?)),
             Self::ItemContainerContents => {
                 let _guard = DepthGuard::enter()?;
                 let raw_len = from.get_var_int()?.0;
@@ -117,6 +123,12 @@ impl ModdedComponentCodec {
                 NbtTag::Byte(flag) => to.write_bool(*flag != 0),
                 _ => Err(WritingError::Message(
                     "A boolean component holds a byte".into(),
+                )),
+            },
+            Self::String => match value {
+                NbtTag::String(text) => to.write_string(text),
+                _ => Err(WritingError::Message(
+                    "A string component holds a string".into(),
                 )),
             },
             Self::ItemContainerContents => {
@@ -322,6 +334,29 @@ mod tests {
         );
         assert!(
             ModdedComponentCodec::Bool
+                .write(&NbtTag::Int(1), &mut Vec::new())
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn a_string_component_travels_as_varint_utf8() {
+        let mut written = Vec::new();
+        ModdedComponentCodec::String
+            .write(&NbtTag::String("base-1".into()), &mut written)
+            .unwrap();
+        let mut expected = Vec::new();
+        expected.put_var_int(&VarInt(6)).unwrap();
+        expected.extend_from_slice(b"base-1");
+        assert_eq!(written, expected);
+        assert_eq!(
+            ModdedComponentCodec::String
+                .read(&mut written.as_slice())
+                .unwrap(),
+            NbtTag::String("base-1".into())
+        );
+        assert!(
+            ModdedComponentCodec::String
                 .write(&NbtTag::Int(1), &mut Vec::new())
                 .is_err()
         );

@@ -5992,6 +5992,86 @@ impl Player {
             })
     }
 
+    /// `NeoForge` `ServerPlayer.openMenu(MenuProvider, Consumer<RegistryFriendlyByteBuf>)`:
+    /// opens a modded menu via `neoforge:advanced_open_screen` with its raw
+    /// `minecraft:menu` registry id and extra buffer bytes.
+    pub fn open_modded_screen(
+        &self,
+        screen_handler_factory: &dyn ScreenHandlerFactory,
+        menu_type_id: u16,
+        extra_data: &[u8],
+        block_pos: Option<BlockPos>,
+    ) -> Option<u8> {
+        use pumpkin_protocol::ser::NetworkWriteExt;
+
+        if !self
+            .current_screen_handler
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_any()
+            .is::<PlayerScreenHandler>()
+        {
+            self.close_handled_screen();
+        }
+
+        let server = self.world().server.upgrade();
+        if let Some(server) = server
+            && let Some(player_arc) = self.world().get_player_by_uuid(self.gameprofile.id)
+        {
+            let mut event =
+                crate::plugin::api::events::inventory::inventory_open::InventoryOpenEvent::new(
+                    player_arc,
+                );
+            server.plugin_manager.fire_blocking(&server, &mut event);
+            if event.cancelled {
+                return None;
+            }
+        }
+
+        self.increment_screen_handler_sync_id();
+
+        let screen_handler = screen_handler_factory.create_screen_handler(
+            self.screen_handler_sync_id.load(Ordering::Relaxed),
+            &self.inventory,
+            self,
+        )?;
+        let sync_id = screen_handler
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .sync_id();
+        let display_name = screen_handler_factory.get_display_name();
+
+        let mut payload = Vec::with_capacity(32 + extra_data.len());
+        let ClientPlatform::Java(java_client) = self.client.as_ref() else {
+            return None;
+        };
+        let version = java_client.version.load();
+        if payload.write_var_int(&VarInt(i32::from(sync_id))).is_err()
+            || payload
+                .write_var_int(&VarInt(i32::from(menu_type_id)))
+                .is_err()
+            || payload.write_component(&display_name, &version).is_err()
+            || payload
+                .write_var_int(&VarInt::from(extra_data.len() as i32))
+                .is_err()
+            || payload.write_slice(extra_data).is_err()
+        {
+            return None;
+        }
+        let java_packet = CCustomPayload::new("neoforge:advanced_open_screen", &payload);
+        self.try_send_client_packet(&java_packet);
+
+        self.on_screen_handler_opened(&screen_handler);
+        *self
+            .current_screen_handler
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = screen_handler;
+        self.open_container_pos.store(block_pos);
+        Some(sync_id)
+    }
+
     pub fn open_handled_screen_direct(
         &self,
         screen_handler: Arc<std::sync::Mutex<dyn ScreenHandler>>,

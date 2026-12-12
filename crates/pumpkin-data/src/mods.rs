@@ -58,6 +58,8 @@ pub struct Modded {
     /// The item data component types the mods add.
     #[cfg(feature = "item")]
     pub data_component_types: DataComponentTypes,
+    /// `minecraft:menu` numeric ids by menu name (`create:package_port`, etc.).
+    pub menu_types: HashMap<&'static str, u16>,
 }
 
 /// The item data component types a mod added to the client's registry.
@@ -479,6 +481,13 @@ pub fn data_component_type_id(name: &str) -> Option<u16> {
         .by_name
         .get(name)
         .copied()
+}
+
+/// The network id the installed profile gives the `minecraft:menu` type
+/// `name` (`namespace:path`).
+#[must_use]
+pub fn menu_type_id(name: &str) -> Option<u16> {
+    MODDED.get()?.menu_types.get(name).copied()
 }
 
 /// Whether the installed profile puts the entity type in the tag `tag`.

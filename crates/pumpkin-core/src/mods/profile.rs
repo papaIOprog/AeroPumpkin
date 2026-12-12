@@ -261,6 +261,7 @@ pub(crate) fn load(path: &Path) -> Result<Profile, String> {
         processing: processing(&dump, &items)?,
         recipe_serializers: recipe_serializers(&dump),
         data_component_types: data_component_types(&dump),
+        menu_types: menu_types(&dump),
         entities: entities(&dump)?,
         block_tags: tags(&dump, "block", BlockId::new_or_air, BlockId::COUNT)?,
         entity_tags: tags(&dump, "entity_type", |id| id, EntityType::ALL.len() as u16)?,
@@ -838,6 +839,27 @@ fn data_component_types(dump: &Dump) -> DataComponentTypes {
         }
         types.by_id[usize::from(id)] = Some(name);
         types.by_name.insert(name, id);
+    }
+    types
+}
+
+/// Menu type ids from `minecraft:menu` in the dump (`create:package_port`, etc.).
+fn menu_types(dump: &Dump) -> HashMap<&'static str, u16> {
+    let mut types = HashMap::new();
+    let Some(entries) = dump
+        .registries
+        .get("minecraft:menu")
+        .map(|registry| &registry.entries)
+    else {
+        return types;
+    };
+    for (id, name) in entries {
+        if name.starts_with("minecraft:") {
+            continue;
+        }
+        if let Ok(id) = u16::try_from(*id) {
+            types.insert(leaked(name), id);
+        }
     }
     types
 }
