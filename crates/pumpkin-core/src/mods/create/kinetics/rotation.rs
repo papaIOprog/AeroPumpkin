@@ -169,6 +169,14 @@ pub fn rotation(block: &Block, state: BlockStateId) -> Option<Rotation> {
                 cog: Cog::Small,
             });
         }
+        // `ChainConveyorBlock`: about Y, shafts up and down plus chain links.
+        "create:chain_conveyor" => {
+            return Some(Rotation {
+                axis: Axis::Y,
+                shafts: Shafts::AlongAxis,
+                cog: Cog::None,
+            });
+        }
         _ => return None,
     };
     axis_prop(state).map(|axis| Rotation { axis, shafts, cog })
@@ -268,6 +276,18 @@ pub fn speed_modifier(
         && from_rotation.has_shaft_towards(from_state.id, direction)
         && to_rotation.has_shaft_towards(to_state.id, direction.opposite());
     let by_gears = from_rotation.cog == Cog::Small && to_rotation.cog == Cog::Small;
+    // `ChainConveyorBlockEntity.propagateRotationTo`: linked chain conveyors
+    // turn together at 1:1 across their chain connections.
+    if let (Some(from_cc), Some(to_cc)) = (
+        from.as_any()
+            .downcast_ref::<super::chain_conveyor::ChainConveyorBlockEntity>(),
+        to.as_any()
+            .downcast_ref::<super::chain_conveyor::ChainConveyorBlockEntity>(),
+    ) && from_cc.is_connected_to(to_position)
+        && to_cc.is_connected_to(from_position)
+    {
+        return 1.0;
+    }
     // `BeltBlockEntity.propagateRotationTo`: the segments of one belt turn
     // each other without shafts between them.
     if from_rotation.shafts == Shafts::Belt && to_rotation.shafts == Shafts::Belt && !by_axis {
@@ -414,6 +434,15 @@ pub fn potential_neighbours(world: &Arc<World>, position: &BlockPos) -> Vec<Bloc
                         neighbours.push(position.offset(offset));
                     }
                 }
+            }
+        }
+    }
+    if block.name == super::chain_conveyor::CHAIN_CONVEYOR
+        && let Some(conveyor) = super::chain_conveyor::conveyor_at(world, position)
+    {
+        for target in conveyor.connected_positions() {
+            if world.level.is_chunk_loaded(&target.chunk_position()) {
+                neighbours.push(target);
             }
         }
     }

@@ -17,6 +17,8 @@ use rustc_hash::FxHasher;
 
 use super::chute::ChuteBlockEntity;
 use super::depot::DepotBlockEntity;
+use super::frogport::FrogportBlockEntity;
+use super::packager::PackagerBlockEntity;
 use super::storage::CreativeCrateBlockEntity;
 use super::vault::ItemVaultBlockEntity;
 use crate::block::entities::BlockEntity;
@@ -141,6 +143,12 @@ pub fn handler_at(world: &Arc<World>, position: &BlockPos) -> Option<Handler> {
     }
     if let Some(crate_be) = downcast_block_entity::<CreativeCrateBlockEntity>(&entity) {
         return Some(crate_be);
+    }
+    if let Some(port) = downcast_block_entity::<FrogportBlockEntity>(&entity) {
+        return Some(port);
+    }
+    if let Some(packager) = downcast_block_entity::<PackagerBlockEntity>(&entity) {
+        return Some(packager.item_handler(world));
     }
     if let Some(belt_handler) = belt::segment_handler(world, position) {
         return Some(belt_handler);

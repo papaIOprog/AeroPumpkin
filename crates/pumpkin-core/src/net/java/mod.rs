@@ -1102,6 +1102,34 @@ impl JavaClient {
                     crate::mods::create::value_settings::set(player, payload.data);
                 } else if channel_str == crate::mods::create::kinetics::arm::PLACE_ARM {
                     crate::mods::create::kinetics::arm::handle_place_arm(player, payload.data);
+                } else if channel_str
+                    == crate::mods::create::kinetics::chain_conveyor::CHAIN_CONVEYOR_CONNECT
+                {
+                    crate::mods::create::kinetics::chain_conveyor::handle_connect_packet(
+                        player,
+                        payload.data,
+                    );
+                } else if channel_str
+                    == crate::mods::create::kinetics::chain_conveyor::CHAIN_PACKAGE_INTERACTION
+                {
+                    crate::mods::create::kinetics::chain_conveyor::handle_package_interaction(
+                        player,
+                        payload.data,
+                    );
+                } else if channel_str
+                    == crate::mods::create::logistics::frogport::PLACE_PACKAGE_PORT
+                {
+                    crate::mods::create::logistics::frogport::handle_place_port(
+                        player,
+                        payload.data,
+                    );
+                } else if channel_str
+                    == crate::mods::create::logistics::frogport::PACKAGE_PORT_CONFIGURATION
+                {
+                    crate::mods::create::logistics::frogport::handle_config_packet(
+                        player,
+                        payload.data,
+                    );
                 } else if channel_str == crate::mods::create::CONTRAPTION_INTERACT {
                     crate::mods::create::contraption::entity::handle_interact(player, payload.data);
                 } else if channel_str

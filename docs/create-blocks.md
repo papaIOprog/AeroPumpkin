@@ -17,11 +17,11 @@ Ports live in `crates/pumpkin-core/src/mods/create/` (kinetics in `kinetics/`, c
 
 | Group | Blocks | Ported | Partial | Inert | Static |
 |:--|--:|--:|--:|--:|--:|
-| Rotational networks | 22 | 11 | 0 | 11 | 0 |
+| Rotational networks | 22 | 12 | 0 | 10 | 0 |
 | Generators | 26 | 0 | 0 | 26 | 0 |
 | Kinetic actors and machines | 17 | 6 | 0 | 11 | 0 |
 | Contraptions | 40 | 9 | 17 | 14 | 0 |
-| Item logistics | 55 | 10 | 0 | 45 | 0 |
+| Item logistics | 55 | 12 | 0 | 43 | 0 |
 | Fluids | 13 | 0 | 0 | 13 | 0 |
 | Redstone and displays | 35 | 9 | 0 | 26 | 0 |
 | Processing | 3 | 0 | 0 | 3 | 0 |
@@ -29,9 +29,9 @@ Ports live in `crates/pumpkin-core/src/mods/create/` (kinetics in `kinetics/`, c
 | Trains | 8 | 0 | 0 | 8 | 0 |
 | Sails | 17 | 17 | 0 | 0 | 0 |
 | Decoration and materials | 374 | 245 | 0 | 0 | 129 |
-| **All** | **643** | **319** | **17** | **178** | **129** |
+| **All** | **643** | **322** | **17** | **175** | **129** |
 
-So 319 blocks do something, 17 do part of it (the seats, on a contraption), 178 are waiting, and 129 are pure static full blocks.
+So 322 blocks do something, 17 do part of it (the seats, on a contraption), 175 are waiting, and 129 are pure static full blocks.
 
 ## Rotational networks
 
@@ -50,7 +50,7 @@ The kinetic network is ported (`mods/create/kinetics/`): every block below keeps
 | `encased_chain_drive`, `adjustable_chain_gearshift` | relays rotation through a line across gaps; the adjustable one's ratio follows the redstone strength (1:1 to 2:1) | inert | network |
 | `speedometer`, `stressometer` | gauges of the network they sit on | inert | network (only their block entity) |
 | `belt` | a chain of segments between two shafts that carries items and mobs along, hands them to the belt beyond its end or throws them out; dyed, covered by a casing, and a middle segment made a pulley with a shaft; the connector keeps the first shaft on the held stack (`create:belt_first_shaft`, the mod's data components travel with an item), which the client draws its outline from | ported | the funnels, depots and chutes that feed a belt or take from it; the belt tunnels; sloped belts carry nothing up, Pumpkin's movement has no step-up; players are moved by their own client |
-| `chain_conveyor` | moves items up and down | inert | network, item logistics |
+| `chain_conveyor` | kinetic wheel (`Axis::Y`, stress 1.0) that links to other conveyors via chains (`create:chain_conveyor_connect`), propagates 1:1 rotation across links, routes packages across multi-hop networks via distance-vector routing, handles player package clicks (`create:chain_package_interaction`), and hands off to connected frogports | ported | player chain riding |
 | `creative_motor` | a configurable source (default 16 RPM, max 256) | ported | |
 
 ## Generators
@@ -120,7 +120,9 @@ Aeronautics' propellers are not `create:` blocks and are not counted above; they
 | `andesite_tunnel`, `brass_tunnel` | take items off a belt or put them on | inert | item logistics |
 | `creative_crate`, `item_vault`, `item_hatch` | `item_vault` forms horizontal multiblocks up to 3x3x9 sharing 20 slots per block (comparator output, slice multi-place, wrench split/rotate, re-forms on break); `creative_crate` supplies infinite stacks of its filter item and voids inserts; `item_hatch` deposits the held stack or (while sneaking) backpack into the inventory behind it with a filter slot and timed flap | ported | |
 | `*_table_cloth` | lay items out for packagers | inert | item logistics |
-| `packager`, `repackager`, `package_frogport`, `*_postbox`, `stock_link`, `stock_ticker`, `redstone_requester`, `factory_gauge` | the package and stock network | inert | item logistics |
+| `packager` | packs up to 9 stacks from the attached inventory into cardboard packages on redstone pulse (addressed from adjacent signs), wakes a frogport above when done, unpacks incoming packages back into the inventory, and outputs comparator signal | ported | stock link / factory gauge integration |
+| `package_frogport` | attaches to chain conveyors (`create:s_place_package_port` / `create:place_package_port`), opens its 18-slot `PackagePortMenu` via `neoforge:advanced_open_screen`, configures address filter / accept toggle (`create:package_port_configuration`), launches outgoing packages onto chains and catches matching glob-addressed packages, pushes/pulls with inventories and packagers below, goggles and comparator output | ported | |
+| `repackager`, `*_postbox`, `stock_link`, `stock_ticker`, `redstone_requester`, `factory_gauge` | the remaining package and stock network | inert | item logistics |
 
 ## Fluids
 

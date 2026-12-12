@@ -118,6 +118,9 @@ pub fn create_block_entity(kind: &str, position: BlockPos) -> Option<Arc<dyn Blo
         WHEEL => Some(Arc::new(CrushingWheelBlockEntity::new(position))),
         CONTROLLER => Some(Arc::new(CrushingWheelControllerBlockEntity::new(position))),
         super::arm::MECHANICAL_ARM => Some(Arc::new(super::arm::ArmBlockEntity::new(position))),
+        super::chain_conveyor::CHAIN_CONVEYOR => Some(Arc::new(
+            super::chain_conveyor::ChainConveyorBlockEntity::new(position),
+        )),
         _ => crate::mods::create::logistics::create_block_entity(kind, position)
             .or_else(|| crate::mods::create::decoration::create_block_entity(kind, position))
             .or_else(|| crate::mods::create::redstone::create_block_entity(kind, position)),
@@ -208,6 +211,9 @@ pub fn block_entity_from_nbt(
         super::arm::MECHANICAL_ARM => {
             Some(Arc::new(super::arm::ArmBlockEntity::read(nbt, position)))
         }
+        super::chain_conveyor::CHAIN_CONVEYOR => Some(Arc::new(
+            super::chain_conveyor::ChainConveyorBlockEntity::read(nbt, position),
+        )),
         _ => crate::mods::create::logistics::block_entity_from_nbt(kind, nbt, position)
             .or_else(|| crate::mods::create::decoration::block_entity_from_nbt(kind, nbt, position))
             .or_else(|| crate::mods::create::redstone::block_entity_from_nbt(kind, nbt, position)),
