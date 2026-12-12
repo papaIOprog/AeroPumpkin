@@ -16,7 +16,7 @@ use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_nbt::deserializer::NbtReadHelperJava;
 use pumpkin_nbt::tag::NbtTag;
 use pumpkin_protocol::codec::var_int::VarInt;
-use pumpkin_protocol::java::client::play::CCustomPayload;
+use pumpkin_protocol::java::client::play::{CBlockUpdate, CCustomPayload};
 use pumpkin_util::GameMode;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
@@ -1177,6 +1177,10 @@ impl ItemBehaviour for ArmItem {
             }
         }
         world.set_block_state(&target_pos, state_id, BlockFlags::NOTIFY_ALL);
+        player.try_send_client_packet(&CBlockUpdate::new(
+            target_pos,
+            VarInt(i32::from(state_id.as_u16())),
+        ));
         world.play_sound_fine(
             Sound::BlockMetalPlace,
             SoundCategory::Blocks,
