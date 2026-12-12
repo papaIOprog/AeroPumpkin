@@ -2000,7 +2000,7 @@ impl World {
             // Auto-save logic
             if level_time.world_age % 100 == 0 {
                 self.level.should_unload.store(true, Relaxed);
-                let cleaned_chunks = self.level.clean_memory();
+                let cleaned_chunks = self.entity_chunks_to_clean();
                 if !cleaned_chunks.is_empty() {
                     let world_clone = self.clone();
                     if let Some(server) = self.server.upgrade() {
@@ -2603,7 +2603,7 @@ impl World {
         if max_y != f64::NEG_INFINITY {
             return max_y;
         }
-        // No collision at pos — check block below
+        // No collision at pos â€” check block below
         let below = BlockPos(Vector3::new(pos.0.x, pos.0.y - 1, pos.0.z));
         let below_state = self.get_block_state(&below);
         let below_max_y = below_state
@@ -2704,7 +2704,7 @@ impl World {
     /// already advanced to this number in `ClientLevel.tickTime()`. Sending the
     /// post-increment value, or a clock snapshot, makes `getGameTime()` hold
     /// for two client ticks, so `Entity.limitPistonMovement` does not reset
-    /// `pistonDeltas` and clips the second honey/piston step at ±0.51.
+    /// `pistonDeltas` and clips the second honey/piston step at Â±0.51.
     pub fn force_game_time_synchronization(&self, server: &Server) {
         let level_time = self
             .level_time
@@ -5178,11 +5178,43 @@ impl World {
         });
     }
 
+    pub(crate) fn entity_chunks_to_clean(&self) -> Vec<Vector2<i32>> {
+        let active = self
+            .active_chunks
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let mut chunks = self.level.clean_memory();
+        chunks.retain(|pos| !active.contains(pos));
+        // Worldgen can spawn mobs before their entity chunk has ever been loaded.
+        let mut missing = FxHashSet::default();
+        for entity in self.entities.load().iter() {
+            let pos = root_chunk_pos(entity);
+            if !active.contains(&pos)
+                && !self.level.is_chunk_loaded(&pos)
+                && self.level.get_entity_chunk_sync(&pos).is_none()
+            {
+                missing.insert(pos);
+            }
+        }
+        chunks.extend(missing);
+        chunks
+    }
+
     pub async fn remove_entities_in_chunks(
-        &self,
+        self: &Arc<Self>,
         chunks: impl IntoIterator<Item = impl std::borrow::Borrow<Vector2<i32>>>,
     ) {
-        let chunks_set: FxHashSet<_> = chunks.into_iter().map(|c| *c.borrow()).collect();
+        let active = self
+            .active_chunks
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let chunks_set: FxHashSet<_> = chunks
+            .into_iter()
+            .map(|c| *c.borrow())
+            .filter(|pos| !active.contains(pos))
+            .collect();
         if chunks_set.is_empty() {
             return;
         }
@@ -5222,6 +5254,22 @@ impl World {
         }
 
         for chunk_pos in &chunks_set {
+            // A watcher may have activated the chunk while its entities were being saved.
+            if self.level.is_chunk_watched(chunk_pos) {
+                if let Some(chunk) = self.level.get_entity_chunk_sync(chunk_pos) {
+                    let entity_nbts = std::mem::take(
+                        &mut *chunk
+                            .data
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner),
+                    );
+                    chunk.live.store(true, Relaxed);
+                    for entity_nbt in &entity_nbts {
+                        let _ = self.load_entity_recursive(entity_nbt, None, 0);
+                    }
+                }
+                continue;
+            }
             self.save_block_entities(*chunk_pos);
             self.block_entities.remove(chunk_pos);
         }

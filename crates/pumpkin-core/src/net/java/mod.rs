@@ -210,6 +210,10 @@ impl JavaClient {
         self.player.store(Arc::new(Some(player)));
     }
 
+    pub fn clear_player(&self) {
+        self.player.store(Arc::new(None));
+    }
+
     pub async fn progress_player_packets(&self, player: &Arc<Player>, server: &Arc<Server>) {
         let Some(mut network_reader) = self
             .network_reader

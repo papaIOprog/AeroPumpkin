@@ -756,6 +756,8 @@ impl Server {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove_player(player);
+        // Break the Arc cycle between the player and its client.
+        player.client.clear_player();
     }
 
     pub async fn shutdown(&self) {

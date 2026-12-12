@@ -434,6 +434,10 @@ impl BedrockClient {
         self.player.store(Arc::new(Some(player)));
     }
 
+    pub fn clear_player(&self) {
+        self.player.store(Arc::new(None));
+    }
+
     #[allow(clippy::unused_async)]
     pub async fn enqueue_packet(&self, packet_data: Bytes) {
         self.try_enqueue_packet_data(packet_data);

@@ -148,6 +148,13 @@ impl ClientPlatform {
         }
     }
 
+    pub fn clear_player(&self) {
+        match self {
+            Self::Java(java) => java.clear_player(),
+            Self::Bedrock(bedrock) => bedrock.clear_player(),
+        }
+    }
+
     /// This function should only be used where you know that the client is bedrock!
     #[inline]
     #[must_use]
