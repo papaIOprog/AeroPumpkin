@@ -1124,6 +1124,13 @@ impl JavaClient {
                         payload.data,
                     );
                 } else if channel_str
+                    == crate::mods::create::kinetics::relays::CONFIGURE_SEQUENCER
+                {
+                    crate::mods::create::kinetics::relays::handle_configure_sequencer(
+                        player,
+                        payload.data,
+                    );
+                } else if channel_str
                     == crate::mods::create::logistics::frogport::PLACE_PACKAGE_PORT
                 {
                     crate::mods::create::logistics::frogport::handle_place_port(

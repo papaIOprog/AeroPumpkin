@@ -20,7 +20,9 @@ use crate::block::{
     BlockBehaviour, BlockMetadata, OnPlaceArgs, PlacedArgs, SetValueSettingsArgs, UseWithItemArgs,
 };
 use crate::entity::EntityBase;
-use crate::mods::create::kinetics::{self, KineticCell, KineticData, KineticEntity};
+use crate::mods::create::kinetics::{
+    self, KineticCell, KineticData, KineticEntity, SequencerInstructions,
+};
 use crate::mods::create::value_settings::feedback_sound;
 use crate::mods::create::wrench;
 use crate::mods::glue::play_named_sound;
@@ -89,6 +91,9 @@ pub struct MechanicalBearingBlockEntity {
     last_generated_speed: Mutex<f32>,
     /// `lastException`, as its message.
     last_exception: Mutex<Option<String>>,
+    /// `sequencedAngleLimit`: the degrees a sequenced gearshift up the line
+    /// lets the bearing still turn, -1 without one.
+    sequenced_angle_limit: Mutex<f64>,
     /// Ticks until the clients next hear the angle, as `lazyTick` tells it.
     sync_countdown: AtomicU32,
 }
@@ -117,6 +122,7 @@ impl MechanicalBearingBlockEntity {
             contraption: Mutex::new(None),
             last_generated_speed: Mutex::new(0.0),
             last_exception: Mutex::new(None),
+            sequenced_angle_limit: Mutex::new(-1.0),
             sync_countdown: AtomicU32::new(0),
         }
     }
@@ -169,6 +175,11 @@ impl MechanicalBearingBlockEntity {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) =
             super::read_assembly_exception(nbt);
+        *bearing
+            .sequenced_angle_limit
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            nbt.get_double("SequencedAngleLimit").unwrap_or(-1.0);
         bearing
     }
 
@@ -367,6 +378,10 @@ impl MechanicalBearingBlockEntity {
             .angle
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = 0.0;
+        *self
+            .sequenced_angle_limit
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = -1.0;
         if let Some(entity) = contraption {
             entity.disassemble(world);
             play_named_sound(
@@ -490,7 +505,12 @@ impl KineticEntity for MechanicalBearingBlockEntity {
         if !self.windmill {
             self.assemble_next_tick.store(true, Ordering::Relaxed);
         }
-        let current = kinetics::data_at(world, &self.position).map_or(0.0, |d| d.speed);
+        *self
+            .sequenced_angle_limit
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = -1.0;
+        let data = kinetics::data_at(world, &self.position);
+        let current = data.map_or(0.0, |data| data.speed);
         if let Some(contraption) = self.contraption()
             && previous != 0.0
             && previous.signum() != current.signum()
@@ -505,6 +525,16 @@ impl KineticEntity for MechanicalBearingBlockEntity {
                 self.apply_rotation(world, &contraption);
             }
             contraption.stop(world);
+        }
+        // A sequenced gearshift's turn-angle step bounds the next turn.
+        if let Some(sequence) = data.and_then(|data| data.sequence)
+            && sequence.instruction == SequencerInstructions::TurnAngle
+        {
+            *self
+                .sequenced_angle_limit
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                sequence.effective_value(current);
         }
     }
 }
@@ -574,7 +604,15 @@ impl BlockEntity for MechanicalBearingBlockEntity {
             .as_ref()
             .is_none_or(|contraption| !contraption.is_stalled())
         {
-            let angular_speed = self.angular_speed(world);
+            let mut angular_speed = self.angular_speed(world);
+            let mut limit = self
+                .sequenced_angle_limit
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if *limit >= 0.0 {
+                angular_speed = f64::from(angular_speed).clamp(-*limit, *limit) as f32;
+                *limit = (*limit - f64::from(angular_speed.abs())).max(0.0);
+            }
             let mut angle = self
                 .angle
                 .lock()
@@ -602,6 +640,13 @@ impl BlockEntity for MechanicalBearingBlockEntity {
     fn write_nbt(&self, nbt: &mut NbtCompound) {
         nbt.put_bool("Running", self.running());
         nbt.put_float("Angle", self.angle());
+        let limit = *self
+            .sequenced_angle_limit
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if limit >= 0.0 {
+            nbt.put_double("SequencedAngleLimit", limit);
+        }
         nbt.put_int("ScrollValue", self.mode().index());
         let exc = self
             .last_exception

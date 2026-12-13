@@ -5363,6 +5363,17 @@ impl World {
                 self.note_sublevel_edit(position, block_state_id);
             }
 
+            // A kinetic block set to a state it does not turn the same way
+            // by looks for what turns it again.
+            if !is_new_block {
+                crate::mods::create::kinetics::state_changed(
+                    self,
+                    position,
+                    replaced_block_state_id,
+                    block_state_id,
+                );
+            }
+
             if flags.contains(BlockFlags::NOTIFY_NEIGHBORS) {
                 self.update_neighbors_at(position, old_block, None);
                 if block_state_id.has_analog_output_signal() {

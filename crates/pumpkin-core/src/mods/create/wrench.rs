@@ -67,24 +67,42 @@ pub fn turned(
     let Some(rotated) = rotated(block, state, targeted) else {
         return BlockActionResult::PassToDefaultBlockAction;
     };
-    let lives = world.block_registry.can_place_at(
+    if !lives(world, block, rotated, position) {
+        return BlockActionResult::Pass;
+    }
+    // `updateAfterWrenched`: the turned block takes its neighbours' shapes.
+    let turned = world.update_from_neighbor_shapes(rotated, position);
+    apply(world, block, position, state, turned)
+}
+
+/// Whether `state` of `block` can live at `position`, as `onWrenched` asks
+/// before it turns a block.
+pub fn lives(world: &Arc<World>, block: &Block, state: BlockStateId, position: &BlockPos) -> bool {
+    world.block_registry.can_place_at(
         None,
         Some(world),
         world.as_ref(),
         None,
         block,
-        rotated.to_state(),
+        state.to_state(),
         position,
         None,
         None,
-    );
-    if !lives {
-        return BlockActionResult::Pass;
-    }
-    let turned = world.update_from_neighbor_shapes(rotated, position);
+    )
+}
+
+/// The end of `IWrenchable.onWrenched`: the block that was `before` becomes
+/// `next`, and the turning is heard when it changed.
+pub fn apply(
+    world: &Arc<World>,
+    _block: &Block,
+    position: &BlockPos,
+    before: BlockStateId,
+    next: BlockStateId,
+) -> BlockActionResult {
     // `KineticBlockEntity.switchToBlockState`, which any block takes.
-    super::kinetics::switch_to_block_state(world, position, turned);
-    if world.get_block_state_id(position) != state {
+    super::kinetics::switch_to_block_state(world, position, next);
+    if world.get_block_state_id(position) != before {
         rotate_sound(world, position);
     }
     BlockActionResult::SuccessServer
@@ -156,12 +174,15 @@ pub fn rotate_sound(world: &World, position: &BlockPos) {
 /// `C:IWrenchable.getRotatedBlockState`: the wrench on the `targeted` face
 /// turns `state` a quarter of the way around that face's normal.
 ///
-/// From above or below a `facing` turns about the Y axis, and that is all.
-/// An `axis` property turns around the face. Any other `facing` only flips
-/// `axis_along_first` when it points along the face, since a quarter turn
-/// about a face keeps what lies across it across; otherwise it turns once,
-/// and never lands on the face it was turned about. A block with none of
-/// these stays as it is.
+/// From above or below a `facing` turns about the Y axis, and a block with
+/// an `axis_along_first` turns its bar with it. An `axis` property turns
+/// around the face, unless the dump lists it for a block whose axis is
+/// Create's `HORIZONTAL_AXIS`, which only turns from above. The two ends'
+/// shafts of an encased cogwheel swap as the quarter turn asks. Any other
+/// `facing` only flips `axis_along_first` when it points along the face,
+/// since a quarter turn about a face keeps what lies across it across;
+/// otherwise it turns once, and never lands on the face it was turned
+/// about. A block with none of these stays as it is.
 #[must_use]
 pub fn rotated(
     block: &Block,
@@ -177,46 +198,89 @@ pub fn rotated(
     if around == Axis::Y
         && let Some(facing) = facing
     {
-        return replaced(
+        return replaced_all(
             block,
             props,
-            "facing",
-            direction_name(facing.clockwise_around(around)),
+            &[
+                ("facing", direction_name(facing.clockwise_around(around))),
+                (
+                    "axis_along_first",
+                    value(props, "axis_along_first").map_or("", flipped),
+                ),
+            ],
         );
     }
     if let Some(axis) = value(props, "axis") {
-        let axis = axis_as_face(axis_of(axis))
+        if super::kinetics::rotation::has_horizontal_axis(block) && around != Axis::Y {
+            return Some(state);
+        }
+        let turned = axis_as_face(axis_of(axis))
             .clockwise_around(around)
             .to_axis();
-        return replaced(block, props, "axis", axis_name(axis));
+        let (top, bottom) = (value(props, "top_shaft"), value(props, "bottom_shaft"));
+        // `EncasedCogwheelBlock.swapShaftsForRotation`, a quarter turn.
+        let swaps = top.is_some()
+            && bottom.is_some()
+            && matches!(
+                (around, axis_of(axis)),
+                (Axis::X, Axis::Y) | (Axis::Y, Axis::Z) | (Axis::Z, Axis::X)
+            );
+        return replaced_all(
+            block,
+            props,
+            &[
+                ("axis", axis_name(turned)),
+                (
+                    "top_shaft",
+                    top.map_or("", |top| if swaps { flipped(top) } else { top }),
+                ),
+                (
+                    "bottom_shaft",
+                    bottom.map_or("", |bottom| if swaps { flipped(bottom) } else { bottom }),
+                ),
+            ],
+        );
     }
     let Some(facing) = facing else {
         return Some(state);
     };
     if facing.to_axis() == around {
         return value(props, "axis_along_first").map_or(Some(state), |way| {
-            replaced(block, props, "axis_along_first", flipped(way))
+            replaced_all(block, props, &[("axis_along_first", flipped(way))])
         });
     }
-    replaced(
+    replaced_all(
         block,
         props,
-        "facing",
-        direction_name(facing.clockwise_around(around)),
+        &[
+            ("facing", direction_name(facing.clockwise_around(around))),
+            (
+                "axis_along_first",
+                value(props, "axis_along_first")
+                    .map_or("", |way| if around == Axis::Y { flipped(way) } else { way }),
+            ),
+        ],
     )
 }
 
-/// `state` with its property `name` set to `way`; `None` when no state of
-/// the block has the result.
-fn replaced(
+/// `state` with its properties set as `changes` says, where it has them;
+/// `None` when no state of the block has the result.
+fn replaced_all(
     block: &Block,
     props: &'static [(&'static str, &'static str)],
-    name: &'static str,
-    way: &'static str,
+    changes: &[(&str, &str)],
 ) -> Option<BlockStateId> {
     let next: Vec<(&str, &str)> = props
         .iter()
-        .map(|(key, value)| (*key, if *key == name { way } else { *value }))
+        .map(|(key, value)| {
+            (
+                *key,
+                changes
+                    .iter()
+                    .find(|(name, _)| name == key)
+                    .map_or(*value, |(_, way)| *way),
+            )
+        })
         .collect();
     mods::state_with(block, &next).map(|state| state.id)
 }
@@ -287,10 +351,10 @@ mod tests {
                 ("powered", "0"),
             ],
         );
-        // From above the facing turns once, and nothing else.
+        // From above the facing turns once, and the bar's way turns with it.
         let above = rotated(block, north, BlockDirection::Up).expect("turned");
         assert_eq!(prop("facing", above), "east");
-        assert_eq!(prop("axis_along_first", above), "false");
+        assert_eq!(prop("axis_along_first", above), "true");
         assert_eq!(prop("powered", above), "0");
         // From the north, where it already points, only the bar's way flips.
         let along = rotated(block, north, BlockDirection::North).expect("turned");
@@ -300,6 +364,29 @@ mod tests {
         let sideways = rotated(block, north, BlockDirection::East).expect("turned");
         assert_eq!(prop("facing", sideways), "down");
         assert_eq!(prop("axis_along_first", sideways), "false");
+    }
+
+    #[test]
+    fn the_wrench_turns_an_encased_cogwheel_and_swaps_its_shafts_as_the_turn_does() {
+        let (block, top_shaft) = state(
+            "create:andesite_encased_cogwheel",
+            &[
+                ("axis", "y"),
+                ("top_shaft", "true"),
+                ("bottom_shaft", "false"),
+            ],
+        );
+        // From above the axis stays and so do the shafts.
+        let above = rotated(block, top_shaft, BlockDirection::Up).expect("turned");
+        assert_eq!(prop("axis", above), "y");
+        assert_eq!(prop("top_shaft", above), "true");
+        assert_eq!(prop("bottom_shaft", above), "false");
+        // From the east the axis turns to Z, and what was the top shaft is
+        // now the bottom one.
+        let sideways = rotated(block, top_shaft, BlockDirection::East).expect("turned");
+        assert_eq!(prop("axis", sideways), "z");
+        assert_eq!(prop("top_shaft", sideways), "false");
+        assert_eq!(prop("bottom_shaft", sideways), "true");
     }
 
     #[test]

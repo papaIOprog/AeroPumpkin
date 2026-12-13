@@ -17,7 +17,7 @@ Ports live in `crates/pumpkin-core/src/mods/create/` (kinetics in `kinetics/`, c
 
 | Group | Blocks | Ported | Partial | Inert | Static |
 |:--|--:|--:|--:|--:|--:|
-| Rotational networks | 22 | 12 | 0 | 10 | 0 |
+| Rotational networks | 22 | 22 | 0 | 0 | 0 |
 | Generators | 26 | 0 | 0 | 26 | 0 |
 | Kinetic actors and machines | 17 | 6 | 0 | 11 | 0 |
 | Contraptions | 40 | 9 | 17 | 14 | 0 |
@@ -29,9 +29,9 @@ Ports live in `crates/pumpkin-core/src/mods/create/` (kinetics in `kinetics/`, c
 | Trains | 8 | 0 | 0 | 8 | 0 |
 | Sails | 17 | 17 | 0 | 0 | 0 |
 | Decoration and materials | 374 | 245 | 0 | 0 | 129 |
-| **All** | **643** | **325** | **17** | **172** | **129** |
+| **All** | **643** | **335** | **17** | **162** | **129** |
 
-So 325 blocks do something, 17 do part of it (the seats, on a contraption), 172 are waiting, and 129 are pure static full blocks.
+So 335 blocks do something, 17 do part of it (the seats, on a contraption), 162 are waiting, and 129 are pure static full blocks.
 
 ## Rotational networks
 
@@ -39,16 +39,16 @@ The kinetic network is ported (`mods/create/kinetics/`): every block below keeps
 
 | Blocks | What it does | Status | Needs |
 |:--|:--|:--|:--|
-| `shaft`, `andesite_encased_shaft`, `brass_encased_shaft`, `metal_girder_encased_shaft` | carries rotation along its axis | ported | encasing a placed shaft with a casing (right-click) is not done; the encased shafts come from their items, the girder one only from encasing |
-| `cogwheel`, `large_cogwheel` | gears that mesh sideways (1:1 small-small, 2:1 small-large) and diagonally (1:1 large-large) | ported | |
-| `andesite_encased_cogwheel`, `brass_encased_cogwheel`, `andesite_encased_large_cogwheel`, `brass_encased_large_cogwheel` | a cogwheel that can carry a shaft on its top and bottom faces | inert | `top_shaft`/`bottom_shaft` states on the network |
+| `shaft`, `andesite_encased_shaft`, `brass_encased_shaft`, `metal_girder_encased_shaft` | carries rotation along its axis; a casing in hand encases a placed shaft, a shaft in hand on a shaft goes on at the end of its line, and a sneaking wrench takes an encased shaft's casing off | ported | the girder one only from encasing |
+| `cogwheel`, `large_cogwheel` | gears that mesh sideways (1:1 small-small, 2:1 small-large, the small one diagonally) and diagonally (1:1 large-large) | ported | |
+| `andesite_encased_cogwheel`, `brass_encased_cogwheel`, `andesite_encased_large_cogwheel`, `brass_encased_large_cogwheel` | a cogwheel in a casing, with a shaft only on the ends it was given (`top_shaft`/`bottom_shaft`); a casing in hand encases a placed cogwheel and gives it a shaft wherever one already meets it, a wrench on an end gives or takes that end's shaft, anywhere else turns it, and sneaking takes the casing off | ported | |
 | `gearbox` | passes rotation to all six sides | ported | |
 | `clutch` | redstone pulls the two halves apart | ported | |
 | `gearshift` | redstone turns the far half the other way | ported | |
-| `sequenced_gearshift` | runs a programmed sequence of on, off and wait steps, each with its own speed, stepping on every redstone pulse | inert | network |
-| `rotation_speed_controller` | turns the shaft above it at a set speed (scroll value) | inert | network, scroll values |
-| `encased_chain_drive`, `adjustable_chain_gearshift` | relays rotation through a line across gaps; the adjustable one's ratio follows the redstone strength (1:1 to 2:1) | inert | network |
-| `speedometer`, `stressometer` | gauges of the network they sit on | inert | network (only their block entity) |
+| `sequenced_gearshift` | runs a programme of up to five steps (turn an angle, turn a distance, a delay, await a pulse, end), each at its own speed (twice, the same, or backwards); a redstone pulse starts it and carries an awaiting step on; the programme comes from its screen (`create:configure_sequencer`), and a turn-angle step bounds the bearing it turns | ported | |
+| `rotation_speed_controller` | turns the large cogwheel lying on it at the speed its value box sets (16 RPM by default), whichever way the controller itself is turned | ported | |
+| `encased_chain_drive`, `adjustable_chain_gearshift` | relays rotation along a line of chain drives, across their different shaft axes; the adjustable one's ratio follows the redstone strength (1:1 to 2:1) | ported | |
+| `speedometer`, `stressometer` | gauges of the network they sit on: the dial and its colour follow the speed or the load, and a comparator reads the dial | ported | |
 | `belt` | a chain of segments between two shafts that carries items and mobs along, hands them to the belt beyond its end or throws them out; dyed, covered by a casing, and a middle segment made a pulley with a shaft; the connector keeps the first shaft on the held stack (`create:belt_first_shaft`, the mod's data components travel with an item), which the client draws its outline from | ported | the funnels, depots and chutes that feed a belt or take from it; the belt tunnels; sloped belts carry nothing up, Pumpkin's movement has no step-up; players are moved by their own client |
 | `chain_conveyor` | kinetic wheel (`Axis::Y`, stress 1.0) that links to other conveyors via chains (`create:chain_conveyor_connect`), propagates 1:1 rotation across links, routes packages across multi-hop networks via distance-vector routing, handles player package clicks (`create:chain_package_interaction`) and the players hanging on a chain (`create:chain_conveyor_riding`: no fall damage while hanging, the hanging pose for the other players), and hands off to connected frogports | ported | |
 | `creative_motor` | a configurable source (default 16 RPM, max 256) | ported | |
@@ -81,7 +81,7 @@ The kinetic network is ported (`mods/create/kinetics/`): every block below keeps
 
 Create's moving assemblies. The largest system: blocks are gathered into an entity that is moved, collided and put back. Here a contraption is a sub-level: the bearing gathers the blocks in front of it into one, turns it about its anchor, and places it back at the nearest quarter turn when the network stops, as Create's `StructureTransform` has each block end up. At the end of every tick each non-player entity near one is collided with its blocks, as `ContraptionCollider` does: pushed out of them, and carried along by the surface it stands on (`contraption/collider.rs`); what it moved reaches the clients that same tick, every tick and two ticks of the contraption's motion ahead (a client lerps a mob over three ticks); players are left to Create's client, which collides its own.
 
-A contraption entity is saved in Create's own NBT, with its blocks, their block entities, the super glue and what the mounted storages hold, and so are its controller and the glue entities. A controller that was running keeps running without its entity after a load (a windmill keeps the speed it made) until the entity, loaded with its chunk, finds it again and is taken back (`IControlContraption.attach`); an elevator cabin saved between floors goes on to the floor it was called to. Riders are not saved with what carries them in Pumpkin yet (`Entity.savePassengers`), so a seat loses whoever sat on it across a restart.
+A contraption entity is saved in Create's own NBT, with its blocks, their block entities, the super glue and what the mounted storages hold, and so are its controller and the glue entities. A controller that was running keeps running without its entity after a load (a windmill keeps the speed it made) until the entity, loaded with its chunk, finds it again and is taken back (`IControlContraption.attach`); an elevator cabin saved between floors goes on to the floor it was called to. Riders are saved with what carries them (`Entity.saveWithoutId`'s `Passengers`), so a seat keeps whoever sat on it across a restart.
 
 | Blocks | What it does | Status | Needs |
 |:--|:--|:--|:--|

@@ -5,6 +5,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 
 use pumpkin_data::block_properties::Axis;
+use pumpkin_data::mods::state_prop;
 use pumpkin_data::{Block, BlockDirection, BlockStateId};
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
@@ -43,6 +44,9 @@ pub enum Shafts {
     Down,
     /// The face above: a smart propeller hanging from the ceiling.
     Up,
+    /// Along the axis, where the state's `top_shaft` and `bottom_shaft` say
+    /// so: an encased cogwheel.
+    EncasedCog,
     /// No shaft on any face, driven only through its cogwheel teeth (mechanical arm).
     None,
 }
@@ -70,6 +74,17 @@ impl Rotation {
             }
             Shafts::Down => face == BlockDirection::Down,
             Shafts::Up => face == BlockDirection::Up,
+            Shafts::EncasedCog => {
+                face.to_axis() == self.axis
+                    && pumpkin_data::mods::state_prop(
+                        state,
+                        if along(self.axis, face.to_offset()) > 0 {
+                            "top_shaft"
+                        } else {
+                            "bottom_shaft"
+                        },
+                    ) == Some("true")
+            }
             Shafts::None => false,
         }
     }
@@ -78,6 +93,9 @@ impl Rotation {
 /// `IRotate` of the ported kinetic blocks, by name; `None` for any other.
 #[must_use]
 pub fn rotation(block: &Block, state: BlockStateId) -> Option<Rotation> {
+    if let Some(rotation) = rotation_of_state(block, state) {
+        return Some(rotation);
+    }
     let (shafts, cog) = match block.name {
         "create:shaft"
         | "create:andesite_encased_shaft"
@@ -85,101 +103,139 @@ pub fn rotation(block: &Block, state: BlockStateId) -> Option<Rotation> {
         | "create:metal_girder_encased_shaft"
         | "create:clutch"
         | "create:gearshift"
-        | "create:crushing_wheel" => (Shafts::AlongAxis, Cog::None),
+        | "create:crushing_wheel"
+        // `ChainDriveBlock` and `HorizontalAxisKineticBlock`: the axis of
+        // their shafts.
+        | "create:encased_chain_drive"
+        | "create:adjustable_chain_gearshift"
+        | "create:rotation_speed_controller" => (Shafts::AlongAxis, Cog::None),
         "create:cogwheel" => (Shafts::AlongAxis, Cog::Small),
         "create:large_cogwheel" => (Shafts::AlongAxis, Cog::Large),
+        "create:andesite_encased_cogwheel" | "create:brass_encased_cogwheel" => {
+            (Shafts::EncasedCog, Cog::Small)
+        }
+        "create:andesite_encased_large_cogwheel" | "create:brass_encased_large_cogwheel" => {
+            (Shafts::EncasedCog, Cog::Large)
+        }
         "create:gearbox" => (Shafts::OffAxis, Cog::None),
-        "create:creative_motor" => {
-            return facing(state).map(|facing| Rotation {
-                axis: facing.to_axis(),
-                shafts: Shafts::Towards,
-                cog: Cog::None,
-            });
-        }
-        "create:mechanical_drill" => {
-            return facing(state).map(|facing| Rotation {
-                axis: facing.to_axis(),
-                shafts: Shafts::Behind,
-                cog: Cog::None,
-            });
-        }
-        "create:mechanical_saw" => return saw_rotation(state),
-        // `BearingBlock`: its shaft is on the face it looks away from.
-        "create:mechanical_bearing"
-        | "create:windmill_bearing"
-        | "create:clockwork_bearing"
-        | "aeronautics:propeller_bearing"
-        | "aeronautics:gyroscopic_propeller_bearing" => {
-            return facing(state).map(|facing| Rotation {
-                axis: facing.to_axis(),
-                shafts: Shafts::Behind,
-                cog: Cog::None,
-            });
-        }
-        // `ElevatorPulleyBlock`: it turns about the axis across its facing,
-        // with shafts both ways.
-        "create:elevator_pulley" => {
-            return facing(state).map(|facing| Rotation {
-                axis: facing.clockwise_around(Axis::Y).to_axis(),
-                shafts: Shafts::AlongAxis,
-                cog: Cog::None,
-            });
-        }
-        // `BasePropellerBlock`: turned about the way it faces, from behind it.
-        "aeronautics:wooden_propeller" | "aeronautics:andesite_propeller" => {
-            return facing(state).map(|facing| Rotation {
-                axis: facing.to_axis(),
-                shafts: Shafts::Behind,
-                cog: Cog::None,
-            });
-        }
-        // `SmartPropellerBlock`: about Y, turned from the floor, or the
-        // ceiling it hangs from.
-        "aeronautics:smart_propeller" => {
-            return Some(Rotation {
-                axis: Axis::Y,
-                shafts: if pumpkin_data::mods::state_prop(state, "ceiling") == Some("true") {
-                    Shafts::Up
-                } else {
-                    Shafts::Down
-                },
-                cog: Cog::None,
-            });
-        }
-        "create:belt" => {
-            return Some(Rotation {
-                axis: super::belt::axis(state),
-                shafts: Shafts::Belt,
-                cog: Cog::None,
-            });
-        }
-        // `TurntableBlock`: about Y, turned from below.
-        "create:turntable" => {
-            return Some(Rotation {
-                axis: Axis::Y,
-                shafts: Shafts::Down,
-                cog: Cog::None,
-            });
-        }
-        // `ArmBlock`: about Y, driven through its small cogwheel base.
-        "create:mechanical_arm" => {
-            return Some(Rotation {
-                axis: Axis::Y,
-                shafts: Shafts::None,
-                cog: Cog::Small,
-            });
-        }
-        // `ChainConveyorBlock`: about Y, shafts up and down plus chain links.
-        "create:chain_conveyor" => {
-            return Some(Rotation {
-                axis: Axis::Y,
-                shafts: Shafts::AlongAxis,
-                cog: Cog::None,
-            });
-        }
         _ => return None,
     };
     axis_prop(state).map(|axis| Rotation { axis, shafts, cog })
+}
+
+/// `IRotate` of the ported kinetic blocks whose shafts follow their
+/// `facing` or another property of the state.
+fn rotation_of_state(block: &Block, state: BlockStateId) -> Option<Rotation> {
+    let plain = |axis: Axis, shafts: Shafts| Rotation {
+        axis,
+        shafts,
+        cog: Cog::None,
+    };
+    let facing = facing(state);
+    Some(match block.name {
+        "create:creative_motor" => plain(facing?.to_axis(), Shafts::Towards),
+        // The drill, and `BearingBlock`: its shaft is on the face it looks
+        // away from.
+        "create:mechanical_drill"
+        | "create:mechanical_bearing"
+        | "create:windmill_bearing"
+        | "create:clockwork_bearing"
+        | "aeronautics:propeller_bearing"
+        | "aeronautics:gyroscopic_propeller_bearing" => plain(facing?.to_axis(), Shafts::Behind),
+        "create:mechanical_saw" => return saw_rotation(state),
+        // `ElevatorPulleyBlock`: it turns about the axis across its facing,
+        // with shafts both ways.
+        "create:elevator_pulley" => plain(
+            facing?.clockwise_around(Axis::Y).to_axis(),
+            Shafts::AlongAxis,
+        ),
+        // `BasePropellerBlock`: turned about the way it faces, from behind it.
+        "aeronautics:wooden_propeller" | "aeronautics:andesite_propeller" => {
+            plain(facing?.to_axis(), Shafts::Behind)
+        }
+        // `SmartPropellerBlock`: about Y, turned from the floor, or the
+        // ceiling it hangs from.
+        "aeronautics:smart_propeller" => plain(
+            Axis::Y,
+            if state_prop(state, "ceiling") == Some("true") {
+                Shafts::Up
+            } else {
+                Shafts::Down
+            },
+        ),
+        "create:belt" => plain(super::belt::axis(state), Shafts::Belt),
+        // `TurntableBlock`: about Y, turned from below.
+        "create:turntable" => plain(Axis::Y, Shafts::Down),
+        // `ArmBlock`: about Y, driven through its small cogwheel base.
+        "create:mechanical_arm" => Rotation {
+            axis: Axis::Y,
+            shafts: Shafts::None,
+            cog: Cog::Small,
+        },
+        // `ChainConveyorBlock`: about Y, shafts up and down plus chain links.
+        "create:chain_conveyor" => plain(Axis::Y, Shafts::AlongAxis),
+        // `SequencedGearshiftBlock`: upright where it stands so, else about
+        // the axis it was placed on.
+        "create:sequenced_gearshift" => plain(
+            if state_prop(state, "vertical") == Some("true") {
+                Axis::Y
+            } else {
+                axis_prop(state)?
+            },
+            Shafts::AlongAxis,
+        ),
+        // `GaugeBlock`: a `DirectionalAxisKineticBlock`, about the axis
+        // across the way it faces.
+        "create:speedometer" | "create:stressometer" => {
+            plain(axis_across(facing?, along_first(state)), Shafts::AlongAxis)
+        }
+        _ => return None,
+    })
+}
+
+/// `DirectionalAxisKineticBlock.getRotationAxis`: of the two axes across
+/// `facing`, the first (X, or Y for a vertical facing) where the state is
+/// `axis_along_first`, else the second.
+#[must_use]
+pub(crate) const fn axis_across(facing: BlockDirection, along_first: bool) -> Axis {
+    match facing.to_axis() {
+        Axis::X => {
+            if along_first {
+                Axis::Y
+            } else {
+                Axis::Z
+            }
+        }
+        Axis::Y => {
+            if along_first {
+                Axis::X
+            } else {
+                Axis::Z
+            }
+        }
+        Axis::Z => {
+            if along_first {
+                Axis::X
+            } else {
+                Axis::Y
+            }
+        }
+    }
+}
+
+/// The `axis_along_first` of a state.
+fn along_first(state: BlockStateId) -> bool {
+    pumpkin_data::mods::state_prop(state, "axis_along_first") == Some("true")
+}
+
+/// Whether `block` is one of the two the dump lists with an `axis` that is
+/// really Create's `HORIZONTAL_AXIS`.
+#[must_use]
+pub(crate) fn has_horizontal_axis(block: &Block) -> bool {
+    matches!(
+        block.name,
+        "create:rotation_speed_controller" | "create:sequenced_gearshift"
+    )
 }
 
 /// `SawBlock`: a saw on a wall is turned from behind, about the way it
@@ -217,12 +273,119 @@ fn axis_prop(state: BlockStateId) -> Option<Axis> {
 #[must_use]
 pub fn kinetically_equivalent(from: BlockStateId, to: BlockStateId) -> bool {
     let (from_block, to_block) = (Block::from_state_id(from), Block::from_state_id(to));
+    // `SequencedGearshiftBlock`: never, as its speed changes with its step.
+    if from_block.name == "create:sequenced_gearshift"
+        || to_block.name == "create:sequenced_gearshift"
+    {
+        return false;
+    }
     from_block == to_block
         && rotation(from_block, from).map(|it| it.axis) == rotation(to_block, to).map(|it| it.axis)
         // `BeltBlock.areStatesKineticallyEquivalent`: the part stays too.
         && (from_block.name != "create:belt"
             || pumpkin_data::mods::state_prop(from, "part")
                 == pumpkin_data::mods::state_prop(to, "part"))
+        // `EncasedCogwheelBlock`: which ends carry a shaft stays too.
+        && (rotation(from_block, from).map(|it| it.shafts) != Some(Shafts::EncasedCog)
+            || (state_prop(from, "top_shaft") == state_prop(to, "top_shaft")
+                && state_prop(from, "bottom_shaft") == state_prop(to, "bottom_shaft")))
+        // `ChainGearshiftBlock`: and whether it is powered.
+        && (from_block.name != "create:adjustable_chain_gearshift"
+            || state_prop(from, "powered") == state_prop(to, "powered"))
+}
+
+/// The `axis`, `part` and `axis_along_first` of a chain drive's state.
+pub(crate) fn chain_part(state: BlockStateId) -> ChainPart {
+    match state_prop(state, "part") {
+        Some("start") => ChainPart::Start,
+        Some("middle") => ChainPart::Middle,
+        Some("end") => ChainPart::End,
+        _ => ChainPart::None,
+    }
+}
+
+/// `ChainDriveBlock.Part`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ChainPart {
+    Start,
+    Middle,
+    End,
+    None,
+}
+
+/// `ChainDriveBlock.getConnectionAxis`: the way a line of chain drives runs
+/// through the block: the first axis across its own where it is
+/// `axis_along_first`, else the second.
+#[must_use]
+pub(crate) fn chain_connection_axis(axis: Axis, along_first: bool) -> Axis {
+    if along_first {
+        if axis == Axis::X { Axis::Y } else { Axis::X }
+    } else if axis == Axis::Z {
+        Axis::Y
+    } else {
+        Axis::Z
+    }
+}
+
+fn chain_state_connection_axis(state: BlockStateId) -> Option<Axis> {
+    Some(chain_connection_axis(axis_prop(state)?, along_first(state)))
+}
+
+/// `ChainDriveBlock.areBlocksConnected`: the chain of `from` reaches on to
+/// `other`, `direction` away.
+#[must_use]
+pub(crate) fn chain_drives_connected(
+    from: BlockStateId,
+    other: BlockStateId,
+    direction: BlockDirection,
+) -> bool {
+    let (Some(from_axis), Some(other_axis)) = (
+        chain_state_connection_axis(from),
+        chain_state_connection_axis(other),
+    ) else {
+        return false;
+    };
+    if other_axis != from_axis || direction.to_axis() != from_axis {
+        return false;
+    }
+    let part = chain_part(from);
+    if along(from_axis, direction.to_offset()) > 0 {
+        matches!(part, ChainPart::Start | ChainPart::Middle)
+    } else {
+        matches!(part, ChainPart::End | ChainPart::Middle)
+    }
+}
+
+/// `ChainDriveBlock.getRotationSpeedModifier`: what the one end's adjustable
+/// chain gearshift turns at, over the other's.
+fn chain_speed_modifier(from: &Arc<dyn BlockEntity>, to: &Arc<dyn BlockEntity>) -> f32 {
+    let modifier = |entity: &Arc<dyn BlockEntity>| {
+        entity
+            .as_any()
+            .downcast_ref::<super::blocks::KineticBlockEntity>()
+            .map_or(1.0, super::blocks::KineticBlockEntity::chain_modifier)
+    };
+    modifier(from) / modifier(to)
+}
+
+/// `RotationPropagator.isLargeCogToSpeedController`: a large cogwheel lying
+/// on the controller right below it, across its shaft.
+#[must_use]
+pub(crate) fn large_cog_to_speed_controller(
+    cog: (&Block, BlockStateId),
+    controller: (&Block, BlockStateId),
+    diff: Vector3<i32>,
+) -> bool {
+    if diff != Vector3::new(0, -1, 0) || controller.0.name != "create:rotation_speed_controller" {
+        return false;
+    }
+    let Some(cog) = rotation(cog.0, cog.1) else {
+        return false;
+    };
+    let Some(controller) = rotation(controller.0, controller.1) else {
+        return false;
+    };
+    cog.cog == Cog::Large && cog.axis != Axis::Y && controller.axis != cog.axis
 }
 
 /// `Direction.getNearest`: the direction whose way lies most along `offset`.
@@ -305,6 +468,14 @@ pub fn speed_modifier(
             1.0 / to_modifier
         };
         return axis_modifier(world, from, direction) * to_modifier;
+    }
+    // Attached chain drives: a line of them links where their shafts don't.
+    if is_chain_drive(from_block) && is_chain_drive(to_block) {
+        return if chain_drives_connected(from_state.id, to_state.id, direction) {
+            chain_speed_modifier(from, to)
+        } else {
+            0.0
+        };
     }
     if large_to_large(from_rotation, to_rotation, diff) {
         let from_along = along(from_rotation.axis, diff);
@@ -389,6 +560,20 @@ fn conveyed_speed(
     from: &Arc<dyn BlockEntity>,
     to: &Arc<dyn BlockEntity>,
 ) -> f32 {
+    let (from_block, from_state) = world.get_block_and_state(&from.get_position());
+    let (to_block, to_state) = world.get_block_and_state(&to.get_position());
+    let diff = to.get_position().0.sub(&from.get_position().0);
+    // Rotation Speed Controller <-> Large Gear
+    if large_cog_to_speed_controller((from_block, from_state.id), (to_block, to_state.id), diff) {
+        return super::relays::controller_conveyed_speed(from, to, true);
+    }
+    if large_cog_to_speed_controller(
+        (to_block, to_state.id),
+        (from_block, from_state.id),
+        Vector3::new(-diff.x, -diff.y, -diff.z),
+    ) {
+        return super::relays::controller_conveyed_speed(to, from, false);
+    }
     kinetics::theoretical_speed(from).unwrap_or(0.0) * speed_modifier(world, from, to)
 }
 
@@ -398,7 +583,22 @@ pub fn connected(
     from: &Arc<dyn BlockEntity>,
     to: &Arc<dyn BlockEntity>,
 ) -> bool {
-    speed_modifier(world, from, to) != 0.0
+    let (from_block, from_state) = world.get_block_and_state(&from.get_position());
+    let (to_block, to_state) = world.get_block_and_state(&to.get_position());
+    large_cog_to_speed_controller(
+        (from_block, from_state.id),
+        (to_block, to_state.id),
+        to.get_position().0.sub(&from.get_position().0),
+    ) || speed_modifier(world, from, to) != 0.0
+}
+
+/// `ChainDriveBlock` and its adjustable gearshift.
+#[must_use]
+pub(crate) fn is_chain_drive(block: &Block) -> bool {
+    matches!(
+        block.name,
+        "create:encased_chain_drive" | "create:adjustable_chain_gearshift"
+    )
 }
 
 /// `getPotentialNeighbourLocations`: the six sides, and for a cogwheel the

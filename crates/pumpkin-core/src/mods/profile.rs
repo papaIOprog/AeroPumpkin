@@ -1029,6 +1029,11 @@ pub(crate) mod tests {
                     ("powered", "0"),
                 ],
                 &[
+                    ("facing", "east"),
+                    ("axis_along_first", "true"),
+                    ("powered", "0"),
+                ],
+                &[
                     ("facing", "down"),
                     ("axis_along_first", "false"),
                     ("powered", "0"),
@@ -1143,6 +1148,26 @@ pub(crate) mod tests {
                     ("sticky_south", "false"),
                     ("sticky_east", "false"),
                     ("sticky_west", "false"),
+                ],
+            ],
+        ),
+        (
+            "create:andesite_encased_cogwheel",
+            &[
+                &[
+                    ("axis", "y"),
+                    ("top_shaft", "true"),
+                    ("bottom_shaft", "false"),
+                ],
+                &[
+                    ("axis", "z"),
+                    ("top_shaft", "false"),
+                    ("bottom_shaft", "true"),
+                ],
+                &[
+                    ("axis", "z"),
+                    ("top_shaft", "true"),
+                    ("bottom_shaft", "false"),
                 ],
             ],
         ),

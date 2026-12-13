@@ -77,6 +77,7 @@ pub fn register_items(items: &mut ItemRegistry) {
     items.register(kinetics::belt::BeltConnectorItem);
     items.register(kinetics::blocks::CogwheelItem::<false>);
     items.register(kinetics::blocks::CogwheelItem::<true>);
+    items.register(kinetics::blocks::ShaftItem);
     items.register(logistics::chute::ChuteItem);
     items.register(logistics::vault::ItemVaultItem);
     items.register(logistics::package::PackageItem);
@@ -95,6 +96,14 @@ pub fn register_blocks(blocks: &mut crate::block::registry::BlockRegistry) {
     blocks.register(kinetics::blocks::GearshiftBlock);
     blocks.register(kinetics::blocks::GearboxBlock);
     blocks.register(kinetics::blocks::CreativeMotorBlock);
+    blocks.register(kinetics::relays::EncasedCogwheelBlock::<false>);
+    blocks.register(kinetics::relays::EncasedCogwheelBlock::<true>);
+    blocks.register(kinetics::relays::ChainDriveBlock::<false>);
+    blocks.register(kinetics::relays::ChainDriveBlock::<true>);
+    blocks.register(kinetics::relays::SpeedControllerBlock);
+    blocks.register(kinetics::relays::GaugeBlock::<false>);
+    blocks.register(kinetics::relays::GaugeBlock::<true>);
+    blocks.register(kinetics::relays::SequencedGearshiftBlock);
     blocks.register(kinetics::drill::DrillBlock);
     blocks.register(kinetics::saw::SawBlock);
     blocks.register(kinetics::turntable::TurntableBlock);

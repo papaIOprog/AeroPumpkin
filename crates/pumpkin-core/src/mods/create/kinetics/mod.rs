@@ -14,6 +14,7 @@ pub mod chain_conveyor;
 pub mod crusher;
 pub mod drill;
 pub mod processing;
+pub mod relays;
 pub mod rotation;
 pub mod saw;
 pub mod turntable;
@@ -21,7 +22,7 @@ pub mod turntable;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use pumpkin_data::BlockDirection;
+use pumpkin_data::{BlockDirection, BlockStateId};
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_nbt::tag::NbtTag;
 use pumpkin_util::math::position::BlockPos;
@@ -43,8 +44,20 @@ const MAX_FLICKER_SCORE: u32 = 128;
 /// `GearshiftBlock.tick`'s re-attachment: a tick later, before all.
 const REATTACH_DELAY: u8 = 1;
 
-/// What a `KineticBlockEntity` remembers: how fast it turns and where it
-/// gets that from, and what its network gives and costs.
+/// `KineticBlockEntity.convertToLinear`: blocks a tick per RPM.
+pub(crate) const fn convert_to_linear(speed: f32) -> f32 {
+    speed / 512.0
+}
+
+/// `KineticBlockEntity.convertToAngular`: degrees a tick per RPM.
+pub(crate) const fn convert_to_angular(speed: f32) -> f32 {
+    speed * 360.0 / 60.0 / 20.0
+}
+
+/// What a `KineticBlockEntity` remembers.
+///
+/// How fast it turns and where it gets that from, and what its network
+/// gives and costs.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct KineticData {
     /// `speed`, in RPM; negative the other way round.
@@ -60,6 +73,8 @@ pub struct KineticData {
     pub network_size: i32,
     pub last_stress: f32,
     pub last_capacity: f32,
+    /// `sequenceContext`: what a sequenced gearshift up the line passes on.
+    pub sequence: Option<SequenceContext>,
     /// `updateSpeed`: the block has yet to look for what turns it.
     pub update_speed: bool,
     pub network_dirty: bool,
@@ -69,6 +84,89 @@ pub struct KineticData {
     pub validate: bool,
     /// `initialize` has yet to join the block to its saved network.
     pub unjoined: bool,
+}
+
+/// `C:transmission.sequencer.SequencerInstructions`: what one step of a
+/// sequenced gearshift's programme does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SequencerInstructions {
+    /// `TURN_ANGLE`.
+    TurnAngle,
+    /// `TURN_DISTANCE`.
+    TurnDistance,
+    /// `DELAY`.
+    Delay,
+    /// `AWAIT`.
+    Await,
+    /// `END`.
+    End,
+}
+
+impl SequencerInstructions {
+    /// `needsPropagation`: the instructions whose value goes down the line.
+    const fn needs_propagation(self) -> bool {
+        matches!(self, Self::TurnAngle | Self::TurnDistance)
+    }
+
+    /// `NBTHelper.writeEnum`: the Java name.
+    const fn nbt_name(self) -> &'static str {
+        match self {
+            Self::TurnAngle => "TURN_ANGLE",
+            Self::TurnDistance => "TURN_DISTANCE",
+            Self::Delay => "DELAY",
+            Self::Await => "AWAIT",
+            Self::End => "END",
+        }
+    }
+
+    /// `NBTHelper.readEnum`.
+    fn from_nbt_name(name: &str) -> Option<Self> {
+        Some(match name {
+            "TURN_ANGLE" => Self::TurnAngle,
+            "TURN_DISTANCE" => Self::TurnDistance,
+            "DELAY" => Self::Delay,
+            "AWAIT" => Self::Await,
+            "END" => Self::End,
+            _ => return None,
+        })
+    }
+}
+
+/// What a sequenced gearshift passes down the line.
+///
+/// `SequencedGearshiftBlockEntity.SequenceContext`: the value of its step
+/// by the speed it turned at, so that a bearing, a piston or a carriage
+/// moves just that far at whatever speed it turns.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SequenceContext {
+    pub instruction: SequencerInstructions,
+    pub relative_value: f64,
+}
+
+impl SequenceContext {
+    /// `fromGearshift`: `None` for an instruction that does not propagate.
+    #[must_use]
+    pub fn from_gearshift(
+        instruction: SequencerInstructions,
+        kinetic_speed: f32,
+        absolute_value: i32,
+    ) -> Option<Self> {
+        instruction.needs_propagation().then(|| Self {
+            instruction,
+            // Java divides an int by a float here.
+            relative_value: if kinetic_speed == 0.0 {
+                0.0
+            } else {
+                f64::from(absolute_value as f32 / kinetic_speed)
+            },
+        })
+    }
+
+    /// `getEffectiveValue`.
+    #[must_use]
+    pub fn effective_value(self, speed_at_target: f32) -> f64 {
+        (self.relative_value * f64::from(speed_at_target)).abs()
+    }
 }
 
 impl Default for KineticData {
@@ -83,6 +181,7 @@ impl Default for KineticData {
             network_size: 0,
             last_stress: 0.0,
             last_capacity: 0.0,
+            sequence: None,
             update_speed: true,
             network_dirty: false,
             flicker_tally: 0,
@@ -142,6 +241,14 @@ pub trait KineticEntity: BlockEntity {
     }
     /// `onSpeedChanged`, for a block that acts on its speed.
     fn speed_changed(&self, _world: &Arc<World>, _previous: f32) {}
+    /// The end of `updateFromNetwork`, for a block that shows what its
+    /// network gives and costs.
+    fn network_updated(&self, _world: &Arc<World>, _entity: &Arc<dyn BlockEntity>) {}
+    /// `copySequenceContextFrom`: whether the block takes the sequence
+    /// what turns it passes on, or keeps the one it set itself.
+    fn copies_sequence(&self) -> bool {
+        true
+    }
 }
 
 /// The kinetic block entity behind `entity`, if it is one.
@@ -270,6 +377,9 @@ fn update_from_network(
         data.over_stressed = over_stressed;
         changed
     };
+    if let Some(kinetic) = of(entity) {
+        kinetic.network_updated(world, entity);
+    }
     if changed {
         on_speed_changed(world, entity, previous);
         world.update_block_entity(entity);
@@ -304,14 +414,20 @@ pub(crate) fn set_source(world: &Arc<World>, entity: &Arc<dyn BlockEntity>, sour
     let source_network = world.get_block_entity(source).and_then(|source| {
         of(&source).map(|_| {
             let data = data(&source);
-            (data.network, speed(&source).unwrap_or(0.0))
+            (data.network, speed(&source).unwrap_or(0.0), data.sequence)
         })
     });
-    let Some((network, source_speed)) = source_network else {
+    let Some((network, source_speed, sequence)) = source_network else {
         remove_source(world, entity);
         return;
     };
-    edit(entity, |data| data.source = Some(*source));
+    let copies_sequence = kinetic.copies_sequence();
+    edit(entity, |data| {
+        data.source = Some(*source);
+        if copies_sequence {
+            data.sequence = sequence;
+        }
+    });
     set_network(world, entity, network);
     // `GeneratingKineticBlockEntity.setSource`: driven by a generator at
     // least as fast as itself, a generator stops asking to make its own
@@ -334,9 +450,25 @@ pub(crate) fn remove_source(world: &Arc<World>, entity: &Arc<dyn BlockEntity>) {
     edit(entity, |data| {
         data.speed = 0.0;
         data.source = None;
+        data.sequence = None;
     });
     set_network(world, entity, None);
     on_speed_changed(world, entity, previous);
+}
+
+/// `SpeedControllerBlockEntity.updateTargetRotation`: the block leaves its
+/// network, forgets what turned it, and looks for what turns it again.
+pub(crate) fn reattach(world: &Arc<World>, entity: &Arc<dyn BlockEntity>) {
+    if let Some(network) = data(entity).network {
+        world
+            .kinetics
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove_member(world, entity, network);
+    }
+    detach(world, &entity.get_position());
+    remove_source(world, entity);
+    attach(world, &entity.get_position());
 }
 
 /// `setNetwork`: the block leaves its old network and joins the new.
@@ -390,6 +522,34 @@ pub fn attach_now(world: &Arc<World>, position: &BlockPos) {
         edit(&entity, |data| data.update_speed = false);
     }
     attach(world, position);
+}
+
+/// `KineticBlock.updateIndirectNeighbourShapes`: a kinetic block whose
+/// state was set to one it does not turn the same way by forgets what
+/// turned it, and looks for it again on the next tick.
+pub fn state_changed(
+    world: &Arc<World>,
+    position: &BlockPos,
+    from: BlockStateId,
+    to: BlockStateId,
+) {
+    if rotation::kinetically_equivalent(from, to) {
+        return;
+    }
+    let Some(entity) = at(world, position) else {
+        return;
+    };
+    edit(&entity, |data| {
+        data.speed = 0.0;
+        data.source = None;
+        data.network = None;
+        data.over_stressed = false;
+        data.capacity = 0.0;
+        data.stress = 0.0;
+        data.last_stress = 0.0;
+        data.last_capacity = 0.0;
+        data.update_speed = true;
+    });
 }
 
 /// `attachKinetics`: `RotationPropagator.handleAdded`.
@@ -688,6 +848,12 @@ pub fn initialize(world: &Arc<World>, entity: &Arc<dyn BlockEntity>) {
 /// the rest, as the client and the chunk keep them.
 pub fn write_nbt(data: &KineticData, nbt: &mut NbtCompound) {
     nbt.put_float("Speed", data.speed);
+    if let Some(sequence) = data.sequence {
+        let mut tag = NbtCompound::new();
+        tag.put_string("Mode", sequence.instruction.nbt_name().to_owned());
+        tag.put_double("Value", sequence.relative_value);
+        nbt.put_compound("Sequence", tag);
+    }
     if data.update_speed {
         nbt.put_bool("NeedsSpeedUpdate", true);
     }
@@ -724,6 +890,14 @@ pub fn read_nbt(nbt: &NbtCompound) -> KineticData {
         source: crate::mods::create::logistics::inventory::read_block_pos(nbt, "Source"),
         ..KineticData::default()
     };
+    if let Some(tag) = nbt.get_compound("Sequence") {
+        data.sequence = tag.get_string("Mode").and_then(|name| {
+            SequencerInstructions::from_nbt_name(name).map(|instruction| SequenceContext {
+                instruction,
+                relative_value: tag.get_double("Value").unwrap_or(0.0),
+            })
+        });
+    }
     if let Some(network) = nbt.get_compound("Network") {
         data.network = network.get_long("Id");
         data.stress = network.get_float("Stress").unwrap_or(0.0);

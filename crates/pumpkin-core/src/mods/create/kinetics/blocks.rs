@@ -21,6 +21,7 @@ use super::breaking::{BreakingBlockEntity, DRILL, SAW, Tool};
 use super::crusher::{
     CONTROLLER, CrushingWheelBlockEntity, CrushingWheelControllerBlockEntity, WHEEL,
 };
+use super::relays;
 use super::rotation::{self, Cog, rotation};
 use super::{self as kinetics, KineticCell, KineticData, KineticEntity};
 use crate::block::blocks::redstone::block_receives_redstone_power;
@@ -58,13 +59,7 @@ const MAX_MOTOR_SPEED: i32 = 256;
 #[must_use]
 pub fn create_block_entity(kind: &str, position: BlockPos) -> Option<Arc<dyn BlockEntity>> {
     match kind {
-        SIMPLE_KINETIC => Some(relay(SIMPLE_KINETIC, position, Relay::Plain)),
-        ENCASED_SHAFT => Some(relay(ENCASED_SHAFT, position, Relay::Plain)),
-        CLUTCH => Some(relay(CLUTCH, position, Relay::Clutch)),
-        GEARSHIFT => Some(relay(GEARSHIFT, position, Relay::Gearshift)),
-        GEARBOX => Some(relay(GEARBOX, position, Relay::Gearbox)),
         MOTOR => Some(Arc::new(CreativeMotorBlockEntity::new(position))),
-        TURNTABLE => Some(relay(TURNTABLE, position, Relay::Plain)),
         DRILL => Some(Arc::new(BreakingBlockEntity::new(Tool::Drill, position))),
         SAW => Some(Arc::new(BreakingBlockEntity::new(
             Tool::Saw(Box::default()),
@@ -120,10 +115,46 @@ pub fn create_block_entity(kind: &str, position: BlockPos) -> Option<Arc<dyn Blo
         super::chain_conveyor::CHAIN_CONVEYOR => Some(Arc::new(
             super::chain_conveyor::ChainConveyorBlockEntity::new(position),
         )),
-        _ => crate::mods::create::logistics::create_block_entity(kind, position)
-            .or_else(|| crate::mods::create::decoration::create_block_entity(kind, position))
-            .or_else(|| crate::mods::create::redstone::create_block_entity(kind, position)),
+        kind => {
+            if let Some(entity) =
+                crate::mods::create::logistics::create_block_entity(kind, position)
+                    .or_else(|| {
+                        crate::mods::create::decoration::create_block_entity(kind, position)
+                    })
+                    .or_else(|| crate::mods::create::redstone::create_block_entity(kind, position))
+            {
+                return Some(entity);
+            }
+            let (kind, relay_kind) = relay_of(kind)?;
+            Some(relay(kind, position, relay_kind))
+        }
     }
+}
+
+/// Which kind of relay the block entity of the type `kind` is, under its
+/// own name; `None` for any other type.
+#[must_use]
+fn relay_of(kind: &str) -> Option<(&'static str, Relay)> {
+    Some(match kind {
+        SIMPLE_KINETIC => (SIMPLE_KINETIC, Relay::Plain),
+        ENCASED_SHAFT => (ENCASED_SHAFT, Relay::Plain),
+        CLUTCH => (CLUTCH, Relay::Clutch),
+        GEARSHIFT => (GEARSHIFT, Relay::Gearshift),
+        GEARBOX => (GEARBOX, Relay::Gearbox),
+        TURNTABLE => (TURNTABLE, Relay::Plain),
+        relays::ENCASED_COGWHEEL => (relays::ENCASED_COGWHEEL, Relay::Plain),
+        relays::ENCASED_LARGE_COGWHEEL => (relays::ENCASED_LARGE_COGWHEEL, Relay::Plain),
+        relays::ADJUSTABLE_CHAIN_GEARSHIFT => {
+            (relays::ADJUSTABLE_CHAIN_GEARSHIFT, Relay::ChainGearshift)
+        }
+        relays::ROTATION_SPEED_CONTROLLER => {
+            (relays::ROTATION_SPEED_CONTROLLER, Relay::SpeedController)
+        }
+        relays::SPEEDOMETER => (relays::SPEEDOMETER, Relay::SpeedGauge),
+        relays::STRESSOMETER => (relays::STRESSOMETER, Relay::StressGauge),
+        relays::SEQUENCED_GEARSHIFT => (relays::SEQUENCED_GEARSHIFT, Relay::Sequencer),
+        _ => return None,
+    })
 }
 
 /// The same from the NBT a chunk or a move kept of it.
@@ -134,13 +165,7 @@ pub fn block_entity_from_nbt(
     position: BlockPos,
 ) -> Option<Arc<dyn BlockEntity>> {
     match kind {
-        SIMPLE_KINETIC => Some(relay_from_nbt(SIMPLE_KINETIC, nbt, position, Relay::Plain)),
-        ENCASED_SHAFT => Some(relay_from_nbt(ENCASED_SHAFT, nbt, position, Relay::Plain)),
-        CLUTCH => Some(relay_from_nbt(CLUTCH, nbt, position, Relay::Clutch)),
-        GEARSHIFT => Some(relay_from_nbt(GEARSHIFT, nbt, position, Relay::Gearshift)),
-        GEARBOX => Some(relay_from_nbt(GEARBOX, nbt, position, Relay::Gearbox)),
         MOTOR => Some(Arc::new(CreativeMotorBlockEntity::read(nbt, position))),
-        TURNTABLE => Some(relay_from_nbt(TURNTABLE, nbt, position, Relay::Plain)),
         DRILL => Some(Arc::new(BreakingBlockEntity::read(
             Tool::Drill,
             nbt,
@@ -213,9 +238,21 @@ pub fn block_entity_from_nbt(
         super::chain_conveyor::CHAIN_CONVEYOR => Some(Arc::new(
             super::chain_conveyor::ChainConveyorBlockEntity::read(nbt, position),
         )),
-        _ => crate::mods::create::logistics::block_entity_from_nbt(kind, nbt, position)
-            .or_else(|| crate::mods::create::decoration::block_entity_from_nbt(kind, nbt, position))
-            .or_else(|| crate::mods::create::redstone::block_entity_from_nbt(kind, nbt, position)),
+        kind => {
+            if let Some(entity) =
+                crate::mods::create::logistics::block_entity_from_nbt(kind, nbt, position)
+                    .or_else(|| {
+                        crate::mods::create::decoration::block_entity_from_nbt(kind, nbt, position)
+                    })
+                    .or_else(|| {
+                        crate::mods::create::redstone::block_entity_from_nbt(kind, nbt, position)
+                    })
+            {
+                return Some(entity);
+            }
+            let (kind, relay_kind) = relay_of(kind)?;
+            Some(relay_from_nbt(kind, nbt, position, relay_kind))
+        }
     }
 }
 
@@ -233,22 +270,33 @@ fn relay_from_nbt(
 }
 
 /// Which kind of relay a [`KineticBlockEntity`] is: a plain shaft or
-/// cogwheel, or one whose two halves may turn apart.
+/// cogwheel, or one whose two halves may turn apart, or one with a setting
+/// or a programme of its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Relay {
+pub(super) enum Relay {
     Plain,
     Clutch,
     Gearshift,
     Gearbox,
+    /// `ChainGearshiftBlockEntity`: turned at a ratio the redstone sets.
+    ChainGearshift,
+    /// `SpeedControllerBlockEntity`: the large cog above turns at its speed.
+    SpeedController,
+    SpeedGauge,
+    StressGauge,
+    /// `SequencedGearshiftBlockEntity`: a programme of steps on redstone.
+    Sequencer,
 }
 
 /// A shaft's, a cogwheel's or a relay's block entity: Create's
 /// `KineticBlockEntity`, and for a relay its `DirectionalShaftHalvesBlockEntity`.
 pub struct KineticBlockEntity {
     kind: &'static str,
-    position: BlockPos,
-    relay: Relay,
+    pub(super) position: BlockPos,
+    pub(super) relay: Relay,
     kinetic: KineticCell,
+    /// What the relays with a setting or a programme keep besides that.
+    pub(super) extra: Mutex<relays::Extra>,
     bracket: Mutex<Option<BlockStateId>>,
     redraw_bracket: AtomicBool,
 }
@@ -260,6 +308,7 @@ impl KineticBlockEntity {
             position,
             relay,
             kinetic: Mutex::new(KineticData::default()),
+            extra: Mutex::new(relays::Extra::default()),
             bracket: Mutex::new(None),
             redraw_bracket: AtomicBool::new(false),
         }
@@ -272,18 +321,22 @@ impl KineticBlockEntity {
         } else {
             None
         };
-        Self {
+        let entity = Self {
             kind,
             position,
             relay,
             kinetic: Mutex::new(kinetics::read_nbt(nbt)),
+            extra: Mutex::new(relays::Extra::default()),
             bracket: Mutex::new(bracket),
             redraw_bracket: AtomicBool::new(false),
-        }
+        };
+        entity.read_extra(nbt);
+        entity
     }
 
     fn write_data(&self, nbt: &mut NbtCompound, client_packet: bool) {
         kinetics::write_nbt(&self.lock(), nbt);
+        self.write_extra(nbt);
         if self.kind == SIMPLE_KINETIC {
             if let Some(bracket) = *self
                 .bracket
@@ -321,8 +374,13 @@ impl KineticEntity for KineticBlockEntity {
         &self.kinetic
     }
 
+    /// `DirectionalShaftHalvesBlockEntity`: the clutch, the gearshift, the
+    /// gearbox and the sequenced gearshift.
     fn halves(&self) -> bool {
-        self.relay != Relay::Plain
+        matches!(
+            self.relay,
+            Relay::Clutch | Relay::Gearshift | Relay::Gearbox | Relay::Sequencer
+        )
     }
 
     /// `GearboxBlockEntity` and `SplitShaftBlockEntity` as
@@ -365,12 +423,39 @@ impl KineticEntity for KineticBlockEntity {
                     1.0
                 }
             }
-            Relay::Plain => 1.0,
+            // `SequencedGearshiftBlockEntity`: the far half turns at the
+            // step's speed.
+            Relay::Sequencer => {
+                if face == source {
+                    1.0
+                } else {
+                    self.sequencer_modifier()
+                }
+            }
+            Relay::Plain
+            | Relay::ChainGearshift
+            | Relay::SpeedController
+            | Relay::SpeedGauge
+            | Relay::StressGauge => 1.0,
         }
     }
 
     fn stress_impact(&self, _world: &Arc<World>, _entity: &Arc<dyn BlockEntity>) -> f32 {
         if self.kind == TURNTABLE { 4.0 } else { 0.0 }
+    }
+
+    fn speed_changed(&self, world: &Arc<World>, previous: f32) {
+        self.relay_speed_changed(world, previous);
+    }
+
+    fn network_updated(&self, world: &Arc<World>, entity: &Arc<dyn BlockEntity>) {
+        self.relay_network_updated(world, entity);
+    }
+
+    /// `SequencedGearshiftBlockEntity.copySequenceContextFrom`: the
+    /// sequencer keeps the sequence its own step set.
+    fn copies_sequence(&self) -> bool {
+        self.relay != Relay::Sequencer
     }
 }
 
@@ -430,8 +515,10 @@ pub(in crate::mods::create) const fn count_down(data: &mut KineticData, reactiva
 }
 
 impl BlockEntity for KineticBlockEntity {
-    /// `tick`: the pass looks at the block when it has something to do.
+    /// `tick`: the relay's own part, then the pass looks at the block when
+    /// it has something to do.
     fn tick(&self, world: &Arc<World>) {
+        self.tick_relay(world);
         if count_down(&mut self.lock(), false) {
             world
                 .kinetics
@@ -670,7 +757,7 @@ impl BlockEntity for CreativeMotorBlockEntity {
 
 /// `RotatedPillarKineticBlock.getPreferredAxis`: the one axis the shafts
 /// beside `position` lie on, when they all share one.
-fn preferred_axis(world: &World, position: &BlockPos) -> Option<Axis> {
+pub(super) fn preferred_axis(world: &World, position: &BlockPos) -> Option<Axis> {
     let mut preferred: Option<Axis> = None;
     for direction in BlockDirection::all() {
         let side = position.offset(direction.to_offset());
@@ -752,7 +839,7 @@ const fn powered_name(powered: bool) -> &'static str {
 /// `RotatedPillarKineticBlock.getStateForPlacement`, as shafts and encased
 /// shafts share it: the axis of the shafts beside the block, or the one
 /// clicked when sneaking, or the way the player looks.
-fn shaft_on(args: &OnPlaceArgs<'_>) -> BlockStateId {
+pub(super) fn shaft_on(args: &OnPlaceArgs<'_>) -> BlockStateId {
     let entity = args.player.get_entity();
     let axis = match preferred_axis(args.world, args.position) {
         Some(axis) if !entity.is_sneaking() => axis,
@@ -798,7 +885,23 @@ impl BlockBehaviour for ShaftBlock {
         kinetics::reset(args.world, args.position);
     }
 
+    /// `ShaftBlock.useItemOn`: a casing encases the shaft, a wrench turns
+    /// it, and a sneaking wrench takes an encased shaft's casing off.
     fn use_with_item(&self, args: UseWithItemArgs<'_>) -> BlockActionResult {
+        if args.block.name == "create:shaft"
+            && let Some(result) = relays::try_encase(&args)
+        {
+            return result;
+        }
+        if wrench::is_wrench(args.item_stack)
+            && args.player.get_entity().is_sneaking()
+            && matches!(
+                args.block.name,
+                "create:andesite_encased_shaft" | "create:brass_encased_shaft"
+            )
+        {
+            return relays::unwrap_wrenched(&args);
+        }
         wrenched(&args)
     }
 }
@@ -806,6 +909,10 @@ impl BlockBehaviour for ShaftBlock {
 /// Create's `CogWheelBlock.getStateForPlacement` by `getAxisForPlacement`:
 /// the axis of the small cog it is placed against, or of the shafts beside
 /// it, or the face clicked when sneaking.
+/// Create's `CogWheelBlock.getStateForPlacement` by `getAxisForPlacement`:
+/// for a large one on a rotation speed controller, across the controller's
+/// shaft; else on the axis of the small cog it is placed against, or of the
+/// shafts beside it, or the face clicked when sneaking.
 fn cog_on(args: &OnPlaceArgs<'_>) -> BlockStateId {
     let entity = args.player.get_entity();
     let axis = if entity.is_sneaking() {
@@ -813,9 +920,23 @@ fn cog_on(args: &OnPlaceArgs<'_>) -> BlockStateId {
     } else {
         let against = args.position.offset(args.direction.opposite().to_offset());
         let (block, state) = args.world.get_block_and_state(&against);
-        rotation(block, state.id)
-            .filter(|rotation| rotation.cog == Cog::Small)
-            .map(|rotation| rotation.axis)
+        let (below_block, below_state) = args.world.get_block_and_state(&args.position.down());
+        let controller_below = rotation(below_block, below_state.id)
+            .filter(|_| args.block.name == "create:large_cogwheel")
+            .filter(|_| below_block.name == "create:rotation_speed_controller");
+        controller_below
+            .map(|below| {
+                if below.axis == Axis::X {
+                    Axis::Z
+                } else {
+                    Axis::X
+                }
+            })
+            .or_else(|| {
+                rotation(block, state.id)
+                    .filter(|rotation| rotation.cog == Cog::Small)
+                    .map(|rotation| rotation.axis)
+            })
             .or_else(|| preferred_axis(args.world, args.position))
             .unwrap_or(args.direction.to_axis())
     };
@@ -830,7 +951,7 @@ fn cog_on(args: &OnPlaceArgs<'_>) -> BlockStateId {
 
 /// `CogWheelBlock.canSurvive` by `isValidCogwheelPosition`: no cogwheel may
 /// sit beside this one off its axis, unless that one lies along the side.
-fn cogs_survive(args: &CanPlaceAtArgs<'_>) -> bool {
+pub(super) fn cogs_survive(args: &CanPlaceAtArgs<'_>) -> bool {
     let Some(world) = args.world else {
         return true;
     };
@@ -882,7 +1003,12 @@ impl BlockBehaviour for CogWheelBlock {
         kinetics::reset(args.world, args.position);
     }
 
+    /// `CogWheelBlock.useItemOn`: a casing encases the cogwheel, else the
+    /// wrench turns it.
     fn use_with_item(&self, args: UseWithItemArgs<'_>) -> BlockActionResult {
+        if let Some(result) = relays::try_encase(&args) {
+            return result;
+        }
         wrenched(&args)
     }
 }
@@ -909,7 +1035,12 @@ impl BlockBehaviour for LargeCogWheelBlock {
         kinetics::reset(args.world, args.position);
     }
 
+    /// `CogWheelBlock.useItemOn`: a casing encases the cogwheel, else the
+    /// wrench turns it.
     fn use_with_item(&self, args: UseWithItemArgs<'_>) -> BlockActionResult {
+        if let Some(result) = relays::try_encase(&args) {
+            return result;
+        }
         wrenched(&args)
     }
 }
@@ -956,89 +1087,80 @@ fn is_replaceable(world: &World, pos: BlockPos) -> bool {
     state.is_air() || state.replaceable()
 }
 
-/// `CogwheelBlockItem.onItemUseFirst`'s target lookup: `LargeCogHelper`,
-/// `SmallCogHelper`, `DiagonalCogHelper` and the integrated-cog helpers.
+/// `CogwheelBlockItem.onItemUseFirst`'s target lookup on any cogwheel,
+/// dedicated or built into another block: `LargeCogHelper`, `SmallCogHelper`
+/// and `DiagonalCogHelper`; then `SpeedControllerBlock.useItemOn`'s, for a
+/// large one held onto the controller.
 fn cogwheel_helper_target(
     world: &World,
     location: BlockPos,
-    face: BlockDirection,
     cursor: Vector3<f32>,
     large_held: bool,
 ) -> Option<(BlockPos, Axis)> {
     let (clicked_block, clicked_state) = world.get_block_and_state(&location);
     let clicked = rotation(clicked_block, clicked_state.id)?;
-    let dedicated = matches!(
-        clicked_block.name,
-        "create:cogwheel" | "create:large_cogwheel"
-    );
-    if dedicated {
-        if hit_on_shaft(clicked.axis, cursor) {
-            return None;
-        }
-        if large_held && clicked.cog == Cog::Large {
-            let side = *ordered_by_distance(cursor, |d| d.to_axis() == clicked.axis).first()?;
-            for dir in ordered_by_distance(cursor, |d| d.to_axis() != clicked.axis) {
-                let new_pos = location.offset(dir.to_offset()).offset(side.to_offset());
-                if is_valid_cogwheel_position(world, new_pos, true, dir.to_axis())
-                    && is_replaceable(world, new_pos)
-                {
-                    return Some((new_pos, dir.to_axis()));
-                }
-            }
-            return None;
-        }
-        if !large_held && clicked.cog == Cog::Small {
-            for dir in ordered_by_distance(cursor, |d| d.to_axis() != clicked.axis) {
-                let new_pos = location.offset(dir.to_offset());
-                if is_valid_cogwheel_position(world, new_pos, false, clicked.axis)
-                    && is_replaceable(world, new_pos)
-                {
-                    return Some((new_pos, clicked.axis));
-                }
-            }
-            return None;
-        }
-        // `DiagonalCogHelper`: small on large or large on small, same axis, diagonal.
-        let closest = *ordered_by_distance(cursor, |d| d.to_axis() != clicked.axis).first()?;
-        for dir in ordered_by_distance(cursor, |d| {
-            d.to_axis() != clicked.axis && d.to_axis() != closest.to_axis()
-        }) {
-            let new_pos = location.offset(dir.to_offset()).offset(closest.to_offset());
-            if is_replaceable(world, new_pos)
-                && is_valid_cogwheel_position(world, new_pos, large_held, clicked.axis)
+    if clicked.cog == Cog::None {
+        return None;
+    }
+    if hit_on_shaft(clicked.axis, cursor) {
+        return None;
+    }
+    // `SmallCogHelper`: a small one on a small one, in line with it.
+    if !large_held && clicked.cog == Cog::Small {
+        for dir in ordered_by_distance(cursor, |d| d.to_axis() != clicked.axis) {
+            let new_pos = location.offset(dir.to_offset());
+            if is_valid_cogwheel_position(world, new_pos, false, clicked.axis)
+                && is_replaceable(world, new_pos)
             {
                 return Some((new_pos, clicked.axis));
             }
         }
         return None;
     }
-    if clicked.cog != Cog::Small || face.to_axis() == clicked.axis {
-        return None;
-    }
-    if large_held {
-        for dir in ordered_by_distance(cursor, |d| {
-            d.to_axis() != face.to_axis() && d.to_axis() != clicked.axis
-        }) {
-            let new_pos = location.offset(face.to_offset()).offset(dir.to_offset());
-            if is_replaceable(world, new_pos) {
-                if !is_valid_cogwheel_position(world, new_pos, true, clicked.axis) {
-                    return None;
-                }
-                return Some((new_pos, clicked.axis));
+    // `LargeCogHelper`: a large one on a large one, across it.
+    if large_held && clicked.cog == Cog::Large {
+        let side = *ordered_by_distance(cursor, |d| d.to_axis() == clicked.axis).first()?;
+        for dir in ordered_by_distance(cursor, |d| d.to_axis() != clicked.axis) {
+            let new_pos = location.offset(dir.to_offset()).offset(side.to_offset());
+            if is_valid_cogwheel_position(world, new_pos, true, dir.to_axis())
+                && is_replaceable(world, new_pos)
+            {
+                return Some((new_pos, dir.to_axis()));
             }
         }
-    } else {
-        for dir in ordered_by_distance(cursor, |d| d.to_axis() != clicked.axis) {
-            let new_pos = location.offset(dir.to_offset());
-            if is_replaceable(world, new_pos) {
-                if !is_valid_cogwheel_position(world, new_pos, false, clicked.axis) {
-                    return None;
-                }
-                return Some((new_pos, clicked.axis));
-            }
+        return None;
+    }
+    // `DiagonalCogHelper`: small on large or large on small, same axis, diagonal.
+    let closest = *ordered_by_distance(cursor, |d| d.to_axis() != clicked.axis).first()?;
+    for dir in ordered_by_distance(cursor, |d| {
+        d.to_axis() != clicked.axis && d.to_axis() != closest.to_axis()
+    }) {
+        let new_pos = location.offset(dir.to_offset()).offset(closest.to_offset());
+        if is_replaceable(world, new_pos)
+            && is_valid_cogwheel_position(world, new_pos, large_held, clicked.axis)
+        {
+            return Some((new_pos, clicked.axis));
         }
     }
     None
+}
+
+/// `SpeedControllerBlock.PlacementHelper.getOffset`: a large cogwheel held
+/// onto the controller goes on top of it, across its shaft.
+fn large_cog_on_controller(world: &World, location: BlockPos) -> Option<(BlockPos, Axis)> {
+    let (block, state) = world.get_block_and_state(&location);
+    if block.name != "create:rotation_speed_controller" {
+        return None;
+    }
+    let controller = rotation(block, state.id)?;
+    let new_pos = location.up();
+    let new_axis = if controller.axis == Axis::X {
+        Axis::Z
+    } else {
+        Axis::X
+    };
+    (is_valid_cogwheel_position(world, new_pos, true, new_axis) && is_replaceable(world, new_pos))
+        .then_some((new_pos, new_axis))
 }
 
 /// Create's `CogwheelBlockItem`: right-clicking an existing cogwheel places a
@@ -1065,7 +1187,7 @@ impl<const LARGE: bool> ItemBehaviour for CogwheelItem<LARGE> {
         item: &mut ItemStack,
         player: &Player,
         location: BlockPos,
-        face: BlockDirection,
+        _face: BlockDirection,
         cursor_pos: Vector3<f32>,
         _block: &Block,
         _server: &crate::server::Server,
@@ -1074,48 +1196,146 @@ impl<const LARGE: bool> ItemBehaviour for CogwheelItem<LARGE> {
             return BlockActionResult::Pass;
         }
         let world = player.world();
+        let on_controller = || {
+            LARGE
+                .then(|| large_cog_on_controller(&world, location))
+                .flatten()
+        };
         let Some((new_pos, new_axis)) =
-            cogwheel_helper_target(&world, location, face, cursor_pos, LARGE)
+            cogwheel_helper_target(&world, location, cursor_pos, LARGE).or_else(on_controller)
         else {
             return BlockActionResult::Pass;
         };
-        if !world.is_in_build_limit(new_pos) || world.is_in_spawn_protection(player, &new_pos) {
-            return BlockActionResult::Pass;
-        }
         let Some(placed_block) = Block::from_item_id(item.item.id) else {
             return BlockActionResult::Pass;
         };
-        let new_state_id = with(
+        let state = with(
             placed_block,
             placed_block.default_state.id,
             "axis",
             axis_name(new_axis),
         )
         .unwrap_or(placed_block.default_state.id);
-        let new_state = BlockState::from_id(new_state_id);
-        for shape in new_state.get_block_collision_shapes_at(&new_pos) {
-            if !world.get_entities_at_box(&shape.at_pos(new_pos)).is_empty() {
-                return BlockActionResult::Pass;
-            }
-        }
-        world.set_block_state(&new_pos, new_state_id, BlockFlags::NOTIFY_ALL);
-        kinetics::reset(&world, &new_pos);
-        world.play_sound_fine(
-            Sound::BlockWoodPlace,
-            SoundCategory::Blocks,
-            &new_pos.to_centered_f64(),
-            1.0,
-            0.8,
-        );
-        if player.gamemode.load() != GameMode::Creative {
-            item.decrement(1);
-        }
-        BlockActionResult::Success
+        place_by_helper(&world, player, item, new_pos, state, Sound::BlockWoodPlace)
     }
 
     fn as_any(&self) -> &dyn Any {
         self
     }
+}
+
+/// `IPlacementHelper.placeInWorld`: the block goes where a placement helper
+/// pointed, with its sound, and one leaves the hand unless in creative.
+pub(super) fn place_by_helper(
+    world: &Arc<World>,
+    player: &Player,
+    item: &mut ItemStack,
+    new_pos: BlockPos,
+    state: BlockStateId,
+    sound: Sound,
+) -> BlockActionResult {
+    if !world.is_in_build_limit(new_pos) || world.is_in_spawn_protection(player, &new_pos) {
+        return BlockActionResult::Pass;
+    }
+    for shape in BlockState::from_id(state).get_block_collision_shapes_at(&new_pos) {
+        if !world.get_entities_at_box(&shape.at_pos(new_pos)).is_empty() {
+            return BlockActionResult::Pass;
+        }
+    }
+    world.set_block_state(&new_pos, state, BlockFlags::NOTIFY_ALL);
+    kinetics::reset(world, &new_pos);
+    world.play_sound_fine(
+        sound,
+        SoundCategory::Blocks,
+        &new_pos.to_centered_f64(),
+        1.0,
+        0.8,
+    );
+    if player.gamemode.load() != GameMode::Creative {
+        item.decrement(1);
+    }
+    BlockActionResult::Success
+}
+
+/// `CEquipment.placementAssistRange`.
+const PLACEMENT_ASSIST_RANGE: i32 = 12;
+
+/// Create's shaft item: a shaft in hand on a shaft goes on at the end of
+/// its line, as `ShaftBlock.PlacementHelper` on `PoleHelper` has it.
+pub struct ShaftItem;
+
+impl ItemMetadata for ShaftItem {
+    fn ids() -> Box<[u16]> {
+        crate::mods::ported_items("create", &["create:shaft"])
+    }
+}
+
+impl ItemBehaviour for ShaftItem {
+    fn use_on_block(
+        &self,
+        item: &mut ItemStack,
+        player: &Player,
+        location: BlockPos,
+        _face: BlockDirection,
+        cursor_pos: Vector3<f32>,
+        _block: &Block,
+        _server: &crate::server::Server,
+    ) -> BlockActionResult {
+        if !player.may_build() || player.get_entity().is_sneaking() {
+            return BlockActionResult::Pass;
+        }
+        let world = player.world();
+        let Some((new_pos, state)) = shaft_helper_target(&world, location, cursor_pos) else {
+            return BlockActionResult::Pass;
+        };
+        place_by_helper(&world, player, item, new_pos, state, Sound::BlockStonePlace)
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+}
+
+/// Whether the block at `pos` is a shaft along `axis` (`PoleHelper.matchesAxis`).
+fn is_shaft_along(world: &World, pos: &BlockPos, axis: Axis) -> bool {
+    let (block, state) = world.get_block_and_state(pos);
+    block.name == "create:shaft" && rotation(block, state.id).is_some_and(|it| it.axis == axis)
+}
+
+/// `PoleHelper.getOffset`: of the two ways along the shaft's axis, the one
+/// the click is nearer comes first; the new shaft goes past the shafts in a
+/// row that way, within range.
+fn shaft_helper_target(
+    world: &World,
+    location: BlockPos,
+    cursor: Vector3<f32>,
+) -> Option<(BlockPos, BlockStateId)> {
+    let (block, state) = world.get_block_and_state(&location);
+    if block.name != "create:shaft" {
+        return None;
+    }
+    let axis = rotation(block, state.id)?.axis;
+    let shaft = Block::from_registry_key("create:shaft")?;
+    let new_state = with(shaft, shaft.default_state.id, "axis", axis_name(axis))?;
+    for direction in ordered_by_distance(cursor, |d| d.to_axis() == axis) {
+        let mut check = location.offset(direction.to_offset());
+        let mut poles = 0;
+        while is_shaft_along(world, &check, axis) {
+            poles += 1;
+            check = check.offset(direction.to_offset());
+        }
+        if poles >= PLACEMENT_ASSIST_RANGE {
+            continue;
+        }
+        let mut new_pos = location;
+        for _ in 0..=poles {
+            new_pos = new_pos.offset(direction.to_offset());
+        }
+        if is_replaceable(world, new_pos) {
+            return Some((new_pos, new_state));
+        }
+    }
+    None
 }
 
 /// `GearshiftBlock.getStateForPlacement`: a shaft's placement, powered as
@@ -1301,7 +1521,7 @@ impl BlockBehaviour for CreativeMotorBlock {
 
 /// The wrench on a kinetic block: `IWrenchable.onWrenched`, which switches
 /// the block's state the way `switchToBlockState` has it.
-fn wrenched(args: &UseWithItemArgs<'_>) -> BlockActionResult {
+pub(super) fn wrenched(args: &UseWithItemArgs<'_>) -> BlockActionResult {
     if wrench::is_wrench(args.item_stack) {
         wrench::use_on(args)
     } else {
