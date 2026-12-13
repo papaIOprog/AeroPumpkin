@@ -928,6 +928,13 @@ impl EntityBase for ArrowEntity {
                 let pierce = self.pierce_level.load(Ordering::Relaxed);
 
                 let owner_entity = self.owner.get(&world);
+                // Vanilla `AbstractArrow.onHitEntity`: the shooter remembers its target.
+                if let Some(living_owner) = owner_entity
+                    .as_deref()
+                    .and_then(EntityBase::get_living_entity)
+                {
+                    living_owner.set_last_hurt_mob(target.as_ref());
+                }
 
                 self.pierced_entities
                     .write()
