@@ -349,10 +349,11 @@ impl BlockEntity for PropellerBlockEntity {
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .attend(self.position);
         }
+        let was_active = self.active();
         self.update_rotation_speed();
         self.update_hinge(world);
-        if self.active() {
-            // The clients draw the blades by `RotationSpeed`.
+        if was_active || self.active() {
+            // The clients draw the blades by `RotationSpeed` (including the final stop to 0).
             self.tell(world);
         }
     }
@@ -589,6 +590,34 @@ impl PropellerBearingBlockEntity {
         bearing
             .running
             .store(nbt.get_bool("Running").unwrap_or(false), Ordering::Relaxed);
+        *bearing
+            .last_exception
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            super::read_assembly_exception(nbt);
+        if nbt.get_bool("DisassemblySlowdown").unwrap_or(false) {
+            let mut slowdown = Slowdown {
+                countdown: nbt.get_float("CurrentTime").unwrap_or(0.0),
+                max_time: nbt.get_float("DisassemblyTimerTotal").unwrap_or(0.0),
+                symmetry_angle: match nbt.get_int("Symmetry").unwrap_or(0) {
+                    2 => 90.0,
+                    1 => 180.0,
+                    _ => 360.0,
+                },
+                initial_angle: nbt.get_float("InitialSlowdownAngle").unwrap_or(0.0),
+                initial_velocity: nbt.get_float("InitialSlowdownVelocity").unwrap_or(0.0),
+                ..Slowdown::default()
+            };
+            if slowdown.max_time > 0.0 {
+                slowdown.generate_constants();
+                slowdown.clamp_velocity();
+                *bearing
+                    .slowdown
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = slowdown;
+                bearing.slowing_down.store(true, Ordering::Relaxed);
+            }
+        }
         bearing
     }
 
@@ -1110,6 +1139,16 @@ impl BlockEntity for PropellerBearingBlockEntity {
                 self.assemble(world);
             }
         }
+        if self
+            .contraption()
+            .is_some_and(|contraption| contraption.get_entity().is_removed())
+        {
+            *self
+                .contraption
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        }
+        self.update_tilt(world);
         if self.contraption().is_none() {
             if !self.running() {
                 *self
@@ -1124,7 +1163,6 @@ impl BlockEntity for PropellerBearingBlockEntity {
             }
             return;
         }
-        self.update_tilt(world);
         if self.slowing_down.load(Ordering::Relaxed) {
             if self.update_slowdown_speed() {
                 self.disassemble(world);
@@ -1198,6 +1236,12 @@ impl BlockEntity for PropellerBearingBlockEntity {
             nbt.put_float("InitialSlowdownAngle", slowdown.initial_angle);
             nbt.put_float("InitialSlowdownVelocity", slowdown.initial_velocity);
         }
+        let exc = self
+            .last_exception
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        super::write_assembly_exception(nbt, exc.as_deref());
         kinetics::write_nbt(&self.lock_kinetic(), nbt);
     }
 

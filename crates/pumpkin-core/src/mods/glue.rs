@@ -51,7 +51,9 @@ impl GlueKind {
 pub struct GlueEntity {
     entity: Entity,
     kind: GlueKind,
-    size: Mutex<Vector3<f64>>,
+    /// Relative `[from_x, from_y, from_z, to_x, to_y, to_z]` around `entity.pos`
+    /// (`SuperGlueEntity.addAdditionalSaveData` / `readAdditionalSaveData`).
+    rel_bounds: Mutex<[f64; 6]>,
 }
 
 impl GlueEntity {
@@ -59,14 +61,21 @@ impl GlueEntity {
     /// max_y, max_z`) into the world, if the profile knows the glue.
     pub fn spawn(world: &Arc<World>, kind: GlueKind, bounds: [f64; 6]) -> Option<Arc<Self>> {
         let entity_type = kind.entity_type()?;
-        let entity = Entity::new(Arc::clone(world), Self::centre_of(bounds), entity_type);
+        let centre = Self::centre_of(bounds);
+        let entity = Entity::new(Arc::clone(world), centre, entity_type);
         entity
             .no_physics
             .store(true, std::sync::atomic::Ordering::Relaxed);
+        entity
+            .bounding_box
+            .store(pumpkin_util::math::boundingbox::BoundingBox::new(
+                Vector3::new(bounds[0], bounds[1], bounds[2]),
+                Vector3::new(bounds[3], bounds[4], bounds[5]),
+            ));
         let glue = Arc::new(Self {
             entity,
             kind,
-            size: Mutex::new(Self::size_of(bounds)),
+            rel_bounds: Mutex::new(Self::relative_of(centre, bounds)),
         });
         world.spawn_entity(glue.clone());
         Some(glue)
@@ -81,39 +90,49 @@ impl GlueEntity {
         )
     }
 
-    fn size_of(bounds: [f64; 6]) -> Vector3<f64> {
-        Vector3::new(
-            bounds[3] - bounds[0],
-            bounds[4] - bounds[1],
-            bounds[5] - bounds[2],
-        )
+    fn relative_of(centre: Vector3<f64>, bounds: [f64; 6]) -> [f64; 6] {
+        [
+            bounds[0] - centre.x,
+            bounds[1] - centre.y,
+            bounds[2] - centre.z,
+            bounds[3] - centre.x,
+            bounds[4] - centre.y,
+            bounds[5] - centre.z,
+        ]
     }
 
     /// The box, in world coordinates.
     #[must_use]
     pub fn bounds(&self) -> [f64; 6] {
         let position = self.entity.pos.load();
-        let size = *self
-            .size
+        let rel = *self
+            .rel_bounds
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         [
-            position.x - size.x * 0.5,
-            position.y,
-            position.z - size.z * 0.5,
-            position.x + size.x * 0.5,
-            position.y + size.y,
-            position.z + size.z * 0.5,
+            position.x + rel[0],
+            position.y + rel[1],
+            position.z + rel[2],
+            position.x + rel[3],
+            position.y + rel[4],
+            position.z + rel[5],
         ]
     }
 
     /// Moves the glue to another box: Simulated's `setBounds`.
     pub fn set_bounds(&self, bounds: [f64; 6]) {
+        let centre = Self::centre_of(bounds);
         *self
-            .size
+            .rel_bounds
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Self::size_of(bounds);
-        self.entity.set_pos(Self::centre_of(bounds));
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Self::relative_of(centre, bounds);
+        self.entity.set_pos(centre);
+        self.entity
+            .bounding_box
+            .store(pumpkin_util::math::boundingbox::BoundingBox::new(
+                Vector3::new(bounds[0], bounds[1], bounds[2]),
+                Vector3::new(bounds[3], bounds[4], bounds[5]),
+            ));
     }
 
     /// Which of the two glues this is.
@@ -137,12 +156,12 @@ impl GlueEntity {
         Arc::new(Self {
             entity,
             kind,
-            size: Mutex::new(Vector3::new(0.0, 0.0, 0.0)),
+            rel_bounds: Mutex::new([0.0; 6]),
         })
     }
 
     /// `readAdditionalSaveData`: the box, counted from where the entity
-    /// stands.
+    /// stands (`AABB(from, to).move(position)`).
     fn load(&self, nbt: &NbtCompound) {
         let corner = |key: &str| -> Option<Vector3<f64>> {
             let list = nbt.get_list(key)?;
@@ -153,10 +172,25 @@ impl GlueEntity {
             ))
         };
         if let (Some(from), Some(to)) = (corner("From"), corner("To")) {
+            let rel = [
+                from.x.min(to.x),
+                from.y.min(to.y),
+                from.z.min(to.z),
+                from.x.max(to.x),
+                from.y.max(to.y),
+                from.z.max(to.z),
+            ];
             *self
-                .size
+                .rel_bounds
                 .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = to.sub(&from);
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = rel;
+            let pos = self.entity.pos.load();
+            self.entity
+                .bounding_box
+                .store(pumpkin_util::math::boundingbox::BoundingBox::new(
+                    Vector3::new(pos.x + rel[0], pos.y + rel[1], pos.z + rel[2]),
+                    Vector3::new(pos.x + rel[3], pos.y + rel[4], pos.z + rel[5]),
+                ));
         }
     }
 
@@ -389,7 +423,13 @@ impl EntityBase for GlueEntity {
         self
     }
 
-    fn tick(&self, _caller: &dyn EntityBase, _server: &Server) {}
+    /// `SuperGlueEntity.tick`: discards corrupt zero-size glue entities.
+    fn tick(&self, _caller: &dyn EntityBase, _server: &Server) {
+        let b = self.bounds();
+        if (b[3] - b[0]).abs() <= f64::EPSILON {
+            self.entity.remove();
+        }
+    }
 
     fn is_pushable(&self) -> bool {
         false

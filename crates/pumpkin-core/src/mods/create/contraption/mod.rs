@@ -59,6 +59,34 @@ pub(super) fn holds_contraption(
         || elevator::holds(entity, contraption)
 }
 
+/// `AssemblyException.write`: saves a contraption assembly error as Create's
+/// `LastException` compound (`{ Component: <json> }`).
+pub(super) fn write_assembly_exception(
+    nbt: &mut pumpkin_nbt::compound::NbtCompound,
+    message: Option<&str>,
+) {
+    let Some(message) = message else {
+        return;
+    };
+    let mut exc = pumpkin_nbt::compound::NbtCompound::new();
+    let json = pumpkin_util::serde_json::json!({ "text": message }).to_string();
+    exc.put_string("Component", json);
+    nbt.put_compound("LastException", exc);
+}
+
+/// `AssemblyException.read`: reads `LastException.Component` back as text.
+#[must_use]
+pub(super) fn read_assembly_exception(nbt: &pumpkin_nbt::compound::NbtCompound) -> Option<String> {
+    let exc = nbt.get_compound("LastException")?;
+    let raw = exc.get_string("Component")?;
+    if let Ok(value) = pumpkin_util::serde_json::from_str::<pumpkin_util::serde_json::Value>(raw)
+        && let Some(text) = value.get("text").and_then(|v| v.as_str())
+    {
+        return Some(text.to_owned());
+    }
+    Some(raw.to_owned())
+}
+
 /// `Direction.get3DDataValue`: down 0, up 1, north 2, south 3, west 4,
 /// east 5.
 pub(in crate::mods::create) const fn direction_3d(direction: BlockDirection) -> i32 {

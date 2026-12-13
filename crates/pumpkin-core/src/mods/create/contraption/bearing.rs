@@ -146,17 +146,29 @@ impl MechanicalBearingBlockEntity {
             .mode
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) =
-            RotationMode::from_index(nbt.get_int("ScrollValue").unwrap_or(0));
+            RotationMode::from_index(if windmill {
+                nbt.get_int("ScrollValue").unwrap_or(0).clamp(0, 1)
+            } else {
+                nbt.get_int("ScrollValue").unwrap_or(0)
+            });
         // A running bearing waits for its contraption, an entity that is
         // loaded with its chunk and finds the bearing again.
         bearing
             .running
             .store(nbt.get_bool("Running").unwrap_or(false), Ordering::Relaxed);
+        if windmill && nbt.get_bool("QueueAssembly").unwrap_or(false) {
+            bearing.assemble_next_tick.store(true, Ordering::Relaxed);
+        }
         *bearing
             .last_generated_speed
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) =
             nbt.get_float("LastGenerated").unwrap_or(0.0);
+        *bearing
+            .last_exception
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            super::read_assembly_exception(nbt);
         bearing
     }
 
@@ -452,6 +464,10 @@ impl KineticEntity for MechanicalBearingBlockEntity {
         self.windmill_speed()
     }
 
+    fn is_generator(&self) -> bool {
+        self.windmill
+    }
+
     fn stress_capacity(&self, _world: &Arc<World>, _entity: &Arc<dyn BlockEntity>) -> f32 {
         if self.windmill {
             WINDMILL_CAPACITY
@@ -587,6 +603,12 @@ impl BlockEntity for MechanicalBearingBlockEntity {
         nbt.put_bool("Running", self.running());
         nbt.put_float("Angle", self.angle());
         nbt.put_int("ScrollValue", self.mode().index());
+        let exc = self
+            .last_exception
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        super::write_assembly_exception(nbt, exc.as_deref());
         if self.windmill {
             nbt.put_float(
                 "LastGenerated",
@@ -594,6 +616,10 @@ impl BlockEntity for MechanicalBearingBlockEntity {
                     .last_generated_speed
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner),
+            );
+            nbt.put_bool(
+                "QueueAssembly",
+                self.assemble_next_tick.load(Ordering::Relaxed),
             );
         }
         kinetics::write_nbt(
@@ -676,7 +702,12 @@ fn set_bearing_value(args: &SetValueSettingsArgs<'_>) {
     let Some(bearing) = bearing_of(&bearing) else {
         return;
     };
-    let mode = RotationMode::from_index(args.settings.value);
+    let value = if bearing.windmill {
+        args.settings.value.clamp(0, 1)
+    } else {
+        args.settings.value
+    };
+    let mode = RotationMode::from_index(value);
     *bearing
         .mode
         .lock()

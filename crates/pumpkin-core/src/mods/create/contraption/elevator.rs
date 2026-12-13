@@ -245,7 +245,7 @@ fn refresh_contacts(world: &Arc<World>, coords: ColumnCoords) {
     };
     for y in floors(world, coords) {
         with_contact(world, &coords.contact_at(y), |contact| {
-            contact.note_column(called.then_some(target), active);
+            contact.note_column(world, called.then_some(target), active);
         });
     }
 }
@@ -583,6 +583,27 @@ pub struct ElevatorContactBlockEntity {
     registered: AtomicBool,
 }
 
+/// `DoorControl` enum names, matching Create's `NBTHelper.writeEnum` / `readEnum`.
+const DOOR_CONTROL_NAMES: [&str; 6] = ["ALL", "NORTH", "EAST", "SOUTH", "WEST", "NONE"];
+
+fn door_control_to_str(value: i32) -> &'static str {
+    usize::try_from(value)
+        .ok()
+        .and_then(|idx| DOOR_CONTROL_NAMES.get(idx).copied())
+        .unwrap_or("ALL")
+}
+
+fn door_control_from_nbt(nbt: &NbtCompound) -> i32 {
+    if let Some(name) = nbt.get_string("DoorControl") {
+        return DOOR_CONTROL_NAMES
+            .iter()
+            .position(|known| known.eq_ignore_ascii_case(name))
+            .map_or(0, |idx| idx as i32);
+    }
+    // Legacy Pumpkin saves stored the ordinal as an Int.
+    nbt.get_int("DoorControl").unwrap_or(0).clamp(0, 5)
+}
+
 impl ElevatorContactBlockEntity {
     #[must_use]
     pub const fn new(position: BlockPos) -> Self {
@@ -631,16 +652,24 @@ impl ElevatorContactBlockEntity {
             .unwrap_or_default();
         contact
             .door_control
-            .store(nbt.get_int("DoorControl").unwrap_or(0), Ordering::Relaxed);
+            .store(door_control_from_nbt(nbt), Ordering::Relaxed);
         contact
             .activate
             .store(nbt.get_bool("Activate").unwrap_or(false), Ordering::Relaxed);
+        contact
+            .column_active
+            .store(nbt.get("ColumnActive").is_some(), Ordering::Relaxed);
         // The floor the column was called to, which its first tick brings
         // the column back.
+        let saved_target = nbt.get_int("ColumnTarget");
+        if let Some(target) = saved_target {
+            contact.column_target.store(target, Ordering::Relaxed);
+            contact.column_called.store(true, Ordering::Relaxed);
+        }
         *contact
             .target_from_nbt
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = nbt.get_int("ColumnTarget");
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = saved_target;
         contact
     }
 
@@ -693,13 +722,48 @@ impl ElevatorContactBlockEntity {
     }
 
     /// `markDirty`'s share: what the column knows now.
-    fn note_column(&self, called: Option<i32>, active: bool) {
+    fn note_column(&self, world: &Arc<World>, called: Option<i32>, active: bool) {
         if let Some(target) = called {
             self.column_target.store(target, Ordering::Relaxed);
         }
         self.column_called
             .store(called.is_some(), Ordering::Relaxed);
         self.column_active.store(active, Ordering::Relaxed);
+        self.mark_disk_dirty(world);
+    }
+
+    fn mark_disk_dirty(&self, world: &Arc<World>) {
+        let mut nbt = NbtCompound::new();
+        self.write_internal(&mut nbt);
+        world.add_block_entity_nbt(self.position, &nbt);
+    }
+
+    fn write_data(&self, nbt: &mut NbtCompound, client_packet: bool) {
+        let names = self.names();
+        nbt.put_string("ShortName", names.0);
+        nbt.put_string("LongName", names.1);
+        nbt.put_string(
+            "LastReportedCurrentFloor",
+            self.last_floor
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone(),
+        );
+        // `DoorControlBehaviour.write`: NBTHelper.writeEnum writes a String.
+        nbt.put_string(
+            "DoorControl",
+            door_control_to_str(self.door_control.load(Ordering::Relaxed)).to_owned(),
+        );
+        if client_packet {
+            return;
+        }
+        nbt.put_bool("Activate", self.activate.load(Ordering::Relaxed));
+        if self.column_called.load(Ordering::Relaxed) {
+            nbt.put_int("ColumnTarget", self.column_target.load(Ordering::Relaxed));
+        }
+        if self.column_active.load(Ordering::Relaxed) {
+            nbt.put_bool("ColumnActive", true);
+        }
     }
 
     /// `initialize`: the contact joins its column, and brings it the floor
@@ -761,25 +825,7 @@ impl BlockEntity for ElevatorContactBlockEntity {
     }
 
     fn write_nbt(&self, nbt: &mut NbtCompound) {
-        let names = self.names();
-        nbt.put_string("ShortName", names.0);
-        nbt.put_string("LongName", names.1);
-        nbt.put_string(
-            "LastReportedCurrentFloor",
-            self.last_floor
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .clone(),
-        );
-        // `DoorControlBehaviour.write`.
-        nbt.put_int("DoorControl", self.door_control.load(Ordering::Relaxed));
-        nbt.put_bool("Activate", self.activate.load(Ordering::Relaxed));
-        if self.column_called.load(Ordering::Relaxed) {
-            nbt.put_int("ColumnTarget", self.column_target.load(Ordering::Relaxed));
-        }
-        if self.column_active.load(Ordering::Relaxed) {
-            nbt.put_bool("ColumnActive", true);
-        }
+        self.write_data(nbt, false);
     }
 
     fn from_nbt(nbt: &NbtCompound, position: BlockPos) -> Self
@@ -797,10 +843,11 @@ impl BlockEntity for ElevatorContactBlockEntity {
         self.position
     }
 
-    /// The clients read the same NBT.
+    /// `ElevatorContactBlockEntity.write(..., clientPacket=true)` stops after
+    /// `DoorControl` (server-only `Activate`/`ColumnTarget`/`ColumnActive` stay on disk).
     fn chunk_data_nbt(&self) -> Option<NbtCompound> {
         let mut nbt = NbtCompound::new();
-        self.write_nbt(&mut nbt);
+        self.write_data(&mut nbt, true);
         Some(nbt)
     }
 
@@ -1161,7 +1208,7 @@ impl ElevatorPulleyBlockEntity {
         Self {
             position,
             kinetic: Mutex::new(KineticData::default()),
-            offset: Mutex::new(-1.0),
+            offset: Mutex::new(0.0),
             running: AtomicBool::new(false),
             assemble_next_tick: AtomicBool::new(false),
             needs_contraption: AtomicBool::new(true),
@@ -1200,6 +1247,11 @@ impl ElevatorPulleyBlockEntity {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) =
             nbt.get_float("Offset").unwrap_or(0.0);
+        *pulley
+            .last_exception
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            super::read_assembly_exception(nbt);
         *pulley
             .kinetic
             .lock()
@@ -1422,7 +1474,6 @@ impl ElevatorPulleyBlockEntity {
             .contraption
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Arc::clone(&contraption));
-        self.initial_offset.store(offset, Ordering::Relaxed);
         self.needs_contraption.store(true, Ordering::Relaxed);
         // The column starts with the cabin's own floor called.
         let called = self.position.0.y + elevator.contact_y_offset - 1 - offset;
@@ -1553,6 +1604,7 @@ impl ElevatorPulleyBlockEntity {
         }
         with_contact(world, &pos, |contact| {
             contact.activate.store(true, Ordering::Relaxed);
+            contact.mark_disk_dirty(world);
         });
         schedule_activation(world, &pos, block);
     }
@@ -1648,6 +1700,12 @@ impl BlockEntity for ElevatorPulleyBlockEntity {
         self.waiting_for_speed_change
             .store(false, Ordering::Relaxed);
         contraption.set_arrived(was_arrived);
+        // `SmartBlockEntity.tick` -> `lazyTick` runs every 3 ticks whether
+        // moving or arrived so clients stay synced and chunks stay dirty.
+        if self.sync_countdown.fetch_add(1, Ordering::Relaxed) >= SYNC_TICKS - 1 {
+            self.sync_countdown.store(0, Ordering::Relaxed);
+            self.lazy_tick(world);
+        }
         if !self.arrived.load(Ordering::Relaxed) {
             return;
         }
@@ -1683,11 +1741,6 @@ impl BlockEntity for ElevatorPulleyBlockEntity {
         }
         let position = contraption.position();
         contraption.set_position(position.add(&Vector3::new(0.0, diff, 0.0)));
-        // `lazyTick`, every so many ticks.
-        if self.sync_countdown.fetch_add(1, Ordering::Relaxed) >= SYNC_TICKS - 1 {
-            self.sync_countdown.store(0, Ordering::Relaxed);
-            self.lazy_tick(world);
-        }
     }
 
     /// `write`: the linear actuator's, the pulley's and the kinetics' NBT.
@@ -1699,14 +1752,13 @@ impl BlockEntity for ElevatorPulleyBlockEntity {
             self.waiting_for_speed_change.load(Ordering::Relaxed),
         );
         nbt.put_float("Offset", self.offset());
+        let exc = self
+            .last_exception
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        super::write_assembly_exception(nbt, exc.as_deref());
         kinetics::write_nbt(&self.lock_kinetic(), nbt);
-        // The movement mode box's stored value, `MOVE_PLACE`: which the
-        // pulley acts on is `getMovementMode`'s, never place.
-        nbt.put_int("ScrollValue", 0);
-        nbt.put_bool(
-            "NeedsContraption",
-            self.needs_contraption.load(Ordering::Relaxed),
-        );
     }
 
     fn from_nbt(nbt: &NbtCompound, position: BlockPos) -> Self
@@ -1897,7 +1949,7 @@ pub(crate) fn set_floor(player: &Arc<Player>, data: &[u8]) {
 
 #[cfg(test)]
 mod tests {
-    use super::{approach, numbered};
+    use super::*;
 
     #[test]
     fn floors_without_names_are_numbered_between_the_named_ones() {
@@ -1936,5 +1988,62 @@ mod tests {
             0.0234375
         );
         assert_eq!(approach(-10.0, 0.5, 0.0, 0.0078125, 0.59375), -0.0078125);
+    }
+
+    #[test]
+    fn elevator_contact_saves_door_control_as_string_and_splits_client_nbt() {
+        let mut nbt = NbtCompound::new();
+        nbt.put_string("ShortName", "1F".to_owned());
+        nbt.put_string("LongName", "Lobby".to_owned());
+        nbt.put_string("DoorControl", "EAST".to_owned());
+        nbt.put_bool("Activate", true);
+        nbt.put_int("ColumnTarget", 72);
+        nbt.put_bool("ColumnActive", true);
+
+        let contact = ElevatorContactBlockEntity::read(&nbt, BlockPos::new(0, 64, 0));
+        assert_eq!(contact.door_control.load(Ordering::Relaxed), 2);
+        assert!(contact.column_called.load(Ordering::Relaxed));
+        assert_eq!(contact.column_target.load(Ordering::Relaxed), 72);
+        assert!(contact.column_active.load(Ordering::Relaxed));
+
+        let mut disk = NbtCompound::new();
+        contact.write_nbt(&mut disk);
+        assert_eq!(disk.get_string("DoorControl"), Some("EAST"));
+        assert_eq!(disk.get_int("ColumnTarget"), Some(72));
+        assert_eq!(disk.get_bool("ColumnActive"), Some(true));
+        assert_eq!(disk.get_bool("Activate"), Some(true));
+
+        let client = contact.chunk_data_nbt().unwrap();
+        assert_eq!(client.get_string("DoorControl"), Some("EAST"));
+        assert!(client.get("Activate").is_none());
+        assert!(client.get("ColumnTarget").is_none());
+        assert!(client.get("ColumnActive").is_none());
+
+        // Legacy Pumpkin Int DoorControl still reads cleanly.
+        let mut legacy = NbtCompound::new();
+        legacy.put_int("DoorControl", 5);
+        let from_legacy = ElevatorContactBlockEntity::read(&legacy, BlockPos::new(0, 64, 0));
+        assert_eq!(from_legacy.door_control.load(Ordering::Relaxed), 5);
+    }
+
+    #[test]
+    fn elevator_pulley_disk_nbt_matches_java_create() {
+        let mut nbt = NbtCompound::new();
+        nbt.put_bool("Running", true);
+        nbt.put_float("Offset", 4.5);
+        nbt.put_int("InitialOffset", 0);
+        super::super::write_assembly_exception(&mut nbt, Some("too many blocks"));
+
+        let pulley = ElevatorPulleyBlockEntity::read(&nbt, BlockPos::new(0, 80, 0));
+        let mut disk = NbtCompound::new();
+        pulley.write_nbt(&mut disk);
+        assert_eq!(disk.get_bool("Running"), Some(true));
+        assert_eq!(disk.get_float("Offset"), Some(4.5));
+        assert!(disk.get("ScrollValue").is_none());
+        assert!(disk.get("NeedsContraption").is_none());
+        assert_eq!(
+            super::super::read_assembly_exception(&disk).as_deref(),
+            Some("too many blocks")
+        );
     }
 }

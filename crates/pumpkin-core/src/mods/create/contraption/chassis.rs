@@ -31,8 +31,8 @@ use crate::world::World;
 use crate::world::sublevel::attachment;
 
 pub const CHASSIS: &str = "create:chassis";
-/// `CKinetics.maxChassisRange`.
-pub const MAX_CHASSIS_RANGE: i32 = 5;
+/// `CKinetics.maxChassisRange`: Create's default is 16 (initial range 8).
+pub const MAX_CHASSIS_RANGE: i32 = 16;
 
 /// `ChassisBlockEntity`: the range its chassis reaches, set on its value
 /// box.
@@ -443,7 +443,8 @@ fn set_range_from(args: &SetValueSettingsArgs<'_>) {
     if args.behaviour != 0 {
         return;
     }
-    let value = args.settings.value.clamp(1, MAX_CHASSIS_RANGE);
+    // `ChassisScrollValueBehaviour.setValueSettings`: packet values are 0-based.
+    let value = (args.settings.value + 1).clamp(1, MAX_CHASSIS_RANGE);
     let changes = args
         .world
         .get_block_entity(args.position)
@@ -455,7 +456,17 @@ fn set_range_from(args: &SetValueSettingsArgs<'_>) {
         });
     if changes {
         crate::mods::create::value_settings::feedback_sound(args.world, args.position);
-        set_range(args.world, args.position, value);
+        if args.ctrl_down {
+            set_range(args.world, args.position, value);
+        } else if let Some(entity) = args.world.get_block_entity(args.position)
+            && let Some(chassis) = entity.as_any().downcast_ref::<ChassisBlockEntity>()
+        {
+            *chassis
+                .range
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = value;
+            args.world.update_block_entity(&entity);
+        }
     }
 }
 

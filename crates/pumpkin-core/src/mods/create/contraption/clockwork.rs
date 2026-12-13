@@ -144,6 +144,11 @@ impl ClockworkBearingBlockEntity {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) =
             ClockHands::from_index(nbt.get_int("ScrollValue").unwrap_or(0));
+        *bearing
+            .last_exception
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            super::read_assembly_exception(nbt);
         bearing
     }
 
@@ -363,7 +368,6 @@ impl ClockworkBearingBlockEntity {
         };
         self.set_hand(ClockHand::Hour, Some(hour_entity));
         self.set_hand(ClockHand::Minute, minute);
-        self.failed(world, None);
         *self
             .hour_angle
             .lock()
@@ -373,6 +377,8 @@ impl ClockworkBearingBlockEntity {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = 0.0;
         self.running.store(true, Ordering::Relaxed);
+        // Clear any old exception and broadcast the fresh `Running: true` state.
+        self.failed(world, None);
     }
 
     /// The minute hand: `ClockworkContraption.assembleClockworkAt`, which
@@ -571,6 +577,14 @@ impl BlockEntity for ClockworkBearingBlockEntity {
         if !self.running() {
             return;
         }
+        for hand in [ClockHand::Hour, ClockHand::Minute] {
+            if self
+                .hand(hand)
+                .is_some_and(|contraption| contraption.get_entity().is_removed())
+            {
+                self.set_hand(hand, None);
+            }
+        }
         // The speeds are worked out first: they read the kinetics, and no
         // angle lock is held across that.
         let hour_stalled = self
@@ -637,6 +651,12 @@ impl BlockEntity for ClockworkBearingBlockEntity {
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .index(),
         );
+        let exc = self
+            .last_exception
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        super::write_assembly_exception(nbt, exc.as_deref());
         kinetics::write_nbt(&self.lock_kinetic(), nbt);
     }
 
