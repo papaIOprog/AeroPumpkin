@@ -19,8 +19,8 @@ Ports live in `crates/pumpkin-core/src/mods/create/` (kinetics in `kinetics/`, c
 |:--|--:|--:|--:|--:|--:|
 | Rotational networks | 22 | 22 | 0 | 0 | 0 |
 | Generators | 26 | 21 | 0 | 5 | 0 |
-| Kinetic actors and machines | 17 | 15 | 0 | 2 | 0 |
-| Contraptions | 40 | 9 | 17 | 14 | 0 |
+| Kinetic actors and machines | 17 | 17 | 0 | 0 | 0 |
+| Contraptions | 40 | 38 | 1 | 1 | 0 |
 | Item logistics | 55 | 15 | 0 | 40 | 0 |
 | Fluids | 13 | 0 | 0 | 13 | 0 |
 | Redstone and displays | 35 | 9 | 0 | 26 | 0 |
@@ -29,9 +29,9 @@ Ports live in `crates/pumpkin-core/src/mods/create/` (kinetics in `kinetics/`, c
 | Trains | 8 | 0 | 0 | 8 | 0 |
 | Sails | 17 | 17 | 0 | 0 | 0 |
 | Decoration and materials | 374 | 245 | 0 | 0 | 129 |
-| **All** | **643** | **367** | **18** | **129** | **129** |
+| **All** | **643** | **398** | **2** | **114** | **129** |
 
-So 367 blocks do something, 18 do part of it (the seats on a contraption, and the basin without fluids), 129 are waiting, and 129 are pure static full blocks.
+So 398 blocks do something, 2 do part of it (`mechanical_bearing` without mounted fluid storage, and `basin` without fluids), 114 are waiting, and 129 are pure static full blocks.
 
 ## Rotational networks
 
@@ -68,14 +68,14 @@ The kinetic network is ported (`mods/create/kinetics/`): every block below keeps
 |:--|:--|:--|:--|
 | `turntable` | turned from below, turns whatever stands on it at `3/10` degrees a tick per RPM; a player is turned by their own client | ported | |
 | `mechanical_drill`, `mechanical_saw` | break the block in front while turning and hurt what stands in them; a saw fells the tree it cuts, and upright cuts the items put on it by the `create:cutting` recipes of the profile, going round the matching ones | ported | the recipes come with a dump of the dump tool 1.1.0's Create section (until then it passes a stack on to a belt beyond it, or throws it out); stonecutting on the saw, the drill's cobblestone optimisation, the saw's particles |
-| `deployer` | uses or punches in front (4 SU, `DirectionalAxisKineticBlock`): processes items on belts and depots via `create:deploying`, `create:sandpaper_polishing` and `create:item_application` (honouring `keep_held_item`), applies `create:item_application` onto blocks in world, places blocks into replaceable spaces, attacks/breaks in punch mode, supports filter slot, hand swap, wrench mode toggle and redstone lock | ported | fake-player right-click for arbitrary modded/vanilla items, contraption actor |
+| `deployer` | uses or punches in front (4 SU, `DirectionalAxisKineticBlock`): processes items on belts and depots via `create:deploying`, `create:sandpaper_polishing` and `create:item_application` (honouring `keep_held_item`), applies `create:item_application` onto blocks in world, places blocks into replaceable spaces, attacks/breaks in punch mode, acts on moving contraptions (grabbing from mounted storage, moving wrench toggle and hand swap), supports filter slot, hand swap, wrench mode toggle and redstone lock | ported | fake-player right-click for arbitrary modded/vanilla items |
 | `encased_fan`, `nozzle` | fan (2 SU) builds an `AirCurrent` up to 20 blocks (stopped by solid blocks, passing `create:fan_transparent`), pushes entities, lifts/pulls items in vertical chutes, and splashes/smokes/blasts/haunts dropped items and belt/depot stacks through water/fire/lava/soul catalysts; `nozzle` radiates entity push/pull with line-of-sight ray traces and breaks if its fan leaves | ported | horse-to-skeleton-horse haunting |
 | `cuckoo_clock`, `mysterious_cuckoo_clock` | turned from behind (1 SU), chimes noon (pig) and dusk (creeper) from world day time; the mysterious one triggers a surprise explosion at noon | ported | |
 | `mechanical_press`, `mechanical_mixer`, `millstone` | millstone (4 SU, shaft down + small cog) mills items via `create:milling` from belt/drop/inventory; press (8 SU) presses items in world, on belts and depots via `create:pressing` and compacts items in a basin below via `create:compacting` and 2x2/3x3 shaped compression; mixer (4 SU, small cog, min 30 RPM) mixes `create:mixing` (respecting `HeatCondition`) and shapeless crafting recipes in a basin below | ported | sequenced assembly recipes on press, fluid/potion mixing in mixer |
 | `crushing_wheel`, `crushing_wheel_controller` | a pair of wheels turning against each other; the controller between them draws in what enters, crushes items by the `create:crushing` (else `create:milling`) recipes of the profile, hurts the rest, and hands the results to the belt below and beyond, or throws them out; items passing under a controller on a belt are crushed on the way | ported | the recipes come with a dump of the dump tool 1.1.0's Create section; the crushed damage type and the particles |
 | `mechanical_crafter` | cogwheel-driven crafting grid (2 SU): `Pointing` target chains merge `GroupedItems` across phases, connected input groups share inventory via `ConnectedInput`, supports `create:crafter_slot_cover`, wrench pointing/edge connections, regular shaped/shapeless (mirrored) and `create:mechanical_crafting` recipes, outputting into belts/inventories or ejecting | ported | |
 | `mechanical_arm` | cogwheel-driven arm (floor or ceiling) that selects take/deposit interaction points via `create:s_place_arm` / `create:place_arm`, transfers stacks between depots, belts, chutes, funnels, crushing wheels and vanilla targets with round-robin / forced round-robin / prefer-first selection modes, redstone lock, goggles, held-item retrieval and jukebox dancing | ported | |
-| `gantry_shaft`, `gantry_carriage` | a carriage that rides along shafts | inert | contraptions |
+| `gantry_shaft`, `gantry_carriage` | shaft line (`start`/`middle`/`end`/`single`, chained redstone power): unpowered translates the carriage and its contraption along the shafts (`create:gantry_contraption`, `create:gantry_update`, sequenced distance limit, world/contraption collision); powered relays rotation bidirectionally across the pinion (`gantry_pinion_modifier`) | ported | |
 
 ## Contraptions
 
@@ -85,21 +85,22 @@ A contraption entity is saved in Create's own NBT, with its blocks, their block 
 
 | Blocks | What it does | Status | Needs |
 |:--|:--|:--|:--|
-| `mechanical_bearing` | turned by its network, takes the contraption in front of it into a `create:stationary_contraption` entity turning about the bearing's axis at `3/10` degrees a tick per RPM, running drill, saw, harvester and plough actors (with stall, breaking, tree felling, crop harvest/replant, tilling, and mounted item storage collection/interaction); placed immediately when the network stops or the bearing breaks, at the movement mode the value box sets | partial | roller and deployer actors, passengers on seats, mounted fluid storage, stabilized sub-contraptions |
+| `mechanical_bearing` | turned by its network, takes the contraption in front of it into a `create:stationary_contraption` entity turning about the bearing's axis at `3/10` degrees a tick per RPM, running drill, saw, harvester, plough, roller, deployer and PSI actors (with stall, breaking, tree felling, crop harvest/replant, tilling, paving, mounted item storage, contraption controls and moving seats); placed immediately when the network stops or the bearing breaks, at the movement mode the value box sets | partial | mounted fluid storage, stabilized sub-contraptions |
 | `windmill_bearing` | assembles its sails on an empty-hand click (needs `minimumWindmillSails` = 8 sail blocks) and generates `clamp(sails / 8, 1, 16)` RPM, direction set on its value box; the network turns the contraption | ported | |
 | `clockwork_bearing` | turned by its network, takes the line of blocks in front of it (up to 16) as its hour hand and the run of blocks touching its end as its minute hand (a gap leaves none), two `create:stationary_contraption` entities whose angles follow the world time at `3/10` degrees a tick per RPM; the value box picks the hour hand or both; placed back when the network stops or the bearing breaks | ported | |
-| `mechanical_piston`, `sticky_mechanical_piston`, `piston_extension_pole`, `mechanical_piston_head` | push and pull a line of blocks | inert | contraptions |
-| `rope_pulley`, `rope`, `pulley_magnet` | let a contraption down on a rope and pull it up | inert | contraptions |
+| `mechanical_piston`, `sticky_mechanical_piston`, `piston_extension_pole`, `mechanical_piston_head` | linear actuator (4 SU, `DirectionalAxisKineticBlock`) pushing and pulling up to 64 extension poles and attached blocks in `create:stationary_contraption` (`create:piston`), supporting movement modes, sequenced distance limits, world/contraption collision, slimeball conversion to sticky, cascading pole/head break and piston head dropping `piston_extension_pole` | ported | |
+| `rope_pulley`, `rope`, `pulley_magnet` | vertical linear actuator (4 SU) letting contraptions down and raising them in `create:stationary_contraption` (`create:pulley`), placing `pulley_magnet` + `rope` segments (preserving waterlogging), synchronizing mirror pulleys above the same contraption, movement modes and sequenced distance limits | ported | |
 | `elevator_pulley`, `elevator_contact` | an empty-hand click takes the glued or stuck cabin below the pulley into a `create:stationary_contraption` entity (exactly one sideways `redstone_contact` on it names the column of floor contacts it travels), and the pulley lets it down and draws it up at up to 1.99 blocks a tick, easing into the floor called; a floor is called by powering its contact or from the cabin's controls (`elevator_set_floor`), the column's contacts get numbered as floors (`configure_elevator_contact` names them, `request_floor_list`/`update_elevator_floors` serve the controls), and the contact the cabin stops at powers what stands beside it; a second click puts the cabin back | ported | |
 | `linear_chassis`, `secondary_linear_chassis` | take the blocks in line with them along, as far as their range, from each end slime or glue made sticky | ported | |
 | `radial_chassis` | takes the blocks around it within its range, from each sticky side | ported | |
-| `sticker` | extends towards a block on redstone and takes it along | inert | contraptions |
-| `contraption_controls` | a panel of levers on a contraption | inert | contraptions |
-| `cart_assembler`, `minecart_anchor` | mounted contraptions on minecarts | inert | contraptions, minecarts |
+| `sticker` | redstone rising edge toggles `extended`: attaches to and drags the block in front while extended, non-supportive when retracted, slime bounce when facing up, wrenchable | ported | |
+| `contraption_controls` | toggles filtered (`create:contraption_controlled`) or all actors when clicked stationary, on redstone edge, or on a moving contraption (`create:contraption_actor_toggle`), preserving `Disabled` state across assembly/disassembly | ported | |
+| `cart_assembler`, `minecart_anchor` | mounts over straight rails (`CartAssemblerBlockItem`), assembles/disassembles `create:contraption` (`create:mounted`) onto passing rideable/chest/furnace minecarts according to rail type and redstone power, supports rotation modes, rail swapping and sneak-wrench rail restoration | ported | dual-cart coupling, wrench pickup into `minecart_contraption` item |
 | `mechanical_harvester`, `mechanical_plough` | only act while on a moving contraption: the harvester reaps mature crops (replanting one seed), sugar cane, kelp, bamboo, flowers, grass and leaves into mounted storage; the plough tills dirt/grass/path beneath its sweep into farmland and breaks non-solid blocks (snow, tracks) | ported | Farmers' Delight mushrooms |
-| `mechanical_roller` | only acts while on a moving contraption | inert | contraptions |
-| `portable_storage_interface`, `portable_fluid_interface` | pass items or fluids between a contraption and the world | inert | contraptions, logistics |
-| `*_seat` | a click seats the player, or the mob they lead on a leash, on a `create:seat` entity until they sneak; a mob that can sit lands sitting, a dye recolours the seat | partial | on a moving contraption (the seat mapping packets) |
+| `mechanical_roller` | contraption actor with shared lateral `RollingMode` (tunnel pave / straight fill / wide fill) and block material filter: clears 3-block tunnels ahead and paves or fills embankments beneath from mounted storage | ported | curved train track `TrackPaverV2` paving |
+| `portable_storage_interface` | stalls moving contraptions within 1–2 blocks of an unpowered facing stationary PSI and exposes the contraption's mounted item storages as an `ItemHandler` to chutes, funnels, hoppers and arms, with `psiTimeout` and comparator output | ported | |
+| `portable_fluid_interface` | passes fluids between a contraption and the world | inert | fluids |
+| `*_seat` | a click seats the player, or the mob they lead on a leash, on a `create:seat` entity until they sneak; a mob that can sit lands sitting, a dye recolours the seat; on a moving contraption transfers existing riders onto the contraption, seats clicks via `create:contraption_interact`, syncs `create:contraption_seat_mapping`, auto-dismounts into solid blocks and re-seats on disassembly | ported | |
 
 Aeronautics' propellers are not `create:` blocks and are not counted above; they are tracked here because the propeller bearing is a bearing. They live in `contraption/propeller.rs`, and their physics is handed to the sub-level they stand on by `world/sublevel/propeller.rs`. The physics constants are Aeronautics' server config defaults.
 

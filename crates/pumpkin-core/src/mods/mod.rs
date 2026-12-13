@@ -217,6 +217,7 @@ pub(crate) fn fallback_drop_item(block_name: &str) -> Option<&'static Item> {
         create::kinetics::machines::burner::LIT_BLAZE_BURNER => {
             create::kinetics::machines::burner::EMPTY_BLAZE_BURNER
         }
+        create::contraption::piston::PISTON_HEAD => create::contraption::piston::EXTENSION_POLE,
         _ => return None,
     };
     Item::from_registry_key(item_name)
@@ -267,6 +268,8 @@ pub(crate) fn entity_constructor(
 ) -> Option<fn(crate::entity::Entity) -> EntityBaseRef> {
     match entity_type.resource_name {
         create::contraption::entity::CONTRAPTION_ENTITY
+        | create::contraption::entity::GANTRY_CONTRAPTION_ENTITY
+        | create::contraption::entity::ORIENTED_CONTRAPTION_ENTITY
         | create::contraption::propeller::PROPELLER_CONTRAPTION_ENTITY => Some(|entity| {
             create::contraption::entity::ControlledContraptionEntity::from_entity(entity)
                 as EntityBaseRef

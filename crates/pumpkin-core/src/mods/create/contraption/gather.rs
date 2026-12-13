@@ -26,6 +26,8 @@ use crate::world::sublevel::attachment;
 pub const MAX_BLOCKS_MOVED: usize = 2048;
 /// `CKinetics.maxRopeLength`: the most rope a pulley may let out.
 const MAX_ROPE_LENGTH: i32 = 256;
+/// `CKinetics.maxPistonPoles`: the most extension poles a mechanical piston may carry.
+pub const MAX_PISTON_POLES: i32 = 64;
 
 /// What a search found: the contraption's blocks, the glue entities that
 /// held them together, and the seats among them, in world coordinates.
@@ -34,6 +36,58 @@ pub struct Gathered {
     pub blocks: Vec<Vector3<i32>>,
     pub glue: Vec<i32>,
     pub seats: Vec<Vector3<i32>>,
+}
+
+/// What `PistonContraption.assemble` gathered: the pre-collected poles/head
+/// (already in retracted local coordinates) and the pushed/pulled structure.
+pub struct PistonGathered {
+    pub anchor: BlockPos,
+    pub initial_length: i32,
+    pub extension_length: i32,
+    /// Pre-collected poles and head as `(local_pos, state_id)`.
+    pub poles: Vec<(BlockPos, BlockStateId)>,
+    pub gathered: Gathered,
+}
+
+/// Which world blocks belong to the contraption's controller and must not be
+/// gathered (`Contraption.isAnchoringBlockAt`).
+#[derive(Clone, Copy)]
+enum Anchoring {
+    Single(Vector3<i32>),
+    Piston {
+        piston_pos: Vector3<i32>,
+        orientation: BlockDirection,
+        extension_length: i32,
+    },
+    PulleyColumn {
+        x: i32,
+        z: i32,
+        y_min: i32,
+        y_max: i32,
+    },
+}
+
+impl Anchoring {
+    fn contains(self, at: Vector3<i32>) -> bool {
+        match self {
+            Self::Single(pos) => at == pos,
+            Self::Piston {
+                piston_pos,
+                orientation,
+                extension_length,
+            } => {
+                // `PistonContraption.isAnchoringBlockAt`: piston base and back poles.
+                let diff = at - piston_pos;
+                let step = orientation.opposite().to_offset();
+                let along = diff.x * step.x + diff.y * step.y + diff.z * step.z;
+                let on_line = diff == step * along;
+                on_line && (0..=extension_length).contains(&along)
+            }
+            Self::PulleyColumn { x, z, y_min, y_max } => {
+                at.x == x && at.z == z && (y_min..=y_max).contains(&at.y)
+            }
+        }
+    }
 }
 
 /// `Contraption.searchMovedStructure` for a bearing.
@@ -57,6 +111,257 @@ pub fn search_ignoring<H: std::hash::BuildHasher>(
     world: &Arc<World>,
     anchor: Vector3<i32>,
     anchoring: Vector3<i32>,
+    ignore: &HashSet<Vector3<i32>, H>,
+) -> Result<Option<Gathered>, String> {
+    search_with_anchoring(world, anchor, Anchoring::Single(anchoring), ignore)
+}
+
+/// `PulleyContraption.assemble`: gathers the structure hanging under `anchor`,
+/// excluding the rope column and pulley directly above it.
+pub fn search_pulley(
+    world: &Arc<World>,
+    pulley_pos: BlockPos,
+    initial_offset: i32,
+) -> Result<Option<Gathered>, String> {
+    let anchor = pulley_pos.down_height(initial_offset + 1);
+    let anchoring = Anchoring::PulleyColumn {
+        x: anchor.0.x,
+        z: anchor.0.z,
+        y_min: anchor.0.y + 1,
+        y_max: anchor.0.y + initial_offset + 1,
+    };
+    search_with_anchoring(world, anchor.0, anchoring, &FxHashSet::default())
+}
+
+/// `GantryContraption.assemble`: gathers the carriage at `carriage_pos` and
+/// everything attached to it, excluding the gantry shaft behind it.
+pub fn search_gantry(
+    world: &Arc<World>,
+    carriage_pos: BlockPos,
+    carriage_facing: BlockDirection,
+) -> Result<Option<Gathered>, String> {
+    let shaft_pos = carriage_pos.offset(carriage_facing.opposite().to_offset());
+    search_with_anchoring(
+        world,
+        carriage_pos.0,
+        Anchoring::Single(shaft_pos.0),
+        &FxHashSet::default(),
+    )
+}
+
+/// `MountedContraption.assemble`: gathers the structure above `assembler_pos`,
+/// excluding the cart assembler itself.
+pub fn search_mounted(
+    world: &Arc<World>,
+    assembler_pos: BlockPos,
+) -> Result<Option<Gathered>, String> {
+    search_with_anchoring(
+        world,
+        assembler_pos.up().0,
+        Anchoring::Single(assembler_pos.0),
+        &FxHashSet::default(),
+    )
+}
+
+/// `PistonContraption.assemble`: collects front/back extension poles and head,
+/// builds the pushing/pulling frontier, and gathers attached blocks.
+#[expect(clippy::too_many_lines)]
+pub fn search_piston(
+    world: &Arc<World>,
+    piston_pos: BlockPos,
+    orientation: BlockDirection,
+    retract: bool,
+) -> Result<Option<PistonGathered>, String> {
+    let (piston_block, piston_state) = world.get_block_and_state(&piston_pos);
+    if !is_piston(piston_block) {
+        return Ok(None);
+    }
+    let sticky = piston_block.name == "create:sticky_mechanical_piston";
+    let extended = mods::state_prop(piston_state.id, "state") == Some("extended");
+    let dir_name = crate::mods::create::decoration::direction_name(orientation);
+
+    let Some(pole_block) = Block::from_registry_key("create:piston_extension_pole") else {
+        return Ok(None);
+    };
+    let Some(head_block) = Block::from_registry_key("create:mechanical_piston_head") else {
+        return Ok(None);
+    };
+
+    let mut raw_poles: Vec<(BlockPos, BlockStateId)> = Vec::new();
+    let mut extensions_in_front = 0i32;
+
+    if extended {
+        let mut cursor = piston_pos;
+        loop {
+            let next_pos = cursor.offset(orientation.to_offset());
+            let (next_block, next_state) = world.get_block_and_state(&next_pos);
+            let is_aligned_pole = next_block.name == "create:piston_extension_pole"
+                && facing_of(next_state.id).is_some_and(|f| f.to_axis() == orientation.to_axis());
+            let is_matching_head = next_block.name == "create:mechanical_piston_head"
+                && facing_of(next_state.id) == Some(orientation);
+            if !is_aligned_pole && !is_matching_head {
+                break;
+            }
+            cursor = next_pos;
+            let oriented = crate::mods::create::decoration::set_props(
+                next_block,
+                next_state.id,
+                &[("facing", dir_name)],
+            );
+            raw_poles.push((cursor, oriented));
+            extensions_in_front += 1;
+            if is_matching_head {
+                break;
+            }
+            if extensions_in_front > MAX_PISTON_POLES {
+                return Err("Too many piston extension poles".to_owned());
+            }
+        }
+    }
+
+    if extensions_in_front == 0 {
+        let head_state = crate::mods::create::decoration::set_props(
+            head_block,
+            head_block.default_state.id,
+            &[
+                ("facing", dir_name),
+                ("type", if sticky { "sticky" } else { "normal" }),
+            ],
+        );
+        raw_poles.push((piston_pos, head_state));
+    } else {
+        let pole_state = crate::mods::create::decoration::set_props(
+            pole_block,
+            pole_block.default_state.id,
+            &[("facing", dir_name)],
+        );
+        raw_poles.push((piston_pos, pole_state));
+    }
+
+    let mut extensions_in_back = 0i32;
+    let mut back_cursor = piston_pos;
+    loop {
+        let next_pos = back_cursor.offset(orientation.opposite().to_offset());
+        let (next_block, next_state) = world.get_block_and_state(&next_pos);
+        let is_aligned_pole = next_block.name == "create:piston_extension_pole"
+            && facing_of(next_state.id).is_some_and(|f| f.to_axis() == orientation.to_axis());
+        if !is_aligned_pole {
+            break;
+        }
+        back_cursor = next_pos;
+        let oriented = crate::mods::create::decoration::set_props(
+            next_block,
+            next_state.id,
+            &[("facing", dir_name)],
+        );
+        raw_poles.push((back_cursor, oriented));
+        extensions_in_back += 1;
+        if extensions_in_front + extensions_in_back > MAX_PISTON_POLES {
+            return Err("Too many piston extension poles".to_owned());
+        }
+    }
+
+    let extension_length = extensions_in_back + extensions_in_front;
+    if extension_length == 0 {
+        return Err("No piston extension poles found".to_owned());
+    }
+
+    let anchor = piston_pos.offset(orientation.to_offset());
+    let poles = raw_poles
+        .into_iter()
+        .map(|(pole_pos, state_id)| {
+            let shifted = pole_pos.offset(orientation.to_offset() * -extensions_in_front);
+            (BlockPos(shifted.0 - anchor.0), state_id)
+        })
+        .collect();
+
+    let mut search = Search {
+        world,
+        anchoring: Anchoring::Piston {
+            piston_pos: piston_pos.0,
+            orientation,
+            extension_length,
+        },
+        glue: glue_boxes(world),
+        frontier: VecDeque::new(),
+        visited: FxHashSet::default(),
+        ignore: FxHashSet::default(),
+        gathered: Gathered::default(),
+    };
+
+    // `PistonContraption.addToInitialFrontier`.
+    if !retract || sticky {
+        let move_dir = if retract {
+            orientation.opposite()
+        } else {
+            orientation
+        };
+        for offset in 0..=super::chassis::MAX_CHASSIS_RANGE {
+            if offset == 1 && retract {
+                break;
+            }
+            let current = anchor.offset(orientation.to_offset() * (offset + extensions_in_front));
+            if retract && !world.is_in_build_limit(current) {
+                break;
+            }
+            if !world.level.is_chunk_loaded(&current.chunk_position()) {
+                return Err(format!(
+                    "the contraption reaches an unloaded chunk at {}, {}, {}",
+                    current.0.x, current.0.y, current.0.z
+                ));
+            }
+            let (block, state) = world.get_block_and_state(&current);
+            if !movement_necessary(block, state) {
+                break;
+            }
+            if attachment::brittle(block, state)
+                && !block.has_tag(&tag::Block::MINECRAFT_WOOL_CARPETS)
+            {
+                break;
+            }
+            if block.name == "create:mechanical_piston_head"
+                && facing_of(state.id) == Some(move_dir.opposite())
+            {
+                break;
+            }
+            if !movement_allowed(world, block, state, &current) {
+                if retract {
+                    break;
+                }
+                return Err(format!(
+                    "{} at {}, {}, {} cannot be moved",
+                    block.name, current.0.x, current.0.y, current.0.z
+                ));
+            }
+            if retract && state.piston_behavior == PistonBehavior::PushOnly {
+                break;
+            }
+            search.frontier.push_back(current.0);
+            if attachment::not_supportive(block, state, orientation) {
+                break;
+            }
+        }
+    }
+
+    while let Some(at) = search.frontier.pop_front() {
+        if !search.move_block(at)? {
+            return Ok(None);
+        }
+    }
+
+    Ok(Some(PistonGathered {
+        anchor,
+        initial_length: extensions_in_front,
+        extension_length,
+        poles,
+        gathered: search.gathered,
+    }))
+}
+
+fn search_with_anchoring<H: std::hash::BuildHasher>(
+    world: &Arc<World>,
+    anchor: Vector3<i32>,
+    anchoring: Anchoring,
     ignore: &HashSet<Vector3<i32>, H>,
 ) -> Result<Option<Gathered>, String> {
     let anchor_pos = BlockPos(anchor);
@@ -94,8 +399,8 @@ pub fn search_ignoring<H: std::hash::BuildHasher>(
 /// those `visited`, and what it has `gathered` so far.
 struct Search<'a> {
     world: &'a Arc<World>,
-    /// The bearing, which the contraption never reaches.
-    anchoring: Vector3<i32>,
+    /// The controller / anchoring blocks, which the contraption never takes.
+    anchoring: Anchoring,
     glue: Vec<GlueBox>,
     frontier: VecDeque<Vector3<i32>>,
     visited: FxHashSet<Vector3<i32>>,
@@ -125,7 +430,7 @@ impl Search<'_> {
                 at.x, at.y, at.z
             ));
         }
-        if at == self.anchoring {
+        if self.anchoring.contains(at) {
             return Ok(true);
         }
         let (block, state) = self.world.get_block_and_state(&pos);
@@ -245,6 +550,16 @@ impl Search<'_> {
         {
             self.move_head(pos, state.id, towards);
         }
+        if block.name == "create:gantry_carriage"
+            && let Some(towards) = facing
+        {
+            self.move_gantry_pinion(pos, state.id, towards);
+        }
+        if block.name == "create:gantry_shaft"
+            && let Some(towards) = facing
+        {
+            self.move_gantry_shaft(pos, towards);
+        }
         Ok(true)
     }
 
@@ -254,7 +569,7 @@ impl Search<'_> {
     fn hold_neighbours(&mut self, pos: &BlockPos, block: &Block, state: &BlockState) {
         for offset in BlockDirection::all() {
             let next = BlockPos(pos.0 + offset.to_offset());
-            if next.0 == self.anchoring {
+            if self.anchoring.contains(next.0) {
                 continue;
             }
             let (next_block, next_state) = self.world.get_block_and_state(&next);
@@ -267,7 +582,14 @@ impl Search<'_> {
                 .filter(|glue| glue.holds(*pos, next))
                 .map(|glue| glue.entity_id)
                 .collect::<Vec<_>>();
-            let attached = attachment::attached_towards(next_block, next_state, offset.opposite());
+            let attached = attachment::attached_towards(next_block, next_state, offset.opposite())
+                || super::sticker::attached_towards(
+                    self.world,
+                    next_block,
+                    next_state.id,
+                    &next,
+                    offset.opposite(),
+                );
             let can_stick = !attachment::brittle(next_block, next_state)
                 && (attachment::stuck(block, next_block)
                     || chassis::sticks_to(block, state.id, offset)
@@ -390,6 +712,46 @@ impl Search<'_> {
             self.queue(pos.offset(facing.to_offset()).0);
         }
     }
+
+    /// `Contraption.moveGantryPinion`: takes the block in front of the
+    /// carriage and any coaxial gantry shaft on its two rotation shaft faces.
+    fn move_gantry_pinion(&mut self, pos: &BlockPos, state: BlockStateId, facing: BlockDirection) {
+        self.queue(pos.offset(facing.to_offset()).0);
+        let along_first = mods::state_prop(state, "axis_along_first") == Some("true");
+        let shaft_axis = crate::mods::create::kinetics::rotation::axis_across(facing, along_first);
+        for side in BlockDirection::all() {
+            if side.to_axis() != shaft_axis {
+                continue;
+            }
+            let next = pos.offset(side.to_offset());
+            let (next_block, next_state) = self.world.get_block_and_state(&next);
+            if next_block.name == "create:gantry_shaft"
+                && facing_of(next_state.id).is_some_and(|f| f.to_axis() == shaft_axis)
+            {
+                self.queue(next.0);
+            }
+        }
+    }
+
+    /// `Contraption.moveGantryShaft`: takes adjacent same-facing gantry shafts
+    /// and any gantry carriage mounted onto this shaft.
+    fn move_gantry_shaft(&mut self, pos: &BlockPos, facing: BlockDirection) {
+        for side in BlockDirection::all() {
+            let next = pos.offset(side.to_offset());
+            let (next_block, next_state) = self.world.get_block_and_state(&next);
+            if side.to_axis() == facing.to_axis() {
+                if next_block.name == "create:gantry_shaft"
+                    && facing_of(next_state.id) == Some(facing)
+                {
+                    self.queue(next.0);
+                }
+            } else if next_block.name == "create:gantry_carriage"
+                && facing_of(next_state.id) == Some(side)
+            {
+                self.queue(next.0);
+            }
+        }
+    }
 }
 
 /// `BlockMovementChecks.isMovementAllowed` over Simulated's: what pistons
@@ -410,6 +772,17 @@ fn movement_allowed(world: &Arc<World>, block: &Block, state: &BlockState, pos: 
                 .as_any()
                 .downcast_ref::<super::bearing::MechanicalBearingBlockEntity>()
                 .is_none_or(|bearing| !bearing.running())
+        });
+    }
+    if is_piston(block) && mods::state_prop(state.id, "state") == Some("moving") {
+        return false;
+    }
+    if block.name == "create:rope_pulley" {
+        return world.get_block_entity(pos).is_none_or(|entity| {
+            entity
+                .as_any()
+                .downcast_ref::<super::pulley::PulleyBlockEntity>()
+                .is_none_or(|pulley| !pulley.is_running())
         });
     }
     if block.name == "create:elevator_pulley" {

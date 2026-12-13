@@ -109,7 +109,8 @@ pub fn rotation(block: &Block, state: BlockStateId) -> Option<Rotation> {
         // their shafts.
         | "create:encased_chain_drive"
         | "create:adjustable_chain_gearshift"
-        | "create:rotation_speed_controller" => (Shafts::AlongAxis, Cog::None),
+        | "create:rotation_speed_controller"
+        | "create:rope_pulley" => (Shafts::AlongAxis, Cog::None),
         "create:cogwheel" => (Shafts::AlongAxis, Cog::Small),
         "create:large_cogwheel" => (Shafts::AlongAxis, Cog::Large),
         "create:andesite_encased_cogwheel" | "create:brass_encased_cogwheel" => {
@@ -141,9 +142,9 @@ fn rotation_of_state(block: &Block, state: BlockStateId) -> Option<Rotation> {
     };
     Some(match name {
         "create:creative_motor" => plain(facing?.to_axis(), Shafts::Towards),
-        // `WaterWheelBlock` and `MechanicalPressBlock`: shafts on both faces of
-        // the way they face.
-        "create:water_wheel" | "create:mechanical_press" => {
+        // `WaterWheelBlock`, `MechanicalPressBlock` and `GantryShaftBlock`:
+        // shafts on both faces of the way they face.
+        "create:water_wheel" | "create:mechanical_press" | "create:gantry_shaft" => {
             plain(facing?.to_axis(), Shafts::AlongAxis)
         }
         // The drill, the hand crank and the valve handles, and `BearingBlock`:
@@ -212,9 +213,15 @@ fn rotation_of_state(block: &Block, state: BlockStateId) -> Option<Rotation> {
             shafts: Shafts::None,
             cog: Cog::Small,
         },
-        // `GaugeBlock` and `DeployerBlock`: `DirectionalAxisKineticBlock`,
-        // about the axis across the way they face.
-        "create:speedometer" | "create:stressometer" | "create:deployer" => {
+        // `GaugeBlock`, `DeployerBlock`, `MechanicalPistonBlock` and
+        // `GantryCarriageBlock`: `DirectionalAxisKineticBlock`, about the axis
+        // across the way they face.
+        "create:speedometer"
+        | "create:stressometer"
+        | "create:deployer"
+        | "create:mechanical_piston"
+        | "create:sticky_mechanical_piston"
+        | "create:gantry_carriage" => {
             plain(axis_across(facing?, along_first(state)), Shafts::AlongAxis)
         }
         _ => return None,
@@ -262,7 +269,7 @@ fn along_first(state: BlockStateId) -> bool {
 pub(crate) fn has_horizontal_axis(block: &Block) -> bool {
     matches!(
         block.name,
-        "create:rotation_speed_controller" | "create:sequenced_gearshift"
+        "create:rotation_speed_controller" | "create:sequenced_gearshift" | "create:rope_pulley"
     )
 }
 
@@ -317,9 +324,11 @@ pub fn kinetically_equivalent(from: BlockStateId, to: BlockStateId) -> bool {
         && (rotation(from_block, from).map(|it| it.shafts) != Some(Shafts::EncasedCog)
             || (state_prop(from, "top_shaft") == state_prop(to, "top_shaft")
                 && state_prop(from, "bottom_shaft") == state_prop(to, "bottom_shaft")))
-        // `ChainGearshiftBlock`: and whether it is powered.
-        && (from_block.name != "create:adjustable_chain_gearshift"
-            || state_prop(from, "powered") == state_prop(to, "powered"))
+        // `ChainGearshiftBlock` and `GantryShaftBlock`: and whether powered.
+        && (!matches!(
+            from_block.name,
+            "create:adjustable_chain_gearshift" | "create:gantry_shaft"
+        ) || state_prop(from, "powered") == state_prop(to, "powered"))
 }
 
 /// The `axis`, `part` and `axis_along_first` of a chain drive's state.
@@ -488,6 +497,13 @@ pub fn speed_modifier(
             0.0
         };
     }
+    // `GantryShaftBlockEntity` <-> `GantryCarriageBlockEntity`: rotation
+    // transfers bidirectionally across the pinion when the gantry shaft is powered.
+    if let Some(gantry_mod) =
+        gantry_speed_modifier((from_block, from_state.id), (to_block, to_state.id), diff)
+    {
+        return gantry_mod;
+    }
     if by_axis {
         let to_modifier = axis_modifier(world, to, direction.opposite());
         let to_modifier = if to_modifier == 0.0 {
@@ -538,6 +554,44 @@ pub fn speed_modifier(
         }
     }
     0.0
+}
+
+/// `GantryShaftBlockEntity` <-> `GantryCarriageBlockEntity` custom connection:
+/// returns `Some(modifier)` when `from` and `to` are an attached shaft/carriage
+/// pair (0.0 when the shaft is unpowered, ±1.0 when powered).
+fn gantry_speed_modifier(
+    from: (&Block, BlockStateId),
+    to: (&Block, BlockStateId),
+    diff: Vector3<i32>,
+) -> Option<f32> {
+    if diff.x.abs() + diff.y.abs() + diff.z.abs() != 1 {
+        return None;
+    }
+    let dir = nearest(diff);
+    let (shaft_state, carriage_state, carriage_dir) =
+        if from.0.name == "create:gantry_shaft" && to.0.name == "create:gantry_carriage" {
+            (from.1, to.1, dir)
+        } else if from.0.name == "create:gantry_carriage" && to.0.name == "create:gantry_shaft" {
+            (to.1, from.1, dir.opposite())
+        } else {
+            return None;
+        };
+    if facing(carriage_state) != Some(carriage_dir) {
+        return None;
+    }
+    let shaft_facing = facing(shaft_state)?;
+    if shaft_facing.to_axis() == carriage_dir.to_axis() {
+        return None;
+    }
+    if state_prop(shaft_state, "powered") != Some("true") {
+        return Some(0.0);
+    }
+    Some(
+        crate::mods::create::contraption::gantry::gantry_pinion_modifier(
+            shaft_facing,
+            carriage_dir,
+        ),
+    )
 }
 
 /// `isLargeToLargeGear`: two large cogs on different axes, each one off

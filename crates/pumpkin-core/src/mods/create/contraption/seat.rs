@@ -190,7 +190,7 @@ impl EntityBase for SeatEntity {
 
 /// Every seat entity in the block at `pos`, as `getEntitiesOfClass` finds
 /// them in the block's box.
-fn seats_at(world: &World, pos: &BlockPos) -> Vec<Arc<dyn EntityBase>> {
+pub(super) fn seats_at(world: &World, pos: &BlockPos) -> Vec<Arc<dyn EntityBase>> {
     world
         .entities
         .load()
@@ -230,7 +230,7 @@ pub(in crate::mods::create) fn rides_a_seat(entity: &Arc<dyn EntityBase>) -> boo
 }
 
 /// `SeatBlock.sitDown`: the seat `passenger` rides, and them on it.
-fn sit_down(world: &Arc<World>, pos: BlockPos, passenger: Arc<dyn EntityBase>) {
+pub(super) fn sit_down(world: &Arc<World>, pos: BlockPos, passenger: Arc<dyn EntityBase>) {
     let Some(seat) = SeatEntity::spawn(world, pos) else {
         return;
     };
@@ -240,7 +240,7 @@ fn sit_down(world: &Arc<World>, pos: BlockPos, passenger: Arc<dyn EntityBase>) {
 
 /// `SeatBlock.getLeashed`: a mob the player leads on a leash sits instead
 /// of the player.
-fn leashed(world: &Arc<World>, player: &Arc<Player>) -> Option<Arc<dyn EntityBase>> {
+pub(super) fn leashed(world: &Arc<World>, player: &Arc<Player>) -> Option<Arc<dyn EntityBase>> {
     let player_box = player
         .get_entity()
         .bounding_box
@@ -267,7 +267,7 @@ fn leashed(world: &Arc<World>, player: &Arc<Player>) -> Option<Arc<dyn EntityBas
 
 /// `SeatBlock.canBePickedUp`: a friendly living thing that is not a player,
 /// a shulker, or in `create:ignore_seat`; `seatHostileMobs` is off.
-fn can_be_picked_up(entity: &dyn EntityBase) -> bool {
+pub(super) fn can_be_picked_up(entity: &dyn EntityBase) -> bool {
     let entity_type = entity.get_entity().entity_type;
     entity_type != &EntityType::SHULKER
         && entity.get_player().is_none()

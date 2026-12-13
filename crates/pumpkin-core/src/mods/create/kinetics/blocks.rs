@@ -119,7 +119,8 @@ pub fn create_block_entity(kind: &str, position: BlockPos) -> Option<Arc<dyn Blo
         )),
         kind => {
             if let Some(entity) =
-                crate::mods::create::logistics::create_block_entity(kind, position)
+                crate::mods::create::contraption::create_block_entity(kind, position)
+                    .or_else(|| crate::mods::create::logistics::create_block_entity(kind, position))
                     .or_else(|| {
                         crate::mods::create::decoration::create_block_entity(kind, position)
                     })
@@ -246,7 +247,10 @@ pub fn block_entity_from_nbt(
         )),
         kind => {
             if let Some(entity) =
-                crate::mods::create::logistics::block_entity_from_nbt(kind, nbt, position)
+                crate::mods::create::contraption::block_entity_from_nbt(kind, nbt, position)
+                    .or_else(|| {
+                        crate::mods::create::logistics::block_entity_from_nbt(kind, nbt, position)
+                    })
                     .or_else(|| {
                         crate::mods::create::decoration::block_entity_from_nbt(kind, nbt, position)
                     })
@@ -767,7 +771,7 @@ impl BlockEntity for CreativeMotorBlockEntity {
 
 /// `RotatedPillarKineticBlock.getPreferredAxis`: the one axis the shafts
 /// beside `position` lie on, when they all share one.
-pub(super) fn preferred_axis(world: &World, position: &BlockPos) -> Option<Axis> {
+pub(in crate::mods::create) fn preferred_axis(world: &World, position: &BlockPos) -> Option<Axis> {
     let mut preferred: Option<Axis> = None;
     for direction in BlockDirection::all() {
         let side = position.offset(direction.to_offset());

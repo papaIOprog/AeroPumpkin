@@ -74,8 +74,29 @@ pub(crate) fn brittle(block: &Block, state: &BlockState) -> bool {
 /// Create's `isNotSupportive`: the side of a block that nothing can be glued
 /// or stuck to. A carpet has nothing on its top, and a brittle block nowhere.
 pub(crate) fn not_supportive(block: &Block, state: &BlockState, side: BlockDirection) -> bool {
-    (block.has_tag(&tag::Block::MINECRAFT_WOOL_CARPETS) && side == BlockDirection::Up)
+    if (block.has_tag(&tag::Block::MINECRAFT_WOOL_CARPETS) && side == BlockDirection::Up)
         || brittle(block, state)
+    {
+        return true;
+    }
+    match block.name {
+        // `BlockMovementChecksImpl.isNotSupportiveFallback`:
+        "create:sticker" => {
+            mods::state_prop(state.id, "extended") != Some("true")
+                && crate::mods::simulated::directional_axis::facing(state.id) == Some(side)
+        }
+        "create:piston_extension_pole" | "create:mechanical_piston_head" => {
+            crate::mods::simulated::directional_axis::facing(state.id)
+                .is_some_and(|facing| facing.to_axis() != side.to_axis())
+        }
+        "create:rope_pulley" | "create:cart_assembler" => side == BlockDirection::Down,
+        "create:portable_storage_interface"
+        | "create:mechanical_harvester"
+        | "create:mechanical_plough" => {
+            crate::mods::simulated::directional_axis::facing(state.id) == Some(side)
+        }
+        _ => false,
+    }
 }
 
 fn hanging(block: &Block, state: &BlockState) -> Option<bool> {
@@ -127,7 +148,12 @@ pub(crate) fn attached_towards(
         return crate::mods::simulated::directional_axis::facing(state.id)
             .is_some_and(|facing| facing.to_axis() != direction.to_axis());
     }
-    if block.name == "simulated:spring" {
+    if block.name == "simulated:spring"
+        || matches!(
+            block.name,
+            "create:mechanical_harvester" | "create:mechanical_plough" | "create:mechanical_roller"
+        )
+    {
         return mods::state_prop(state.id, "facing") == Some(direction_name(direction.opposite()));
     }
     let facing = || LadderLikeProperties::from_state_id(state.id).r#facing;

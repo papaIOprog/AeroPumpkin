@@ -15,6 +15,13 @@ impl JavaClient {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
         if let Some(vehicle) = vehicle {
+            // Contraptions are moved by the server/controller, never by a seated passenger.
+            if vehicle
+                .cast_any()
+                .is::<crate::mods::create::contraption::entity::ControlledContraptionEntity>()
+            {
+                return;
+            }
             let vehicle_entity = vehicle.get_entity();
             vehicle_entity.set_pos(pos);
             vehicle_entity.set_rotation(packet.yaw, packet.pitch);

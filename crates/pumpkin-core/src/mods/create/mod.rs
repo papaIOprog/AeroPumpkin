@@ -85,6 +85,7 @@ pub fn register_items(items: &mut ItemRegistry) {
     items.register(logistics::stock_link::LogisticallyLinkedItem);
     items.register(kinetics::arm::ArmItem);
     items.register(kinetics::machines::burner::EmptyBlazeBurnerItem);
+    items.register(contraption::cart::CartAssemblerBlockItem);
     decoration::register_items(items);
 }
 
@@ -139,6 +140,19 @@ pub fn register_blocks(blocks: &mut crate::block::registry::BlockRegistry) {
     blocks.register(contraption::elevator::ElevatorPulleyBlock);
     blocks.register(contraption::elevator::ElevatorContactBlock);
     blocks.register(contraption::elevator::RedstoneContactBlock);
+    blocks.register(contraption::sticker::StickerBlock);
+    blocks.register(contraption::piston::MechanicalPistonBlock);
+    blocks.register(contraption::piston::PistonExtensionPoleBlock);
+    blocks.register(contraption::piston::MechanicalPistonHeadBlock);
+    blocks.register(contraption::pulley::RopePulleyBlock);
+    blocks.register(contraption::pulley::RopeSegmentBlock);
+    blocks.register(contraption::gantry::GantryShaftBlock);
+    blocks.register(contraption::gantry::GantryCarriageBlock);
+    blocks.register(contraption::controls::ContraptionControlsBlock);
+    blocks.register(contraption::psi::PortableStorageInterfaceBlock);
+    blocks.register(contraption::roller::RollerBlock);
+    blocks.register(contraption::cart::CartAssemblerBlock);
+    blocks.register(contraption::cart::MinecartAnchorBlock);
     blocks.register(contraption::actors::AttachedActorBlock);
     blocks.register(contraption::seat::SeatBlock);
     blocks.register(logistics::depot::DepotBlock);

@@ -7,15 +7,23 @@
 
 pub mod actors;
 pub mod bearing;
+pub mod cart;
 pub mod chassis;
 pub mod clockwork;
 pub(crate) mod collider;
+pub mod controls;
 pub mod elevator;
 pub mod entity;
+pub mod gantry;
 pub mod gather;
 mod obb;
+pub mod piston;
 pub mod propeller;
+pub mod psi;
+pub mod pulley;
+pub mod roller;
 pub mod seat;
+pub mod sticker;
 pub mod transform;
 
 use std::sync::Arc;
@@ -23,16 +31,109 @@ use std::sync::Arc;
 use pumpkin_data::block_properties::Axis;
 use pumpkin_data::mods;
 use pumpkin_data::{Block, BlockDirection, BlockState, BlockStateId};
+use pumpkin_nbt::compound::NbtCompound;
+use pumpkin_util::math::position::BlockPos;
 
 use crate::block::entities::BlockEntity;
 use crate::world::World;
 use crate::world::sublevel::attachment;
+
+/// `IControlContraption.MovementMode`: what a linear actuator (piston or rope
+/// pulley) does with its contraption on stopping or reaching an end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MovementMode {
+    /// `MOVE_PLACE`: disassemble wherever it stops.
+    #[default]
+    MovePlace,
+    /// `MOVE_PLACE_RETURNED`: disassemble only back at its initial offset.
+    MovePlaceReturned,
+    /// `MOVE_NEVER_PLACE`: keep the contraption assembled until broken.
+    MoveNeverPlace,
+}
+
+impl MovementMode {
+    #[must_use]
+    pub const fn from_index(index: i32) -> Self {
+        match index {
+            1 => Self::MovePlaceReturned,
+            2 => Self::MoveNeverPlace,
+            _ => Self::MovePlace,
+        }
+    }
+
+    #[must_use]
+    pub const fn index(self) -> i32 {
+        match self {
+            Self::MovePlace => 0,
+            Self::MovePlaceReturned => 1,
+            Self::MoveNeverPlace => 2,
+        }
+    }
+}
+
+/// Creates a contraption block entity of type `kind` at `position`.
+#[must_use]
+pub(crate) fn create_block_entity(kind: &str, position: BlockPos) -> Option<Arc<dyn BlockEntity>> {
+    match kind {
+        sticker::STICKER => Some(Arc::new(sticker::StickerBlockEntity::new(position))),
+        piston::PISTON_BE => Some(Arc::new(piston::MechanicalPistonBlockEntity::new(position))),
+        pulley::ROPE_PULLEY => Some(Arc::new(pulley::PulleyBlockEntity::new(position))),
+        gantry::GANTRY_SHAFT => Some(Arc::new(gantry::GantryShaftBlockEntity::new(position))),
+        gantry::GANTRY_PINION_BE => {
+            Some(Arc::new(gantry::GantryCarriageBlockEntity::new(position)))
+        }
+        controls::CONTRAPTION_CONTROLS => Some(Arc::new(
+            controls::ContraptionControlsBlockEntity::new(position),
+        )),
+        psi::PORTABLE_STORAGE_INTERFACE => Some(Arc::new(
+            psi::PortableItemInterfaceBlockEntity::new(position),
+        )),
+        roller::MECHANICAL_ROLLER => Some(Arc::new(roller::RollerBlockEntity::new(position))),
+        cart::CART_ASSEMBLER => Some(Arc::new(cart::CartAssemblerBlockEntity::new(position))),
+        _ => None,
+    }
+}
+
+/// Loads a contraption block entity of type `kind` from `nbt` at `position`.
+#[must_use]
+pub(crate) fn block_entity_from_nbt(
+    kind: &str,
+    nbt: &NbtCompound,
+    position: BlockPos,
+) -> Option<Arc<dyn BlockEntity>> {
+    match kind {
+        sticker::STICKER => Some(Arc::new(sticker::StickerBlockEntity::new(position))),
+        piston::PISTON_BE => Some(Arc::new(piston::MechanicalPistonBlockEntity::read(
+            nbt, position,
+        ))),
+        pulley::ROPE_PULLEY => Some(Arc::new(pulley::PulleyBlockEntity::read(nbt, position))),
+        gantry::GANTRY_SHAFT => Some(Arc::new(gantry::GantryShaftBlockEntity::read(
+            nbt, position,
+        ))),
+        gantry::GANTRY_PINION_BE => Some(Arc::new(gantry::GantryCarriageBlockEntity::read(
+            nbt, position,
+        ))),
+        controls::CONTRAPTION_CONTROLS => Some(Arc::new(
+            controls::ContraptionControlsBlockEntity::read(nbt, position),
+        )),
+        psi::PORTABLE_STORAGE_INTERFACE => Some(Arc::new(
+            psi::PortableItemInterfaceBlockEntity::read(nbt, position),
+        )),
+        roller::MECHANICAL_ROLLER => Some(Arc::new(roller::RollerBlockEntity::read(nbt, position))),
+        cart::CART_ASSEMBLER => Some(Arc::new(cart::CartAssemblerBlockEntity::read(
+            nbt, position,
+        ))),
+        _ => None,
+    }
+}
 
 /// Whether the block entity can hold a contraption: `IControlContraption`.
 pub(super) fn is_controller(entity: &dyn BlockEntity) -> bool {
     bearing::is_controller(entity)
         || propeller::is_controller(entity)
         || elevator::is_controller(entity)
+        || piston::is_controller(entity)
+        || pulley::is_controller(entity)
 }
 
 /// `IControlContraption.attach`: the controller takes `contraption`, one
@@ -45,11 +146,13 @@ pub(super) fn attach_contraption(
     bearing::attach(world, entity, contraption);
     propeller::attach(world, entity, contraption);
     elevator::attach(world, entity, contraption);
+    piston::attach(world, entity, contraption);
+    pulley::attach(world, entity, contraption);
 }
 
 /// `ControlledContraptionEntity.isController`'s question of the block
-/// entity at `ControllerRelative`: whether it is a bearing or pulley
-/// holding `contraption` (`IBearingBlockEntity.isAttachedTo`).
+/// entity at `ControllerRelative`: whether it is a bearing, piston or pulley
+/// holding `contraption` (`IControlContraption.isAttachedTo`).
 pub(super) fn holds_contraption(
     entity: &dyn BlockEntity,
     contraption: &entity::ControlledContraptionEntity,
@@ -57,6 +160,22 @@ pub(super) fn holds_contraption(
     bearing::holds(entity, contraption)
         || propeller::holds(entity, contraption)
         || elevator::holds(entity, contraption)
+        || piston::holds(entity, contraption)
+        || pulley::holds(entity, contraption)
+}
+
+/// Notifies a contraption's controller when an actor stalls it.
+pub(super) fn on_stall(world: &Arc<World>, entity: &dyn BlockEntity) {
+    let any = entity.as_any();
+    if let Some(b) = any.downcast_ref::<bearing::MechanicalBearingBlockEntity>() {
+        b.on_stall(world);
+    } else if let Some(e) = any.downcast_ref::<elevator::ElevatorPulleyBlockEntity>() {
+        e.on_stall(world);
+    } else if let Some(p) = any.downcast_ref::<piston::MechanicalPistonBlockEntity>() {
+        p.on_stall(world);
+    } else if let Some(p) = any.downcast_ref::<pulley::PulleyBlockEntity>() {
+        p.on_stall(world);
+    }
 }
 
 /// `AssemblyException.write`: saves a contraption assembly error as Create's

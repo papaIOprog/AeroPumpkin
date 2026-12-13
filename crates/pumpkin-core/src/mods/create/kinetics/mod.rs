@@ -393,6 +393,22 @@ pub fn of(entity: &Arc<dyn BlockEntity>) -> Option<&dyn KineticEntity> {
     {
         return Some(pulley);
     }
+    if let Some(piston) =
+        any.downcast_ref::<super::contraption::piston::MechanicalPistonBlockEntity>()
+    {
+        return Some(piston);
+    }
+    if let Some(pulley) = any.downcast_ref::<super::contraption::pulley::PulleyBlockEntity>() {
+        return Some(pulley);
+    }
+    if let Some(shaft) = any.downcast_ref::<super::contraption::gantry::GantryShaftBlockEntity>() {
+        return Some(shaft);
+    }
+    if let Some(carriage) =
+        any.downcast_ref::<super::contraption::gantry::GantryCarriageBlockEntity>()
+    {
+        return Some(carriage);
+    }
     if let Some(arm) = any.downcast_ref::<arm::ArmBlockEntity>() {
         return Some(arm);
     }

@@ -701,7 +701,7 @@ impl DeployerBlockEntity {
     }
 }
 
-fn item_application_recipe(
+pub(in crate::mods::create) fn item_application_recipe(
     target: &pumpkin_data::item::Item,
     held: &pumpkin_data::item::Item,
 ) -> Option<&'static ProcessingRecipe> {

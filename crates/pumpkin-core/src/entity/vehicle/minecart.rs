@@ -149,10 +149,13 @@ impl EntityBase for MinecartEntity {
 
         let mut is_powered_rail = block.id == Block::POWERED_RAIL.id;
         let mut is_activator_rail = block.id == Block::ACTIVATOR_RAIL.id;
+        let mut cart_assembler_shape =
+            crate::mods::create::contraption::cart::rail_shape_for_cart(block, state_id);
         let mut is_on_rails = is_powered_rail
             || is_activator_rail
             || block.id == Block::RAIL.id
-            || block.id == Block::DETECTOR_RAIL.id;
+            || block.id == Block::DETECTOR_RAIL.id
+            || cart_assembler_shape.is_some();
 
         // If not on rails at current Y level, check the block directly below
         if !is_on_rails {
@@ -162,18 +165,32 @@ impl EntityBase for MinecartEntity {
                 block_pos.0.z,
             ));
             let (below_block, below_state_id) = world.get_block_and_state_id(&below_block_pos);
+            let below_assembler_shape = crate::mods::create::contraption::cart::rail_shape_for_cart(
+                below_block,
+                below_state_id,
+            );
             if below_block.id == Block::RAIL.id
                 || below_block.id == Block::POWERED_RAIL.id
                 || below_block.id == Block::DETECTOR_RAIL.id
                 || below_block.id == Block::ACTIVATOR_RAIL.id
+                || below_assembler_shape.is_some()
             {
                 block_pos = below_block_pos;
                 block = below_block;
                 state_id = below_state_id;
                 is_powered_rail = block.id == Block::POWERED_RAIL.id;
                 is_activator_rail = block.id == Block::ACTIVATOR_RAIL.id;
+                cart_assembler_shape = below_assembler_shape;
                 is_on_rails = true;
             }
+        }
+        if cart_assembler_shape.is_some() {
+            let world_arc = self.vehicle.entity.world.load_full();
+            crate::mods::create::contraption::cart::on_minecart_pass(
+                &world_arc,
+                &block_pos,
+                self.vehicle.entity.entity_id,
+            );
         }
 
         if is_powered_rail || is_activator_rail {
@@ -279,20 +296,22 @@ impl EntityBase for MinecartEntity {
             use pumpkin_data::block_properties::RailLikeProperties;
             use pumpkin_data::block_properties::{RailShape, RailShapeStraight};
 
-            let shape = if block.id == Block::RAIL.id {
-                let props = RailLikeProperties::from_state_id(state_id);
-                props.shape
-            } else {
-                let props = PoweredRailLikeProperties::from_state_id(state_id);
-                match props.shape {
-                    RailShapeStraight::NorthSouth => RailShape::NorthSouth,
-                    RailShapeStraight::EastWest => RailShape::EastWest,
-                    RailShapeStraight::AscendingEast => RailShape::AscendingEast,
-                    RailShapeStraight::AscendingWest => RailShape::AscendingWest,
-                    RailShapeStraight::AscendingNorth => RailShape::AscendingNorth,
-                    RailShapeStraight::AscendingSouth => RailShape::AscendingSouth,
+            let shape = cart_assembler_shape.unwrap_or_else(|| {
+                if block.id == Block::RAIL.id {
+                    let props = RailLikeProperties::from_state_id(state_id);
+                    props.shape
+                } else {
+                    let props = PoweredRailLikeProperties::from_state_id(state_id);
+                    match props.shape {
+                        RailShapeStraight::NorthSouth => RailShape::NorthSouth,
+                        RailShapeStraight::EastWest => RailShape::EastWest,
+                        RailShapeStraight::AscendingEast => RailShape::AscendingEast,
+                        RailShapeStraight::AscendingWest => RailShape::AscendingWest,
+                        RailShapeStraight::AscendingNorth => RailShape::AscendingNorth,
+                        RailShapeStraight::AscendingSouth => RailShape::AscendingSouth,
+                    }
                 }
-            };
+            });
 
             let pos = self.vehicle.entity.pos.load();
             let block_center_bottom = Vector3::new(
