@@ -477,7 +477,7 @@ impl FrogportBlockEntity {
             open_counter,
             changed,
             comparator_dirty: AtomicBool::new(false),
-            lazy_counter: AtomicI32::new(0),
+            lazy_counter: AtomicI32::new(LAZY_TICK_RATE - 1),
         }
     }
 
@@ -501,10 +501,19 @@ impl FrogportBlockEntity {
         nbt.get_string("AddressFilter")
             .unwrap_or("")
             .clone_into(&mut state.address_filter);
-        state.accepts_packages = nbt.get_bool("AcceptsPackages").unwrap_or(true);
+        state.accepts_packages = nbt.get_bool("AcceptsPackages").unwrap_or(false);
         state.passive_yaw = nbt.get_float("PlacedYaw").unwrap_or(0.0);
         state.failed_last_export = nbt.get_bool("FailedLastExport").unwrap_or(false);
         state.goggles = nbt.get_bool("Goggles").unwrap_or(false);
+        if let Some(pkg_nbt) = nbt.get_compound("AnimatedPackage")
+            && let Some(pkg) = ItemStack::read_item_stack(pkg_nbt)
+            && !pkg.is_empty()
+        {
+            state.animated_package = pkg;
+            state.currently_depositing = nbt.get_bool("Deposit").unwrap_or(false);
+            state.animating = true;
+            state.animation_progress = 0.0;
+        }
         drop(state);
         port
     }
@@ -534,6 +543,48 @@ impl FrogportBlockEntity {
         if let Some(entity) = world.get_block_entity(&self.position) {
             world.update_block_entity(&entity);
         }
+    }
+
+    /// `FrogportBlockEntity.write`: disk saves omit client-only `OpenCount`
+    /// and never consume the one-shot `Anticipate` trigger.
+    fn write_data(&self, nbt: &mut NbtCompound, client_packet: bool) {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(target) = &state.target {
+            nbt.put_compound("Target", target.write_nbt());
+        }
+        nbt.put_string("AddressFilter", state.address_filter.clone());
+        nbt.put_bool("AcceptsPackages", state.accepts_packages);
+        if client_packet {
+            nbt.put_int("OpenCount", state.open_count);
+        }
+        nbt.put_float("PlacedYaw", state.passive_yaw);
+        if state.animating && !state.animated_package.is_empty() {
+            let mut pkg_nbt = NbtCompound::new();
+            state.animated_package.write_item_stack(&mut pkg_nbt);
+            nbt.put_compound("AnimatedPackage", pkg_nbt);
+            nbt.put_bool("Deposit", state.currently_depositing);
+        }
+        if client_packet && state.send_anticipate {
+            state.send_anticipate = false;
+            nbt.put_bool("Anticipate", true);
+        }
+        if state.failed_last_export {
+            nbt.put_bool("FailedLastExport", true);
+        }
+        if state.goggles {
+            nbt.put_bool("Goggles", true);
+        }
+        drop(state);
+
+        let stacks: Vec<ItemStack> = (0..PORT_SLOTS)
+            .map(|slot| self.inventory.get_stack(slot))
+            .collect();
+        let mut inv_nbt = NbtCompound::new();
+        inventory::write_stacks(&stacks, &mut inv_nbt);
+        nbt.put_compound("Inventory", inv_nbt);
     }
 
     /// `FrogportBlockEntity.sendAnticipate`.
@@ -918,41 +969,7 @@ impl BlockEntity for FrogportBlockEntity {
     }
 
     fn write_nbt(&self, nbt: &mut NbtCompound) {
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(target) = &state.target {
-            nbt.put_compound("Target", target.write_nbt());
-        }
-        nbt.put_string("AddressFilter", state.address_filter.clone());
-        nbt.put_bool("AcceptsPackages", state.accepts_packages);
-        nbt.put_int("OpenCount", state.open_count);
-        nbt.put_float("PlacedYaw", state.passive_yaw);
-        if state.animating && !state.animated_package.is_empty() {
-            let mut pkg_nbt = NbtCompound::new();
-            state.animated_package.write_item_stack(&mut pkg_nbt);
-            nbt.put_compound("AnimatedPackage", pkg_nbt);
-            nbt.put_bool("Deposit", state.currently_depositing);
-        }
-        if state.send_anticipate {
-            state.send_anticipate = false;
-            nbt.put_bool("Anticipate", true);
-        }
-        if state.failed_last_export {
-            nbt.put_bool("FailedLastExport", true);
-        }
-        if state.goggles {
-            nbt.put_bool("Goggles", true);
-        }
-        drop(state);
-
-        let stacks: Vec<ItemStack> = (0..PORT_SLOTS)
-            .map(|slot| self.inventory.get_stack(slot))
-            .collect();
-        let mut inv_nbt = NbtCompound::new();
-        inventory::write_stacks(&stacks, &mut inv_nbt);
-        nbt.put_compound("Inventory", inv_nbt);
+        self.write_data(nbt, false);
     }
 
     fn from_nbt(nbt: &NbtCompound, position: BlockPos) -> Self {
@@ -969,7 +986,7 @@ impl BlockEntity for FrogportBlockEntity {
 
     fn chunk_data_nbt(&self) -> Option<NbtCompound> {
         let mut nbt = NbtCompound::new();
-        self.write_nbt(&mut nbt);
+        self.write_data(&mut nbt, true);
         Some(nbt)
     }
 

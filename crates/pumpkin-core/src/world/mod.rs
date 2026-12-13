@@ -409,6 +409,12 @@ impl World {
             NbtCompound::new()
         };
 
+        if dimension.minecraft_name == Dimension::OVERWORLD.minecraft_name {
+            crate::mods::create::logistics::stock_link::load_saved_data(
+                &level.level_folder.root_folder,
+            );
+        }
+
         // Sub-levels park their blocks in the plotyard, where no terrain is
         // wanted: its chunks load empty instead of being generated.
         let (first, last) = sublevel::SubLevelManager::plotyard_chunks();
@@ -620,6 +626,12 @@ impl World {
             self.save_block_entities(chunk_pos);
         }
 
+        if self.dimension.minecraft_name == Dimension::OVERWORLD.minecraft_name {
+            crate::mods::create::logistics::stock_link::save_saved_data(
+                &self.level.level_folder.root_folder,
+            );
+        }
+
         // Save portal POI to disk
         let save_result = self
             .portal_poi
@@ -647,8 +659,16 @@ impl World {
             if base_entity.is_removed() {
                 continue;
             }
+            // Vanilla `EntitySectionStorage`: a passenger riding a saved vehicle is
+            // written inside its vehicle's `Passengers` list rather than at top level.
+            if base_entity
+                .get_vehicle()
+                .is_some_and(|v| v.get_player().is_none() && !v.get_entity().is_removed())
+            {
+                continue;
+            }
             let mut nbt = NbtCompound::new();
-            entity.write_nbt(&mut nbt);
+            write_entity_with_passengers(entity.as_ref(), &mut nbt, 0);
             groups
                 .entry(base_entity.chunk_pos.load())
                 .or_default()
@@ -696,17 +716,21 @@ impl World {
         };
 
         for block_entity in block_entities {
-            let mut nbt = NbtCompound::new();
-            block_entity.write_internal(&mut nbt);
-            if let Some(custom_data) = self
-                .custom_block_entity_data
-                .get(&block_entity.get_position())
-                && !custom_data.is_empty()
-            {
-                nbt.put_compound("PumpkinCustomData", custom_data.clone());
-            }
-            self.add_block_entity_nbt(block_entity.get_position(), &nbt);
+            self.write_block_entity_to_chunk(&block_entity);
         }
+    }
+
+    fn write_block_entity_to_chunk(&self, block_entity: &Arc<dyn BlockEntity>) {
+        let mut nbt = NbtCompound::new();
+        block_entity.write_internal(&mut nbt);
+        if let Some(custom_data) = self
+            .custom_block_entity_data
+            .get(&block_entity.get_position())
+            && !custom_data.is_empty()
+        {
+            nbt.put_compound("PumpkinCustomData", custom_data.clone());
+        }
+        self.add_block_entity_nbt(block_entity.get_position(), &nbt);
     }
 
     /// Broadcasts an entity status update / event to all players tracking the specified entity,
@@ -1950,8 +1974,17 @@ impl World {
             if self.level.autosave_ticks > 0 && self.level.save_enabled.load(Relaxed) {
                 let autosave = self.level.autosave_ticks as i64;
                 if autosave > 0 && level_time.world_age % autosave == 0 {
-                    self.level.should_save.store(true, Relaxed);
-                    self.level.level_channel.notify();
+                    // Flush live entities, block entities and saved data before
+                    // notifying the chunk writer so autosave matches `/save-all`.
+                    if let Some(server) = self.server.upgrade() {
+                        let world_clone = self.clone();
+                        server.spawn_task(async move {
+                            world_clone.save().await;
+                        });
+                    } else {
+                        self.level.should_save.store(true, Relaxed);
+                        self.level.level_channel.notify();
+                    }
                 }
             }
             (level_time.is_night(), level_time.time_of_day)
@@ -4338,6 +4371,60 @@ impl World {
         sleeping_player_count >= required_sleeping
     }
 
+    /// Vanilla `EntityType.loadEntityRecursive`: restores an entity and any
+    /// nested `Passengers` from chunk NBT and mounts them onto their vehicle.
+    pub(crate) fn load_entity_recursive(
+        self: &Arc<Self>,
+        entity_nbt: &NbtCompound,
+        restoring_player: Option<&Arc<Player>>,
+        depth: u8,
+    ) -> Option<Arc<dyn EntityBase>> {
+        if depth > MAX_PASSENGER_DEPTH {
+            return None;
+        }
+        let Some(id) = entity_nbt.get_string("id") else {
+            debug!("Entity has no ID");
+            return None;
+        };
+        let Some(entity_type) = EntityType::from_name(id.strip_prefix("minecraft:").unwrap_or(id))
+        else {
+            warn!("Entity has no valid Entity Type {id}");
+            return None;
+        };
+
+        // Keep the persisted UUID so the entity keeps its identity across
+        // reloads (matching vanilla); only fall back to a fresh one if missing.
+        let uuid = entity_nbt.get_uuid("UUID").unwrap_or_else(Uuid::new_v4);
+        // Pos is zero since it will be read from nbt.
+        let entity = from_type(entity_type, Vector3::new(0.0, 0.0, 0.0), self, uuid);
+        entity.read_nbt_non_mut(entity_nbt);
+        entity.init_data_tracker();
+
+        let base_entity = entity.get_entity();
+        // Clear velocity so the client does not replay the drop animation;
+        // residual velocity from the original drop is stale data.
+        base_entity.velocity.store(Vector3::default());
+
+        // UUID-dedupes if another watcher already loaded this entity.
+        // Tracker owns pairing (spawn packets + vehicle restore).
+        self.add_entity_silent(entity.clone());
+        if let Some(player) = restoring_player {
+            player.try_restore_vehicle(&entity);
+        }
+
+        if let Some(passengers) = entity_nbt.get_list("Passengers") {
+            for tag in passengers {
+                if let Some(passenger_nbt) = tag.extract_compound()
+                    && let Some(passenger) =
+                        self.load_entity_recursive(passenger_nbt, restoring_player, depth + 1)
+                {
+                    base_entity.add_passenger(entity.clone(), passenger);
+                }
+            }
+        }
+        Some(entity)
+    }
+
     // NOTE: This function doesn't actually await on anything, it just spawns two tokio tasks
     /// IMPORTANT: Chunks have to be non-empty
     fn spawn_world_entity_chunks(self: &Arc<Self>, player: Arc<Player>, chunks: Vec<Vector2<i32>>) {
@@ -4399,37 +4486,7 @@ impl World {
                     );
                     chunk.live.store(true, Relaxed);
                     for entity_nbt in &entity_nbts {
-                        let Some(id) = entity_nbt.get_string("id") else {
-                            debug!("Entity has no ID");
-                            continue;
-                        };
-                        let Some(entity_type) =
-                            EntityType::from_name(id.strip_prefix("minecraft:").unwrap_or(id))
-                        else {
-                            warn!("Entity has no valid Entity Type {id}");
-                            continue;
-                        };
-
-                        // Keep the persisted UUID so the entity keeps its identity
-                        // across reloads (matching vanilla); only fall back to a
-                        // fresh one if it is missing/corrupt.
-                        let uuid = entity_nbt.get_uuid("UUID").unwrap_or_else(Uuid::new_v4);
-                        // Pos is zero since it will be read from nbt.
-                        let entity =
-                            from_type(entity_type, Vector3::new(0.0, 0.0, 0.0), &world, uuid);
-                        entity.read_nbt_non_mut(entity_nbt);
-                        entity.init_data_tracker();
-
-                        let base_entity = entity.get_entity();
-                        // Clear velocity so the client does not replay the drop
-                        // animation; residual velocity from the original drop is
-                        // stale data.
-                        base_entity.velocity.store(Vector3::default());
-
-                        // UUID-dedupes if another watcher already loaded this entity.
-                        // Tracker owns pairing (spawn packets + vehicle restore).
-                        world.add_entity_silent(entity.clone());
-                        player.try_restore_vehicle(&entity);
+                        let _ = world.load_entity_recursive(entity_nbt, Some(&player), 0);
                     }
                 } else {
                     // Already live for other watchers: pair this player now so
@@ -5075,8 +5132,7 @@ impl World {
             entities_to_remove.clear();
             let mut new_entities = (**current_entities).clone();
             new_entities.retain(|entity| {
-                let base_entity = entity.get_entity();
-                let pos = base_entity.chunk_pos.load();
+                let pos = root_chunk_pos(entity);
                 if chunks_set.contains(&pos) {
                     entities_to_remove.push(entity.clone());
                     false
@@ -5093,6 +5149,16 @@ impl World {
         for entity in entities_to_remove {
             self.entity_tracker.remove_entity(entity.as_ref(), self);
             self.spawn_state.load().remove_entity(self, entity.as_ref());
+            // Break the vehicle <-> passenger Arc cycle once unloaded.
+            let base = entity.get_entity();
+            base.passengers
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clear();
+            *base
+                .vehicle
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         }
 
         for chunk_pos in &chunks_set {
@@ -6422,25 +6488,17 @@ impl World {
         let block_pos = block_entity.get_position();
         let chunk_pos = block_pos.chunk_position();
         let block_entity_nbt = block_entity.chunk_data_nbt();
-        let entity_id = block_entity.resource_location().to_string();
 
         if let Some(nbt) = &block_entity_nbt {
             self.tell_block_entity(block_pos, block_entity.get_id(), nbt);
         }
 
+        self.write_block_entity_to_chunk(&block_entity);
+
         self.block_entities
             .entry(chunk_pos)
             .or_default()
             .insert(block_pos, block_entity);
-
-        if let Some(nbt) = block_entity_nbt {
-            let mut full_nbt = nbt;
-            full_nbt.put_string("id", entity_id);
-            full_nbt.put_int("x", block_pos.0.x);
-            full_nbt.put_int("y", block_pos.0.y);
-            full_nbt.put_int("z", block_pos.0.z);
-            self.add_block_entity_nbt(block_pos, &full_nbt);
-        }
 
         self.level.read_chunk_sync(&chunk_pos, |chunk| {
             chunk.mark_dirty(true);
@@ -6509,8 +6567,11 @@ impl World {
                 .block_entities
                 .get(&chunk_pos)
                 .is_some_and(|m| m.contains_key(&pos));
-            if !already_loaded && let Some(entity) = self.get_block_entity(&pos) {
-                self.update_block_entity(&entity);
+            if !already_loaded
+                && let Some(entity) = self.get_block_entity(&pos)
+                && let Some(nbt) = entity.chunk_data_nbt()
+            {
+                self.tell_block_entity(pos, entity.get_id(), &nbt);
             }
         }
     }
@@ -6518,18 +6579,11 @@ impl World {
     pub fn update_block_entity(&self, block_entity: &Arc<dyn BlockEntity>) {
         let block_pos = block_entity.get_position();
         let chunk_pos = block_pos.chunk_position();
-        let block_entity_nbt = block_entity.chunk_data_nbt();
 
-        if let Some(nbt) = &block_entity_nbt {
-            self.tell_block_entity(block_pos, block_entity.get_id(), nbt);
-            let mut full_nbt = nbt.clone();
-            full_nbt.put_string("id", block_entity.resource_location().to_string());
-            let pos = block_entity.get_position();
-            full_nbt.put_int("x", pos.0.x);
-            full_nbt.put_int("y", pos.0.y);
-            full_nbt.put_int("z", pos.0.z);
-            self.add_block_entity_nbt(block_pos, &full_nbt);
+        if let Some(nbt) = block_entity.chunk_data_nbt() {
+            self.tell_block_entity(block_pos, block_entity.get_id(), &nbt);
         }
+        self.write_block_entity_to_chunk(block_entity);
         self.level.read_chunk_sync(&chunk_pos, |chunk| {
             chunk.mark_dirty(true);
         });
@@ -7122,6 +7176,12 @@ impl World {
             self.save_block_entities(chunk_pos);
         }
 
+        if self.dimension.minecraft_name == Dimension::OVERWORLD.minecraft_name {
+            crate::mods::create::logistics::stock_link::save_saved_data(
+                &self.level.level_folder.root_folder,
+            );
+        }
+
         if let Ok(mut portal_poi) = self.portal_poi.try_lock() {
             let _ = portal_poi.save_all();
         }
@@ -7615,6 +7675,52 @@ fn merge_entity_records(data: &mut Vec<NbtCompound>, live: bool, fresh: Vec<NbtC
         }
         data.push(record);
     }
+}
+
+/// Bounds recursive `Passengers` serialization/deserialization against malformed NBT.
+const MAX_PASSENGER_DEPTH: u8 = 8;
+
+/// Vanilla `Entity.saveWithoutId` passenger tail: writes `entity` and any
+/// non-player passengers recursively into `Passengers`.
+fn write_entity_with_passengers(entity: &dyn EntityBase, nbt: &mut NbtCompound, depth: u8) {
+    entity.write_nbt(nbt);
+    if depth >= MAX_PASSENGER_DEPTH {
+        return;
+    }
+    let passengers: Vec<Arc<dyn EntityBase>> = entity
+        .get_entity()
+        .passengers
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    let mut encoded = Vec::new();
+    for passenger in passengers {
+        if passenger.get_player().is_some() || passenger.get_entity().is_removed() {
+            continue;
+        }
+        let mut child = NbtCompound::new();
+        write_entity_with_passengers(passenger.as_ref(), &mut child, depth + 1);
+        encoded.push(pumpkin_nbt::tag::NbtTag::Compound(child));
+    }
+    if !encoded.is_empty() {
+        nbt.put_list("Passengers", encoded);
+    }
+}
+
+/// Chunk of an entity's root non-player vehicle so vehicles and their riders
+/// always unload together.
+fn root_chunk_pos(entity: &Arc<dyn EntityBase>) -> Vector2<i32> {
+    let mut current = Arc::clone(entity);
+    for _ in 0..MAX_PASSENGER_DEPTH {
+        let Some(vehicle) = current.get_entity().get_vehicle() else {
+            break;
+        };
+        if vehicle.get_player().is_some() || vehicle.get_entity().is_removed() {
+            break;
+        }
+        current = vehicle;
+    }
+    current.get_entity().chunk_pos.load()
 }
 
 #[cfg(test)]

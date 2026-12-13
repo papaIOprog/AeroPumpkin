@@ -5,7 +5,7 @@
 
 use std::any::Any;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use pumpkin_data::item_stack::ItemStack;
@@ -117,25 +117,32 @@ pub struct StockTickerBlockEntity {
     position: BlockPos,
     freq_id: Mutex<Uuid>,
     added: AtomicBool,
+    power: AtomicI32,
     state: Mutex<TickerState>,
     payments: Arc<SimpleInventory>,
+    payments_tracker: inventory::VersionedInventoryTracker,
     changed: AtomicBool,
 }
 
 impl StockTickerBlockEntity {
     #[must_use]
     pub fn new(position: BlockPos) -> Self {
+        let payments = Arc::new(SimpleInventory::new(PAYMENT_SLOTS));
+        let payments_tracker = inventory::VersionedInventoryTracker::default();
+        payments_tracker.await_new_version(&inventory::Container(payments.clone()), position);
         Self {
             position,
             freq_id: Mutex::new(Uuid::new_v4()),
             added: AtomicBool::new(false),
+            power: AtomicI32::new(0),
             state: Mutex::new(TickerState {
                 previously_used_address: String::new(),
                 categories: Vec::new(),
                 hidden_categories: HashMap::new(),
                 active_links: 0,
             }),
-            payments: Arc::new(SimpleInventory::new(PAYMENT_SLOTS)),
+            payments,
+            payments_tracker,
             changed: AtomicBool::new(false),
         }
     }
@@ -150,6 +157,8 @@ impl StockTickerBlockEntity {
         }
         be.added
             .store(nbt.get_bool("Added").unwrap_or(false), Ordering::Relaxed);
+        be.power
+            .store(nbt.get_int("Power").unwrap_or(0), Ordering::Relaxed);
         let mut state = be
             .state
             .lock()
@@ -176,6 +185,8 @@ impl StockTickerBlockEntity {
             for (slot, stack) in stacks.into_iter().take(PAYMENT_SLOTS).enumerate() {
                 be.payments.set_stack(slot, stack);
             }
+            be.payments_tracker
+                .await_new_version(&inventory::Container(be.payments.clone()), position);
         }
         for tag in nbt.get_list("HiddenCategories").unwrap_or(&[]) {
             let Some(entry) = tag.extract_compound() else {
@@ -304,10 +315,15 @@ impl StockTickerBlockEntity {
 }
 
 impl BlockEntity for StockTickerBlockEntity {
-    /// The server has nothing to do per tick; the client counts since its
-    /// last stock packet.
+    /// Syncs pending changes, including external `ReceivedPayments` transfers.
     fn tick(&self, world: &Arc<World>) {
-        if self.changed.swap(false, Ordering::Relaxed) {
+        let handler = inventory::Container(self.payments.clone());
+        let payments_changed = !self.payments_tracker.still_waiting(&handler, self.position);
+        if payments_changed {
+            self.payments_tracker
+                .await_new_version(&handler, self.position);
+        }
+        if payments_changed || self.changed.swap(false, Ordering::Relaxed) {
             self.sync(world);
         }
     }
@@ -315,7 +331,7 @@ impl BlockEntity for StockTickerBlockEntity {
     fn write_nbt(&self, nbt: &mut NbtCompound) {
         nbt.put_uuid("Freq", self.freq_id());
         nbt.put_bool("Added", self.added.load(Ordering::Relaxed));
-        nbt.put_int("Power", 0);
+        nbt.put_int("Power", self.power.load(Ordering::Relaxed));
         let state = self
             .state
             .lock()
@@ -693,6 +709,7 @@ fn use_ticker(
             0.2,
             1.0,
         );
+        ticker.sync(world);
         return BlockActionResult::Success;
     }
     if ticker.is_keeper_present(world) {

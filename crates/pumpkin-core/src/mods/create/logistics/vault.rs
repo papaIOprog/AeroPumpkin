@@ -134,7 +134,7 @@ impl ItemVaultBlockEntity {
             position,
             inventory: Mutex::new(vec![ItemStack::EMPTY.clone(); VAULT_CAPACITY]),
             multi: Mutex::new(MultiState {
-                last_known_pos: Some(position),
+                last_known_pos: None,
                 ..MultiState::default()
             }),
             comparator_dirty: AtomicBool::new(false),
@@ -164,15 +164,17 @@ impl ItemVaultBlockEntity {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = MultiState {
             controller,
-            last_known_pos: read_block_pos(nbt, "LastKnownPos").or(Some(position)),
+            last_known_pos: read_block_pos(nbt, "LastKnownPos"),
             radius,
             length,
-            update_connectivity: nbt.get_bool("Uninitialized").unwrap_or(false),
+            update_connectivity: nbt.get("Uninitialized").is_some(),
         };
         if let Some(inv_nbt) = nbt.get_compound("Inventory")
             && let Some(mut loaded) = inventory::read_stacks(inv_nbt)
         {
-            loaded.resize(VAULT_CAPACITY, ItemStack::EMPTY.clone());
+            if loaded.len() < VAULT_CAPACITY {
+                loaded.resize(VAULT_CAPACITY, ItemStack::EMPTY.clone());
+            }
             *vault
                 .inventory
                 .lock()
@@ -444,10 +446,50 @@ impl ItemHandler for CombinedVaultHandler {
     }
 }
 
+impl ItemVaultBlockEntity {
+    fn write_data(&self, nbt: &mut NbtCompound, client_packet: bool) {
+        let state = self.multi();
+        if state.update_connectivity {
+            nbt.put_bool("Uninitialized", true);
+        }
+        if let Some(last) = state.last_known_pos {
+            write_block_pos(last, "LastKnownPos", nbt);
+        }
+        if let Some(controller) = state.controller.filter(|c| *c != self.position) {
+            write_block_pos(controller, "Controller", nbt);
+        } else {
+            nbt.put_int("Size", state.radius);
+            nbt.put_int("Length", state.length);
+        }
+        if client_packet {
+            return;
+        }
+        nbt.put_string("StorageType", "CombinedInv".to_owned());
+        let mut inv_nbt = NbtCompound::new();
+        inventory::write_stacks(
+            &self
+                .inventory
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+            &mut inv_nbt,
+        );
+        nbt.put_compound("Inventory", inv_nbt);
+    }
+
+    /// Marks the chunk dirty without sending inventory packets to clients
+    /// (`ItemVaultBlockEntity.onContentsChanged` calls `blockEntityChanged`,
+    /// not `sendData`).
+    fn mark_contents_dirty(&self, world: &Arc<World>) {
+        let mut nbt = NbtCompound::new();
+        self.write_internal(&mut nbt);
+        world.add_block_entity_nbt(self.position, &nbt);
+    }
+}
+
 impl BlockEntity for ItemVaultBlockEntity {
     fn tick(&self, world: &Arc<World>) {
         if self.changed.swap(false, Ordering::Relaxed) {
-            self.sync(world);
+            self.mark_contents_dirty(world);
         }
         let state = self.multi();
         if let Some(last) = state.last_known_pos {
@@ -473,29 +515,7 @@ impl BlockEntity for ItemVaultBlockEntity {
     }
 
     fn write_nbt(&self, nbt: &mut NbtCompound) {
-        let state = self.multi();
-        if state.update_connectivity {
-            nbt.put_bool("Uninitialized", true);
-        }
-        if let Some(last) = state.last_known_pos {
-            write_block_pos(last, "LastKnownPos", nbt);
-        }
-        if let Some(controller) = state.controller.filter(|c| *c != self.position) {
-            write_block_pos(controller, "Controller", nbt);
-        } else {
-            nbt.put_int("Size", state.radius);
-            nbt.put_int("Length", state.length);
-        }
-        nbt.put_string("StorageType", "CombinedInv".to_owned());
-        let mut inv_nbt = NbtCompound::new();
-        inventory::write_stacks(
-            &self
-                .inventory
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner),
-            &mut inv_nbt,
-        );
-        nbt.put_compound("Inventory", inv_nbt);
+        self.write_data(nbt, false);
     }
 
     fn from_nbt(nbt: &NbtCompound, position: BlockPos) -> Self {
@@ -512,7 +532,7 @@ impl BlockEntity for ItemVaultBlockEntity {
 
     fn chunk_data_nbt(&self) -> Option<NbtCompound> {
         let mut nbt = NbtCompound::new();
-        self.write_nbt(&mut nbt);
+        self.write_data(&mut nbt, true);
         Some(nbt)
     }
 

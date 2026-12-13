@@ -299,6 +299,8 @@ struct PackagerState {
     redstone_powered: bool,
     button_cooldown: i32,
     sign_based_address: String,
+    computer_address: String,
+    has_computer_address: bool,
     held_box: ItemStack,
     previously_unwrapped: ItemStack,
     /// `queuedExitingPackages`: packages made while the tray was busy.
@@ -316,6 +318,8 @@ impl Default for PackagerState {
             redstone_powered: false,
             button_cooldown: 0,
             sign_based_address: String::new(),
+            computer_address: String::new(),
+            has_computer_address: false,
             held_box: ItemStack::EMPTY.clone(),
             previously_unwrapped: ItemStack::EMPTY.clone(),
             queued_exiting: VecDeque::new(),
@@ -348,7 +352,7 @@ impl PackagerBlockEntity {
             repackager,
             state: Mutex::new(PackagerState::default()),
             stock_tracker: VersionedInventoryTracker::default(),
-            lazy_counter: AtomicI32::new(0),
+            lazy_counter: AtomicI32::new(LAZY_TICK_RATE - 1),
             changed: AtomicBool::new(false),
             comparator_dirty: AtomicBool::new(false),
         }
@@ -362,11 +366,15 @@ impl PackagerBlockEntity {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         state.redstone_powered = nbt.get_bool("Active").unwrap_or(false);
-        state.animation_inward = nbt.get_bool("AnimationInward").unwrap_or(true);
+        state.animation_inward = nbt.get_bool("AnimationInward").unwrap_or(false);
         state.animation_ticks = nbt.get_int("AnimationTicks").unwrap_or(0);
         nbt.get_string("SignAddress")
             .unwrap_or("")
             .clone_into(&mut state.sign_based_address);
+        nbt.get_string("ComputerAddress")
+            .unwrap_or("")
+            .clone_into(&mut state.computer_address);
+        state.has_computer_address = nbt.get_bool("HasComputerAddress").unwrap_or(false);
         state.held_box = nbt
             .get_compound("HeldBox")
             .and_then(ItemStack::read_item_stack)
@@ -383,9 +391,10 @@ impl PackagerBlockEntity {
                         .and_then(ItemStack::read_item_stack)
                     && !stack.is_empty()
                 {
-                    state
-                        .queued_exiting
-                        .push_back((stack, big.get_int("count").unwrap_or(1).max(1)));
+                    let count = big.get_int("count").unwrap_or(0);
+                    if count > 0 {
+                        state.queued_exiting.push_back((stack, count));
+                    }
                 }
             }
         }
@@ -575,6 +584,7 @@ impl PackagerBlockEntity {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .redstone_powered = true;
+        self.changed.store(true, Ordering::Relaxed);
         self.recheck_if_links_present(world);
         if !self.redstone_mode_active(world) {
             return;
@@ -960,6 +970,49 @@ impl PackagerBlockEntity {
         true
     }
 
+    fn write_data(&self, nbt: &mut NbtCompound, client_packet: bool) {
+        let state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        nbt.put_bool("Active", state.redstone_powered);
+        nbt.put_bool("AnimationInward", state.animation_inward);
+        nbt.put_int("AnimationTicks", state.animation_ticks);
+        nbt.put_string("SignAddress", state.sign_based_address.clone());
+        nbt.put_string("ComputerAddress", state.computer_address.clone());
+        nbt.put_bool("HasComputerAddress", state.has_computer_address);
+        let mut held_nbt = NbtCompound::new();
+        if !state.held_box.is_empty() {
+            state.held_box.write_item_stack(&mut held_nbt);
+        }
+        nbt.put_compound("HeldBox", held_nbt);
+        let mut inserted_nbt = NbtCompound::new();
+        if !state.previously_unwrapped.is_empty() {
+            state
+                .previously_unwrapped
+                .write_item_stack(&mut inserted_nbt);
+        }
+        nbt.put_compound("InsertedBox", inserted_nbt);
+        if client_packet {
+            return;
+        }
+        let queued: Vec<NbtTag> = state
+            .queued_exiting
+            .iter()
+            .map(|(stack, count)| {
+                let mut big = NbtCompound::new();
+                let mut stack_nbt = NbtCompound::new();
+                if !stack.is_empty() {
+                    stack.write_item_stack(&mut stack_nbt);
+                }
+                big.put_compound("item_stack", stack_nbt);
+                big.put_int("count", *count);
+                NbtTag::Compound(big)
+            })
+            .collect();
+        nbt.put_list("QueuedExitingPackages", queued);
+    }
+
     /// Creates a `PackagerHandler` (`PackagerItemHandler`) bound to `world`.
     pub(crate) fn item_handler(self: &Arc<Self>, world: &Arc<World>) -> Handler {
         Arc::new(PackagerHandler {
@@ -1158,43 +1211,7 @@ impl BlockEntity for PackagerBlockEntity {
     }
 
     fn write_nbt(&self, nbt: &mut NbtCompound) {
-        let state = self
-            .state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        nbt.put_bool("Active", state.redstone_powered);
-        nbt.put_bool("AnimationInward", state.animation_inward);
-        nbt.put_int("AnimationTicks", state.animation_ticks);
-        nbt.put_string("SignAddress", state.sign_based_address.clone());
-        nbt.put_string("ComputerAddress", String::new());
-        nbt.put_bool("HasComputerAddress", false);
-        let mut held_nbt = NbtCompound::new();
-        if !state.held_box.is_empty() {
-            state.held_box.write_item_stack(&mut held_nbt);
-        }
-        nbt.put_compound("HeldBox", held_nbt);
-        let mut inserted_nbt = NbtCompound::new();
-        if !state.previously_unwrapped.is_empty() {
-            state
-                .previously_unwrapped
-                .write_item_stack(&mut inserted_nbt);
-        }
-        nbt.put_compound("InsertedBox", inserted_nbt);
-        let queued: Vec<NbtTag> = state
-            .queued_exiting
-            .iter()
-            .map(|(stack, count)| {
-                let mut big = NbtCompound::new();
-                let mut stack_nbt = NbtCompound::new();
-                if !stack.is_empty() {
-                    stack.write_item_stack(&mut stack_nbt);
-                }
-                big.put_compound("item_stack", stack_nbt);
-                big.put_int("count", *count);
-                NbtTag::Compound(big)
-            })
-            .collect();
-        nbt.put_list("QueuedExitingPackages", queued);
+        self.write_data(nbt, false);
     }
 
     fn from_nbt(nbt: &NbtCompound, position: BlockPos) -> Self {
@@ -1215,7 +1232,7 @@ impl BlockEntity for PackagerBlockEntity {
 
     fn chunk_data_nbt(&self) -> Option<NbtCompound> {
         let mut nbt = NbtCompound::new();
-        self.write_nbt(&mut nbt);
+        self.write_data(&mut nbt, true);
         Some(nbt)
     }
 

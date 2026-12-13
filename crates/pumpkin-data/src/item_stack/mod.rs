@@ -914,8 +914,9 @@ impl ItemStack {
             }
         }
 
-        // Store custom data like enchantments, display name, etc. would go here
-        compound.put_compound("components", tag);
+        if !tag.child_tags.is_empty() {
+            compound.put_compound("components", tag);
+        }
     }
 
     #[must_use]
@@ -929,7 +930,15 @@ impl ItemStack {
         // Try to get item by registry key
         let item = Item::from_registry_key(registry_key)?;
 
-        let count = compound.get_int("count")? as u8;
+        // Vanilla 1.21.1 `ItemStack.CODEC` defaults an omitted `count` to 1
+        // and `CompoundTag.getInt` widens byte/short numeric tags.
+        let count = match compound.get("count") {
+            Some(NbtTag::Int(n)) => *n as u8,
+            Some(NbtTag::Byte(n)) => *n as u8,
+            Some(NbtTag::Short(n)) => *n as u8,
+            None => 1,
+            _ => return None,
+        };
 
         // Create the item stack
         let mut item_stack = Self::new(count, item);
@@ -942,18 +951,16 @@ impl ItemStack {
                     None => (false, name.as_ref()),
                 };
                 if let Some(id) = DataComponent::try_from_name(name) {
-                    item_stack.patch.push(if removed {
-                        (id, None)
-                    } else {
-                        (id, Some(read_data(id, data)?))
-                    });
+                    if removed {
+                        item_stack.patch.push((id, None));
+                    } else if let Some(parsed) = read_data(id, data) {
+                        item_stack.patch.push((id, Some(parsed)));
+                    }
                 } else if let Some(type_id) = crate::mods::data_component_type_id(name) {
                     item_stack.modded.push(ModdedComponent {
                         type_id,
                         value: (!removed).then(|| data.clone()),
                     });
-                } else {
-                    return None;
                 }
             }
         }
@@ -1277,6 +1284,20 @@ mod tests {
         let mut compound = NbtCompound::new();
         modded.write_item_stack(&mut compound);
         assert_eq!(compound.get_string("id"), Some("create:crushed_raw_iron"));
+        assert!(compound.get_compound("components").is_none());
+    }
+
+    #[test]
+    fn read_item_stack_defaults_omitted_count_and_skips_unknown_components() {
+        let mut compound = NbtCompound::new();
+        compound.put_string("id", "minecraft:iron_ingot".to_string());
+        let mut comps = NbtCompound::new();
+        comps.put_int("unknownmod:custom_tag", 42);
+        compound.put_compound("components", comps);
+
+        let stack = ItemStack::read_item_stack(&compound).expect("stack should still decode");
+        assert_eq!(stack.item, &Item::IRON_INGOT);
+        assert_eq!(stack.item_count, 1);
     }
 
     // ── damage_item ───────────────────────────────────────────────

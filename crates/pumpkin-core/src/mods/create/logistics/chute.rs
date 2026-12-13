@@ -71,6 +71,9 @@ pub struct ChuteBlockEntity {
     item: Mutex<ItemStack>,
     /// `itemPosition`: where in the chute the item is, from the top.
     item_position: Mutex<f32>,
+    /// `pull`, `push`, `bottomAirFlowDistance`: fan airflow fields preserved
+    /// across save/load.
+    airflow: Mutex<[f32; 3]>,
     /// `canPickUpItems`: whether a belt or a landing item entity may go
     /// in, as of the last tick.
     can_pick_up: AtomicBool,
@@ -94,8 +97,9 @@ impl ChuteBlockEntity {
             smart,
             item: Mutex::new(ItemStack::EMPTY.clone()),
             item_position: Mutex::new(0.0),
+            airflow: Mutex::new([0.0; 3]),
             can_pick_up: AtomicBool::new(false),
-            active: AtomicBool::new(!smart),
+            active: AtomicBool::new(true),
             changed: AtomicBool::new(false),
             tracker: VersionedInventoryTracker::default(),
             filtering: FilteringBehaviour::new(),
@@ -116,6 +120,14 @@ impl ChuteBlockEntity {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) =
             nbt.get_float("ItemPosition").unwrap_or(0.0);
+        *chute
+            .airflow
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = [
+            nbt.get_float("Pull").unwrap_or(0.0),
+            nbt.get_float("Push").unwrap_or(0.0),
+            nbt.get_float("BottomAirFlowDistance").unwrap_or(0.0),
+        ];
         if smart {
             chute.filtering.read_nbt(nbt);
         }
@@ -432,10 +444,13 @@ impl BlockEntity for ChuteBlockEntity {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner),
         );
-        // What fans gave: none.
-        nbt.put_float("Pull", 0.0);
-        nbt.put_float("Push", 0.0);
-        nbt.put_float("BottomAirFlowDistance", 0.0);
+        let [pull, push, bottom_distance] = *self
+            .airflow
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        nbt.put_float("Pull", pull);
+        nbt.put_float("Push", push);
+        nbt.put_float("BottomAirFlowDistance", bottom_distance);
         if self.smart {
             self.filtering.write_nbt(nbt);
         }

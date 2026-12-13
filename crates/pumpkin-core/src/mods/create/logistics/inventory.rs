@@ -447,6 +447,38 @@ pub fn extract(
     extracting
 }
 
+/// `NbtUtils.writeBlockPos`: 1.21.1 `IntArray([x, y, z])`.
+pub fn write_block_pos(nbt: &mut NbtCompound, key: &str, pos: BlockPos) {
+    nbt.put(key, NbtTag::IntArray(vec![pos.0.x, pos.0.y, pos.0.z]));
+}
+
+/// Catnip `NBTHelper.readBlockPos`: reads 1.21.1 `IntArray([x, y, z])` and
+/// falls back to the legacy `{ X, Y, Z }` compound.
+#[must_use]
+pub fn read_block_pos(nbt: &NbtCompound, key: &str) -> Option<BlockPos> {
+    if let Some([x, y, z]) = nbt.get_int_array(key) {
+        return Some(BlockPos::new(*x, *y, *z));
+    }
+    let compound = nbt.get_compound(key)?;
+    Some(BlockPos::new(
+        read_int_widened(compound, "X")?,
+        read_int_widened(compound, "Y")?,
+        read_int_widened(compound, "Z")?,
+    ))
+}
+
+/// Vanilla `CompoundTag.getInt`: widens `Byte`/`Short`/`Int`/`Long` numeric tags.
+#[must_use]
+pub fn read_int_widened(nbt: &NbtCompound, key: &str) -> Option<i32> {
+    match nbt.get(key)? {
+        NbtTag::Int(n) => Some(*n),
+        NbtTag::Byte(n) => Some(i32::from(*n)),
+        NbtTag::Short(n) => Some(i32::from(*n)),
+        NbtTag::Long(n) => i32::try_from(*n).ok(),
+        _ => None,
+    }
+}
+
 /// The most slots a saved stack handler may say it has.
 const MAX_HANDLER_SLOTS: usize = 1024;
 
@@ -467,18 +499,32 @@ pub fn write_stacks(stacks: &[ItemStack], nbt: &mut NbtCompound) {
 }
 
 /// `ItemStackHandler.deserializeNBT`: the stacks as `write_stacks` saved
-/// them, in as many slots as it says; `None` without a size a handler can have.
+/// them, in as many slots as it says; accepts `Slot` as any integer tag and
+/// infers the size from `Items` when `Size` is omitted.
 #[must_use]
 pub fn read_stacks(nbt: &NbtCompound) -> Option<Vec<ItemStack>> {
-    let size = usize::try_from(nbt.get_int("Size")?).ok()?;
+    let items = nbt.get_list("Items");
+    let explicit_size = read_int_widened(nbt, "Size").and_then(|s| usize::try_from(s).ok());
+    let size = if let Some(size) = explicit_size {
+        size
+    } else {
+        let items = items?;
+        let max_slot = items
+            .iter()
+            .filter_map(|tag| tag.extract_compound())
+            .filter_map(|item| read_int_widened(item, "Slot"))
+            .filter_map(|slot| usize::try_from(slot).ok())
+            .max();
+        max_slot.map_or(0, |slot| slot + 1)
+    };
     if size > MAX_HANDLER_SLOTS {
         return None;
     }
     let mut stacks = vec![ItemStack::EMPTY.clone(); size];
-    for tag in nbt.get_list("Items").unwrap_or(&[]) {
+    for tag in items.unwrap_or(&[]) {
         if let NbtTag::Compound(item) = tag
             && let Some(stack) = ItemStack::read_item_stack(item)
-            && let Ok(slot) = usize::try_from(item.get_int("Slot").unwrap_or(-1))
+            && let Some(slot) = read_int_widened(item, "Slot").and_then(|s| usize::try_from(s).ok())
             && let Some(entry) = stacks.get_mut(slot)
         {
             *entry = stack;

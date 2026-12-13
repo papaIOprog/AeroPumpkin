@@ -1275,6 +1275,7 @@ pub struct SlidingDoorBlockEntity {
     position: BlockPos,
     /// Animation value in `0.0..=1.0`, matching `LerpedFloat` with speed 0.15.
     animation: Mutex<f32>,
+    initialized: std::sync::atomic::AtomicBool,
 }
 
 impl SlidingDoorBlockEntity {
@@ -1283,6 +1284,7 @@ impl SlidingDoorBlockEntity {
         Self {
             position,
             animation: Mutex::new(0.0),
+            initialized: std::sync::atomic::AtomicBool::new(false),
         }
     }
 }
@@ -1300,6 +1302,14 @@ impl BlockEntity for SlidingDoorBlockEntity {
             .animation
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !self
+            .initialized
+            .swap(true, std::sync::atomic::Ordering::Relaxed)
+        {
+            // `SlidingDoorBlockEntity`: start animation at the door's saved `open` state.
+            *anim = target;
+            return;
+        }
         let was_settled = (*anim - target).abs() < 1e-4;
         if *anim < target {
             *anim = (*anim + 0.15).min(target);
@@ -1337,6 +1347,10 @@ impl BlockEntity for SlidingDoorBlockEntity {
 
     fn get_position(&self) -> BlockPos {
         self.position
+    }
+
+    fn chunk_data_nbt(&self) -> Option<NbtCompound> {
+        Some(NbtCompound::new())
     }
 
     fn as_any(&self) -> &dyn std::any::Any {
@@ -1802,14 +1816,17 @@ impl CopycatBlockEntity {
 
     fn read(nbt: &NbtCompound, position: BlockPos) -> Self {
         let copycat = Self::new(position);
-        if let Some(mat) = nbt.get_compound("Material")
-            && let Some(state) = nbt_to_block_state(mat)
-        {
-            *copycat
-                .material
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = state;
-        }
+        // `CopycatBlockEntity.read`: missing or unreadable `Material` resets `consumedItem`.
+        let Some(mat) = nbt.get_compound("Material") else {
+            return copycat;
+        };
+        let Some(state) = nbt_to_block_state(mat) else {
+            return copycat;
+        };
+        *copycat
+            .material
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = state;
         if let Some(item) = nbt.get_compound("Item")
             && let Some(stack) = ItemStack::read_item_stack(item)
         {
@@ -1975,7 +1992,10 @@ impl BlockBehaviour for CopycatBlock {
     }
 
     fn placed(&self, args: PlacedArgs<'_>) {
-        if args.world.get_block_entity(args.position).is_none() {
+        // `AllBlockEntityTypes.COPYCAT` covers step and panel only, not `copycat_bars`.
+        if args.block.name != "create:copycat_bars"
+            && args.world.get_block_entity(args.position).is_none()
+        {
             args.world
                 .add_block_entity(Arc::new(CopycatBlockEntity::new(*args.position)));
         }

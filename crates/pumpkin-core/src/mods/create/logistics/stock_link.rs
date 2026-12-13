@@ -9,17 +9,22 @@
 use std::any::Any;
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
+use std::fs::{self, File};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use pumpkin_data::data_component::DataComponent;
 use pumpkin_data::data_component_impl::BlockEntityDataImpl;
+use pumpkin_data::dimension::Dimension;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_data::{
     Block, BlockDirection, BlockId, BlockState, BlockStateId, HorizontalFacingExt, mods,
 };
 use pumpkin_nbt::compound::NbtCompound;
+use pumpkin_nbt::nbt_compress::{read_gzip_compound_tag, write_gzip_compound_tag};
+use pumpkin_nbt::tag::NbtTag;
 use pumpkin_protocol::codec::item_stack_seralizer::ItemStackSerializer;
 use pumpkin_protocol::codec::var_int::VarInt;
 use pumpkin_protocol::java::client::play::{CBlockUpdate, CCustomPayload};
@@ -28,6 +33,7 @@ use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
 use pumpkin_util::text::TextComponent;
 use pumpkin_util::{GameMode, Hand};
+use pumpkin_world::chunk::format::anvil::WORLD_DATA_VERSION;
 use pumpkin_world::world::BlockFlags;
 use uuid::Uuid;
 
@@ -230,19 +236,157 @@ pub struct PackagingRequest {
 struct Network {
     owner: Option<Uuid>,
     locked: bool,
-    /// Every stock link of the network by position.
-    links: HashMap<BlockPos, Weak<PackagerLinkBlockEntity>>,
+    /// `LogisticsNetwork.totalLinks`: every global link position persisted in
+    /// `data/create_logistics.dat`.
+    total_links: HashSet<(String, BlockPos)>,
+    /// `LogisticsNetwork.panelPromises`: preserved verbatim on round-trip.
+    promises: Option<NbtCompound>,
+    /// Loaded stock links currently active in memory (power < 15).
+    links: HashMap<(String, BlockPos), Weak<PackagerLinkBlockEntity>>,
 }
 
 static NETWORKS: OnceLock<Mutex<HashMap<Uuid, Network>>> = OnceLock::new();
+static NETWORKS_DIRTY: AtomicBool = AtomicBool::new(false);
 
 fn networks() -> &'static Mutex<HashMap<Uuid, Network>> {
     NETWORKS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-/// `linkAdded`: the first stock link's placer owns the network.
+fn dim_key(world: &World) -> String {
+    world.dimension.minecraft_name.to_owned()
+}
+
+fn saved_data_path(level_root: &Path) -> PathBuf {
+    level_root.join("data").join("create_logistics.dat")
+}
+
+/// `LogisticsNetworkSavedData.load`: reads `<world>/data/create_logistics.dat`
+/// when the overworld loads.
+pub fn load_saved_data(level_root: &Path) {
+    let path = saved_data_path(level_root);
+    let mut loaded = HashMap::new();
+    if path.exists()
+        && let Ok(file) = File::open(&path)
+        && let Ok(root) = read_gzip_compound_tag(file)
+    {
+        let data = root.get_compound("data").unwrap_or(&root);
+        read_networks_nbt(data, &mut loaded);
+    }
+    *networks()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = loaded;
+    NETWORKS_DIRTY.store(false, Ordering::Relaxed);
+}
+
+/// `LogisticsNetworkSavedData.save`: writes `<world>/data/create_logistics.dat`
+/// in Java Create 6.0.10's exact gzip NBT layout when dirty (or already present).
+pub fn save_saved_data(level_root: &Path) {
+    let path = saved_data_path(level_root);
+    let dirty = NETWORKS_DIRTY.swap(false, Ordering::Relaxed);
+    let inner = {
+        let map = networks()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !dirty && (!path.exists() || map.is_empty()) {
+            return;
+        }
+        write_networks_nbt(&map)
+    };
+    if let Some(parent) = path.parent()
+        && fs::create_dir_all(parent).is_err()
+    {
+        NETWORKS_DIRTY.store(true, Ordering::Relaxed);
+        return;
+    }
+    let mut root = NbtCompound::new();
+    root.put_int("DataVersion", WORLD_DATA_VERSION);
+    root.put_compound("data", inner);
+    if let Ok(file) = File::create(&path) {
+        if let Err(err) = write_gzip_compound_tag(root, file) {
+            tracing::error!("Failed to write {}: {err}", path.display());
+            NETWORKS_DIRTY.store(true, Ordering::Relaxed);
+        }
+    } else {
+        NETWORKS_DIRTY.store(true, Ordering::Relaxed);
+    }
+}
+
+fn write_networks_nbt(map: &HashMap<Uuid, Network>) -> NbtCompound {
+    let list: Vec<NbtTag> = map
+        .iter()
+        .map(|(id, network)| {
+            let mut tag = NbtCompound::new();
+            tag.put_uuid("Id", *id);
+            let promises = network.promises.clone().unwrap_or_else(|| {
+                let mut empty = NbtCompound::new();
+                empty.put_list("List", Vec::new());
+                empty
+            });
+            tag.put_compound("Promises", promises);
+            let links: Vec<NbtTag> = network
+                .total_links
+                .iter()
+                .map(|(dim, pos)| {
+                    let mut entry = NbtCompound::new();
+                    inventory::write_block_pos(&mut entry, "Pos", *pos);
+                    if dim != Dimension::OVERWORLD.minecraft_name {
+                        entry.put_string("Dim", dim.clone());
+                    }
+                    NbtTag::Compound(entry)
+                })
+                .collect();
+            tag.put_list("Links", links);
+            if let Some(owner) = network.owner {
+                tag.put_uuid("Owner", owner);
+            }
+            tag.put_bool("Locked", network.locked);
+            NbtTag::Compound(tag)
+        })
+        .collect();
+    let mut out = NbtCompound::new();
+    out.put_list("LogisticsNetworks", list);
+    out
+}
+
+fn read_networks_nbt(data: &NbtCompound, out: &mut HashMap<Uuid, Network>) {
+    for tag in data.get_list("LogisticsNetworks").unwrap_or(&[]) {
+        let Some(c) = tag.extract_compound() else {
+            continue;
+        };
+        let Some(id) = c.get_uuid("Id") else {
+            continue;
+        };
+        let mut total_links = HashSet::new();
+        for link_tag in c.get_list("Links").unwrap_or(&[]) {
+            let Some(link_c) = link_tag.extract_compound() else {
+                continue;
+            };
+            let Some(pos) = inventory::read_block_pos(link_c, "Pos") else {
+                continue;
+            };
+            let dim = link_c
+                .get_string("Dim")
+                .unwrap_or(Dimension::OVERWORLD.minecraft_name)
+                .to_owned();
+            total_links.insert((dim, pos));
+        }
+        out.insert(
+            id,
+            Network {
+                owner: c.get_uuid("Owner"),
+                locked: c.get_bool("Locked").unwrap_or(false),
+                total_links,
+                promises: c.get_compound("Promises").cloned(),
+                links: HashMap::new(),
+            },
+        );
+    }
+}
+
+/// `linkAdded` + `keepAlive`: records the link in the network and marks it live.
 fn register_link(
     freq_id: Uuid,
+    dim: String,
     pos: BlockPos,
     link: &Arc<PackagerLinkBlockEntity>,
     owner: Option<Uuid>,
@@ -251,24 +395,45 @@ fn register_link(
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let network = map.entry(freq_id).or_default();
+    let key = (dim, pos);
+    if network.total_links.insert(key.clone()) {
+        NETWORKS_DIRTY.store(true, Ordering::Relaxed);
+    }
     if network.owner.is_none() && owner.is_some() {
         network.owner = owner;
+        NETWORKS_DIRTY.store(true, Ordering::Relaxed);
     }
-    network.links.insert(pos, Arc::downgrade(link));
+    network.links.insert(key, Arc::downgrade(link));
 }
 
-/// `linkRemoved`: a network without stock links is forgotten.
-fn unregister_link(freq_id: Uuid, pos: BlockPos) {
+/// `LogisticallyLinkedBehaviour.remove`: takes a power-15 link out of live
+/// routing without forgetting it from `total_links` or erasing network locks.
+fn deactivate_link(freq_id: Uuid, dim: &str, pos: BlockPos) {
+    let mut map = networks()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(network) = map.get_mut(&freq_id) {
+        network.links.remove(&(dim.to_owned(), pos));
+    }
+}
+
+/// `GlobalLogisticsManager.linkRemoved`: forgets a broken link; a network
+/// with no links left anywhere is removed.
+fn remove_link(freq_id: Uuid, dim: &str, pos: BlockPos) {
     let mut map = networks()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let Some(network) = map.get_mut(&freq_id) else {
         return;
     };
-    network.links.remove(&pos);
-    network.links.retain(|_, link| link.strong_count() > 0);
-    if network.links.is_empty() {
+    let key = (dim.to_owned(), pos);
+    network.links.remove(&key);
+    if network.total_links.remove(&key) {
+        NETWORKS_DIRTY.store(true, Ordering::Relaxed);
+    }
+    if network.total_links.is_empty() {
         map.remove(&freq_id);
+        NETWORKS_DIRTY.store(true, Ordering::Relaxed);
     }
 }
 
@@ -324,8 +489,10 @@ pub fn set_locked(freq_id: Uuid, locked: bool) {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .get_mut(&freq_id)
+        && network.locked != locked
     {
         network.locked = locked;
+        NETWORKS_DIRTY.store(true, Ordering::Relaxed);
     }
 }
 
@@ -337,6 +504,7 @@ fn live_links(
     freq_id: Uuid,
     sort_by_priority: bool,
 ) -> Vec<Arc<PackagerLinkBlockEntity>> {
+    let world_dim = world.dimension.minecraft_name;
     let candidates: Vec<Arc<PackagerLinkBlockEntity>> = {
         let mut map = networks()
             .lock()
@@ -347,7 +515,10 @@ fn live_links(
         network
             .links
             .iter()
-            .filter_map(|(pos, link)| {
+            .filter_map(|((dim, pos), link)| {
+                if dim != world_dim {
+                    return None;
+                }
                 let link = link.upgrade()?;
                 (world.level.is_chunk_loaded(&pos.chunk_position())
                     && link_at(world, pos).is_some_and(|live| Arc::ptr_eq(&live, &link)))
@@ -549,6 +720,8 @@ pub struct PackagerLinkBlockEntity {
     position: BlockPos,
     freq_id: Mutex<Uuid>,
     redstone_power: AtomicI32,
+    added_globally: AtomicBool,
+    initialized: AtomicBool,
     placed_by: Mutex<Option<Uuid>>,
     changed: AtomicBool,
     keep_alive: AtomicI32,
@@ -561,6 +734,8 @@ impl PackagerLinkBlockEntity {
             position,
             freq_id: Mutex::new(Uuid::new_v4()),
             redstone_power: AtomicI32::new(0),
+            added_globally: AtomicBool::new(false),
+            initialized: AtomicBool::new(false),
             placed_by: Mutex::new(None),
             changed: AtomicBool::new(false),
             keep_alive: AtomicI32::new(KEEP_ALIVE_TICKS - 1),
@@ -577,6 +752,8 @@ impl PackagerLinkBlockEntity {
         }
         be.redstone_power
             .store(nbt.get_int("Power").unwrap_or(0), Ordering::Relaxed);
+        be.added_globally
+            .store(nbt.get_bool("Added").unwrap_or(false), Ordering::Relaxed);
         *be.placed_by
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = nbt.get_uuid("PlacedBy");
@@ -602,16 +779,21 @@ impl PackagerLinkBlockEntity {
             .placed_by
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = owner;
+        self.added_globally.store(true, Ordering::Relaxed);
         self.changed.store(true, Ordering::Relaxed);
     }
 
-    /// `redstonePowerChanged`: a stock link with full power leaves its
-    /// network; any other stays known as a live link.
+    /// `redstonePowerChanged`: a stock link with full power leaves live
+    /// routing; any other stays known as a live link.
     fn power_changed(&self, world: &Arc<World>, power: i32) {
         self.redstone_power.store(power, Ordering::Relaxed);
         self.changed.store(true, Ordering::Relaxed);
         if power >= 15 {
-            unregister_link(self.freq_id(), self.position);
+            deactivate_link(
+                self.freq_id(),
+                world.dimension.minecraft_name,
+                self.position,
+            );
             return;
         }
         let Some(this) = link_at(world, &self.position) else {
@@ -621,7 +803,8 @@ impl PackagerLinkBlockEntity {
             .placed_by
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        register_link(self.freq_id(), self.position, &this, owner);
+        self.added_globally.store(true, Ordering::Relaxed);
+        register_link(self.freq_id(), dim_key(world), self.position, &this, owner);
     }
 
     /// `getPackager`: the packager this stock link is mounted on, while it is
@@ -649,9 +832,14 @@ impl PackagerLinkBlockEntity {
 }
 
 impl BlockEntity for PackagerLinkBlockEntity {
-    /// `LogisticallyLinkedBehaviour.lazyTick` (`keepAlive`): a stock link
-    /// loaded with its chunk joins its network again, and follows its signal.
+    /// `PackagerLinkBlockEntity.initialize` + `LogisticallyLinkedBehaviour.lazyTick`
+    /// (`keepAlive`): joins its network again after load and follows its signal.
     fn tick(&self, world: &Arc<World>) {
+        if !self.initialized.swap(true, Ordering::Relaxed)
+            && let Some(packager) = self.packager(world)
+        {
+            packager.recheck_if_links_present(world);
+        }
         let next = self.keep_alive.fetch_add(1, Ordering::Relaxed) + 1;
         if next < KEEP_ALIVE_TICKS {
             return;
@@ -671,7 +859,8 @@ impl BlockEntity for PackagerLinkBlockEntity {
                 .placed_by
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            register_link(self.freq_id(), self.position, &this, owner);
+            self.added_globally.store(true, Ordering::Relaxed);
+            register_link(self.freq_id(), dim_key(world), self.position, &this, owner);
         }
         if self.changed.swap(false, Ordering::Relaxed) {
             self.sync(world);
@@ -681,6 +870,7 @@ impl BlockEntity for PackagerLinkBlockEntity {
     fn write_nbt(&self, nbt: &mut NbtCompound) {
         nbt.put_uuid("Freq", self.freq_id());
         nbt.put_int("Power", self.redstone_power.load(Ordering::Relaxed));
+        nbt.put_bool("Added", self.added_globally.load(Ordering::Relaxed));
         if let Some(owner) = *self
             .placed_by
             .lock()
@@ -710,7 +900,7 @@ impl BlockEntity for PackagerLinkBlockEntity {
 
     /// `destroy` (`linkRemoved`).
     fn on_block_replaced(self: Arc<Self>, world: &Arc<World>, position: &BlockPos) {
-        unregister_link(self.freq_id(), *position);
+        remove_link(self.freq_id(), world.dimension.minecraft_name, *position);
         if let Some(packager) = self.packager(world) {
             packager.recheck_if_links_present(world);
         }
@@ -1059,5 +1249,70 @@ impl ItemBehaviour for LogisticallyLinkedItem {
 
     fn as_any(&self) -> &dyn Any {
         self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn logistics_network_saved_data_matches_java_create_nbt_schema() {
+        let net_id = Uuid::from_u128(0x1111_2222_3333_4444_5555_6666_7777_8888);
+        let owner = Uuid::from_u128(0xaaaa_bbbb_cccc_dddd_eeee_ffff_0000_1111);
+        let mut total_links = HashSet::new();
+        total_links.insert((
+            Dimension::OVERWORLD.minecraft_name.to_owned(),
+            BlockPos::new(10, 64, -5),
+        ));
+        total_links.insert((
+            Dimension::THE_NETHER.minecraft_name.to_owned(),
+            BlockPos::new(2, 32, 8),
+        ));
+        let mut map = HashMap::new();
+        map.insert(
+            net_id,
+            Network {
+                owner: Some(owner),
+                locked: true,
+                total_links,
+                promises: None,
+                links: HashMap::new(),
+            },
+        );
+
+        let nbt = write_networks_nbt(&map);
+        let list = nbt.get_list("LogisticsNetworks").unwrap();
+        assert_eq!(list.len(), 1);
+        let entry = list[0].extract_compound().unwrap();
+        assert_eq!(entry.get_uuid("Id"), Some(net_id));
+        assert_eq!(entry.get_uuid("Owner"), Some(owner));
+        assert_eq!(entry.get_bool("Locked"), Some(true));
+        let links = entry.get_list("Links").unwrap();
+        assert_eq!(links.len(), 2);
+        assert!(links.iter().any(|tag| {
+            let c = tag.extract_compound().unwrap();
+            c.get_int_array("Pos") == Some(&[10, 64, -5][..]) && c.get_string("Dim").is_none()
+        }));
+        assert!(links.iter().any(|tag| {
+            let c = tag.extract_compound().unwrap();
+            c.get_int_array("Pos") == Some(&[2, 32, 8][..])
+                && c.get_string("Dim") == Some("minecraft:the_nether")
+        }));
+
+        let mut loaded = HashMap::new();
+        read_networks_nbt(&nbt, &mut loaded);
+        let restored = loaded.get(&net_id).unwrap();
+        assert_eq!(restored.owner, Some(owner));
+        assert!(restored.locked);
+        assert_eq!(restored.total_links.len(), 2);
+        assert!(restored.total_links.contains(&(
+            Dimension::OVERWORLD.minecraft_name.to_owned(),
+            BlockPos::new(10, 64, -5)
+        )));
+        assert!(restored.total_links.contains(&(
+            Dimension::THE_NETHER.minecraft_name.to_owned(),
+            BlockPos::new(2, 32, 8)
+        )));
     }
 }

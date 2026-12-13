@@ -163,11 +163,11 @@ impl FilteringBehaviour {
             .unwrap_or_else(|| ItemStack::EMPTY.clone());
         let raw_count = nbt.get_int("FilterAmount").unwrap_or(0);
         let mut up_to = nbt.get_bool("UpTo").unwrap_or(false);
-        let count = if raw_count <= 0 {
+        let count = if raw_count == 0 {
             up_to = true;
             max_stack_size_of(&filter)
         } else {
-            raw_count.clamp(1, 64) as u8
+            raw_count.clamp(1, 99) as u8
         };
         *self
             .data
