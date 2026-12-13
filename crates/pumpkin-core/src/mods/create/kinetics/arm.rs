@@ -470,7 +470,7 @@ impl ArmBlockEntity {
         state.phase = nbt
             .get_string("Phase")
             .map_or(Phase::SearchInputs, Phase::from_str);
-        state.chased_index = nbt.get_int("TargetPointIndex").unwrap_or(-1);
+        state.chased_index = nbt.get_int("TargetPointIndex").unwrap_or(0);
         state.chased_progress = nbt.get_float("MovementProgress").unwrap_or(0.0);
         state.redstone_locked = nbt.get_bool("Powered").unwrap_or(false);
         state.goggles = nbt.get_bool("Goggles").unwrap_or(false);
@@ -492,10 +492,11 @@ impl ArmBlockEntity {
     }
 
     fn speed(&self) -> f32 {
-        self.kinetic
+        let data = self
+            .kinetic
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .speed
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if data.over_stressed { 0.0 } else { data.speed }
     }
 
     fn set_pending_points(&self, points: Vec<NbtCompound>) {
@@ -507,6 +508,28 @@ impl ArmBlockEntity {
         state.update_points = true;
         drop(state);
         self.changed.store(true, Ordering::Relaxed);
+    }
+
+    /// `Level.isAreaLoaded(pos, range + 1)`: wait until every chunk within the
+    /// arm's reach is loaded before resolving `InteractionPoints`, or targets
+    /// across chunk borders read as air and get wiped.
+    fn area_loaded(&self, world: &World) -> bool {
+        let radius = ARM_RANGE + 1;
+        let min_cx = (self.position.0.x - radius) >> 4;
+        let max_cx = (self.position.0.x + radius) >> 4;
+        let min_cz = (self.position.0.z - radius) >> 4;
+        let max_cz = (self.position.0.z + radius) >> 4;
+        for cx in min_cx..=max_cx {
+            for cz in min_cz..=max_cz {
+                if !world
+                    .level
+                    .is_chunk_loaded(&pumpkin_util::math::vector2::Vector2::new(cx, cz))
+                {
+                    return false;
+                }
+            }
+        }
+        true
     }
 
     fn init_interaction_points(&self, world: &Arc<World>) {
@@ -523,6 +546,9 @@ impl ArmBlockEntity {
         let Some(pending) = pending else {
             return;
         };
+        if !self.area_loaded(world) {
+            return;
+        }
         let mut inputs = Vec::new();
         let mut outputs = Vec::new();
         for tag in &pending {

@@ -60,6 +60,9 @@ pub struct SawState {
     /// `playEvent`: the stack the client is to play the cut sound for,
     /// sent once.
     play_event: Mutex<Option<ItemStack>>,
+    /// `FilteringBehaviour`: persisted on disk and client (`Filter`,
+    /// `FilterAmount`, `UpTo`).
+    filtering: crate::mods::create::logistics::filter::FilteringBehaviour,
 }
 
 impl SawState {
@@ -69,6 +72,7 @@ impl SawState {
             inventory: Mutex::new(ProcessingInventory::new()),
             recipe_index: Mutex::new(0),
             play_event: Mutex::new(None),
+            filtering: crate::mods::create::logistics::filter::FilteringBehaviour::new(),
         }
     }
 
@@ -88,11 +92,13 @@ impl SawState {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = nbt
             .get_compound("PlayEvent")
-            .and_then(ItemStack::read_item_stack);
+            .and_then(ItemStack::read_item_stack)
+            .filter(|stack| !stack.is_empty());
+        self.filtering.read_nbt(nbt);
     }
 
-    /// `write`: the inventory, the recipe index, and for a client the
-    /// stack to play the cut for.
+    /// `write`: the inventory, the recipe index, the filter, and for a client
+    /// the stack to play the cut for.
     pub(super) fn write_nbt(&self, nbt: &mut NbtCompound, client_packet: bool) {
         nbt.put_compound("Inventory", self.lock_inventory().nbt());
         nbt.put_int(
@@ -102,6 +108,7 @@ impl SawState {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner),
         );
+        self.filtering.write_nbt(nbt);
         if !client_packet {
             return;
         }
@@ -109,7 +116,7 @@ impl SawState {
             .play_event
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(stack) = play_event.take() {
+        if let Some(stack) = play_event.take().filter(|stack| !stack.is_empty()) {
             let mut event = NbtCompound::new();
             stack.write_item_stack(&mut event);
             nbt.put_compound("PlayEvent", event);
@@ -236,8 +243,15 @@ impl SawState {
     /// `getRecipes().get(recipeIndex)`: the cutting recipe the saw goes
     /// round to for the stack in the first slot.
     fn cutting_recipe(&self, inserted: &ItemStack) -> Option<&'static ProcessingRecipe> {
-        let index = *self.lock_recipe_index();
-        cutting_recipes(inserted.item).nth(index as usize)
+        let recipes: Vec<_> = cutting_recipes(inserted.item).collect();
+        if recipes.is_empty() {
+            return None;
+        }
+        let mut index = self.lock_recipe_index();
+        if *index < 0 || *index as usize >= recipes.len() {
+            *index = 0;
+        }
+        Some(recipes[*index as usize])
     }
 
     fn lock_recipe_index(&self) -> MutexGuard<'_, i32> {

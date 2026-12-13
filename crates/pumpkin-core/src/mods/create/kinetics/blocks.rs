@@ -22,7 +22,6 @@ use super::crusher::{
     CONTROLLER, CrushingWheelBlockEntity, CrushingWheelControllerBlockEntity, WHEEL,
 };
 use super::rotation::{self, Cog, rotation};
-use super::saw::SawState;
 use super::{self as kinetics, KineticCell, KineticData, KineticEntity};
 use crate::block::blocks::redstone::block_receives_redstone_power;
 use crate::block::entities::BlockEntity;
@@ -68,7 +67,7 @@ pub fn create_block_entity(kind: &str, position: BlockPos) -> Option<Arc<dyn Blo
         TURNTABLE => Some(relay(TURNTABLE, position, Relay::Plain)),
         DRILL => Some(Arc::new(BreakingBlockEntity::new(Tool::Drill, position))),
         SAW => Some(Arc::new(BreakingBlockEntity::new(
-            Tool::Saw(SawState::new()),
+            Tool::Saw(Box::default()),
             position,
         ))),
         BELT => Some(Arc::new(BeltBlockEntity::new(position))),
@@ -148,7 +147,7 @@ pub fn block_entity_from_nbt(
             position,
         ))),
         SAW => Some(Arc::new(BreakingBlockEntity::read(
-            Tool::Saw(SawState::new()),
+            Tool::Saw(Box::default()),
             nbt,
             position,
         ))),
@@ -267,9 +266,12 @@ impl KineticBlockEntity {
     }
 
     fn read(kind: &'static str, nbt: &NbtCompound, position: BlockPos, relay: Relay) -> Self {
-        let bracket = nbt
-            .get_compound("Bracket")
-            .and_then(crate::mods::create::contraption::entity::nbt_to_block_state);
+        let bracket = if kind == SIMPLE_KINETIC {
+            nbt.get_compound("Bracket")
+                .and_then(crate::mods::create::contraption::entity::nbt_to_block_state)
+        } else {
+            None
+        };
         Self {
             kind,
             position,
@@ -277,6 +279,24 @@ impl KineticBlockEntity {
             kinetic: Mutex::new(kinetics::read_nbt(nbt)),
             bracket: Mutex::new(bracket),
             redraw_bracket: AtomicBool::new(false),
+        }
+    }
+
+    fn write_data(&self, nbt: &mut NbtCompound, client_packet: bool) {
+        kinetics::write_nbt(&self.lock(), nbt);
+        if self.kind == SIMPLE_KINETIC {
+            if let Some(bracket) = *self
+                .bracket
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                && let pumpkin_nbt::tag::NbtTag::Compound(comp) =
+                    crate::mods::create::contraption::entity::block_state_to_nbt(bracket)
+            {
+                nbt.put_compound("Bracket", comp);
+            }
+            if client_packet && self.redraw_bracket.swap(false, Ordering::Relaxed) {
+                nbt.put_bool("Redraw", true);
+            }
         }
     }
 
@@ -347,6 +367,10 @@ impl KineticEntity for KineticBlockEntity {
             }
             Relay::Plain => 1.0,
         }
+    }
+
+    fn stress_impact(&self, _world: &Arc<World>, _entity: &Arc<dyn BlockEntity>) -> f32 {
+        if self.kind == TURNTABLE { 4.0 } else { 0.0 }
     }
 }
 
@@ -438,19 +462,7 @@ impl BlockEntity for KineticBlockEntity {
     }
 
     fn write_nbt(&self, nbt: &mut NbtCompound) {
-        kinetics::write_nbt(&self.lock(), nbt);
-        if let Some(bracket) = *self
-            .bracket
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            && let pumpkin_nbt::tag::NbtTag::Compound(comp) =
-                crate::mods::create::contraption::entity::block_state_to_nbt(bracket)
-        {
-            nbt.put_compound("Bracket", comp);
-        }
-        if self.redraw_bracket.swap(false, Ordering::Relaxed) {
-            nbt.put_bool("Redraw", true);
-        }
+        self.write_data(nbt, false);
     }
 
     /// A plain one; the chunk's factory knows the kind.
@@ -471,7 +483,7 @@ impl BlockEntity for KineticBlockEntity {
 
     fn chunk_data_nbt(&self) -> Option<NbtCompound> {
         let mut nbt = NbtCompound::new();
-        self.write_nbt(&mut nbt);
+        self.write_data(&mut nbt, true);
         Some(nbt)
     }
 
@@ -508,7 +520,7 @@ impl CreativeMotorBlockEntity {
             .generated
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) =
-            nbt.get_int("ScrollValue").unwrap_or(DEFAULT_MOTOR_SPEED);
+            nbt.get_int("ScrollValue").unwrap_or(0);
         *motor
             .kinetic
             .lock()
@@ -554,6 +566,10 @@ impl CreativeMotorBlockEntity {
 impl KineticEntity for CreativeMotorBlockEntity {
     fn kinetic(&self) -> &KineticCell {
         &self.kinetic
+    }
+
+    fn is_generator(&self) -> bool {
+        true
     }
 
     /// `getGeneratedSpeed`: the scroll value, the sign following the way

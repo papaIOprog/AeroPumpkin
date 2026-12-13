@@ -98,7 +98,7 @@ impl ChainConveyorPackage {
         }
     }
 
-    fn write_nbt(&self) -> NbtCompound {
+    fn write_nbt(&self, client_packet: bool) -> NbtCompound {
         let mut tag = NbtCompound::new();
         tag.put_float("Position", self.chain_position);
         let mut item_nbt = NbtCompound::new();
@@ -106,7 +106,9 @@ impl ChainConveyorPackage {
             self.item.write_item_stack(&mut item_nbt);
         }
         tag.put_compound("Item", item_nbt);
-        tag.put_int("NetID", self.net_id);
+        if client_packet {
+            tag.put_int("NetID", self.net_id);
+        }
         tag
     }
 
@@ -116,9 +118,9 @@ impl ChainConveyorPackage {
             .get_compound("Item")
             .and_then(ItemStack::read_item_stack)
             .unwrap_or_else(|| ItemStack::EMPTY.clone());
-        let net_id = tag
-            .get_int("NetID")
-            .unwrap_or_else(|| NEXT_PACKAGE_NET_ID.fetch_add(1, Ordering::Relaxed));
+        // `ChainConveyorPackage.read`: disk saves omit `NetID` so each loaded
+        // package gets a fresh runtime id rather than colliding across restarts.
+        let net_id = NEXT_PACKAGE_NET_ID.fetch_add(1, Ordering::Relaxed);
         Self {
             chain_position: pos,
             item,
@@ -433,16 +435,18 @@ impl ChainConveyorBlockEntity {
             }
         }
         state.connection_stats = None;
+        state.reversed = be.speed() < 0.0;
         drop(state);
         be
     }
 
     #[must_use]
     pub fn speed(&self) -> f32 {
-        self.kinetic
+        let data = self
+            .kinetic
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .speed
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if data.over_stressed { 0.0 } else { data.speed }
     }
 
     /// World positions of every chain conveyor connected to this one.
@@ -761,6 +765,53 @@ impl KineticEntity for ChainConveyorBlockEntity {
 
     fn stress_impact(&self, _world: &Arc<World>, _entity: &Arc<dyn BlockEntity>) -> f32 {
         STRESS_IMPACT
+    }
+}
+
+impl ChainConveyorBlockEntity {
+    fn write_data(&self, nbt: &mut NbtCompound, client_packet: bool) {
+        let kinetic = *self
+            .kinetic
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        kinetics::write_nbt(&kinetic, nbt);
+
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if client_packet && let Some(effect) = state.destroy_effect.take() {
+            write_block_pos(effect, "DestroyEffect", nbt);
+        }
+        let connections: Vec<NbtTag> = state
+            .connections
+            .iter()
+            .map(|pos| NbtTag::IntArray(vec![pos.0.x, pos.0.y, pos.0.z]))
+            .collect();
+        nbt.put_list("Connections", connections);
+
+        let travelling: Vec<NbtTag> = state
+            .travelling_packages
+            .iter()
+            .map(|(target, pkgs)| {
+                let mut entry = NbtCompound::new();
+                write_block_pos(*target, "Target", &mut entry);
+                let list = pkgs
+                    .iter()
+                    .map(|pkg| NbtTag::Compound(pkg.write_nbt(client_packet)))
+                    .collect();
+                entry.put_list("Packages", list);
+                NbtTag::Compound(entry)
+            })
+            .collect();
+        nbt.put_list("TravellingPackages", travelling);
+
+        let looping: Vec<NbtTag> = state
+            .looping_packages
+            .iter()
+            .map(|pkg| NbtTag::Compound(pkg.write_nbt(client_packet)))
+            .collect();
+        nbt.put_list("LoopingPackages", looping);
     }
 }
 
@@ -1137,48 +1188,7 @@ impl BlockEntity for ChainConveyorBlockEntity {
     }
 
     fn write_nbt(&self, nbt: &mut NbtCompound) {
-        let kinetic = *self
-            .kinetic
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        kinetics::write_nbt(&kinetic, nbt);
-
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(effect) = state.destroy_effect.take() {
-            write_block_pos(effect, "DestroyEffect", nbt);
-        }
-        let connections: Vec<NbtTag> = state
-            .connections
-            .iter()
-            .map(|pos| NbtTag::IntArray(vec![pos.0.x, pos.0.y, pos.0.z]))
-            .collect();
-        nbt.put_list("Connections", connections);
-
-        let travelling: Vec<NbtTag> = state
-            .travelling_packages
-            .iter()
-            .map(|(target, pkgs)| {
-                let mut entry = NbtCompound::new();
-                write_block_pos(*target, "Target", &mut entry);
-                let list = pkgs
-                    .iter()
-                    .map(|pkg| NbtTag::Compound(pkg.write_nbt()))
-                    .collect();
-                entry.put_list("Packages", list);
-                NbtTag::Compound(entry)
-            })
-            .collect();
-        nbt.put_list("TravellingPackages", travelling);
-
-        let looping: Vec<NbtTag> = state
-            .looping_packages
-            .iter()
-            .map(|pkg| NbtTag::Compound(pkg.write_nbt()))
-            .collect();
-        nbt.put_list("LoopingPackages", looping);
+        self.write_data(nbt, false);
     }
 
     fn from_nbt(nbt: &NbtCompound, position: BlockPos) -> Self {
@@ -1195,7 +1205,7 @@ impl BlockEntity for ChainConveyorBlockEntity {
 
     fn chunk_data_nbt(&self) -> Option<NbtCompound> {
         let mut nbt = NbtCompound::new();
-        self.write_nbt(&mut nbt);
+        self.write_data(&mut nbt, true);
         Some(nbt)
     }
 

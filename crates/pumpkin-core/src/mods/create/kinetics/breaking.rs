@@ -65,6 +65,9 @@ struct Breaking {
     /// `breakerId`: negative, so no miner's animation is taken for it.
     breaker_id: i32,
     target: Option<BlockPos>,
+    /// `SmartBlockEntity.lazyTickCounter`: drills resume from `NextTick == -1`
+    /// every 10 ticks.
+    lazy_tick: i32,
 }
 
 impl Default for Breaking {
@@ -74,6 +77,7 @@ impl Default for Breaking {
             destroy_progress: 0,
             breaker_id: -NEXT_BREAKER_ID.fetch_add(1, Ordering::Relaxed) - 1,
             target: None,
+            lazy_tick: 9,
         }
     }
 }
@@ -82,7 +86,7 @@ impl Default for Breaking {
 /// is cutting.
 pub enum Tool {
     Drill,
-    Saw(SawState),
+    Saw(Box<SawState>),
 }
 
 /// The drill's or the saw's block entity: Create's
@@ -110,10 +114,8 @@ impl BreakingBlockEntity {
         let mut breaking = entity.lock_breaking();
         breaking.destroy_progress = nbt.get_int("Progress").unwrap_or(0);
         breaking.ticks_until_next_progress = nbt.get_int("NextTick").unwrap_or(0);
-        breaking.target = nbt
-            .get_compound("Breaking")
-            .and_then(block_pos)
-            .map(|(x, y, z)| BlockPos::new(x, y, z));
+        breaking.target =
+            crate::mods::create::logistics::inventory::read_block_pos(nbt, "Breaking");
         drop(breaking);
         if let Tool::Saw(saw) = &entity.tool {
             saw.read(nbt);
@@ -290,9 +292,20 @@ impl BlockEntity for BreakingBlockEntity {
     fn tick(&self, world: &Arc<World>) {
         let speed = self.speed();
         let running = self.should_run(world);
-        if running && matches!(self.tool, Tool::Saw(_)) {
+        if running {
             let mut breaking = self.lock_breaking();
-            if breaking.ticks_until_next_progress < 0 {
+            let lazy = if matches!(self.tool, Tool::Saw(_)) {
+                true
+            } else {
+                breaking.lazy_tick += 1;
+                if breaking.lazy_tick >= 10 {
+                    breaking.lazy_tick = 0;
+                    true
+                } else {
+                    false
+                }
+            };
+            if lazy && breaking.ticks_until_next_progress < 0 {
                 breaking.ticks_until_next_progress = 1;
             }
             drop(breaking);
@@ -366,7 +379,7 @@ impl BreakingBlockEntity {
             nbt.put_int("Progress", breaking.destroy_progress);
             nbt.put_int("NextTick", breaking.ticks_until_next_progress);
             if let Some(at) = breaking.target {
-                nbt.put_compound("Breaking", block_pos_nbt(at));
+                crate::mods::create::logistics::inventory::write_block_pos(nbt, "Breaking", at);
             }
         }
         if let Tool::Saw(saw) = &self.tool {
@@ -374,20 +387,6 @@ impl BreakingBlockEntity {
         }
         kinetics::write_nbt(&self.lock_kinetic(), nbt);
     }
-}
-
-/// `NbtUtils.writeBlockPos`.
-fn block_pos_nbt(position: BlockPos) -> NbtCompound {
-    let mut nbt = NbtCompound::new();
-    nbt.put_int("X", position.0.x);
-    nbt.put_int("Y", position.0.y);
-    nbt.put_int("Z", position.0.z);
-    nbt
-}
-
-/// `NBTHelper.readBlockPos`.
-fn block_pos(nbt: &NbtCompound) -> Option<(i32, i32, i32)> {
-    Some((nbt.get_int("X")?, nbt.get_int("Y")?, nbt.get_int("Z")?))
 }
 
 /// `BlockBreakingKineticBlockEntity.isBreakable`.

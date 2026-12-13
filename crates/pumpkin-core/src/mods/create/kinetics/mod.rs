@@ -105,6 +105,11 @@ pub trait KineticEntity: BlockEntity {
     fn generated_speed(&self, _world: &Arc<World>, _entity: &Arc<dyn BlockEntity>) -> f32 {
         0.0
     }
+    /// Whether this block is a `GeneratingKineticBlockEntity` (even when its
+    /// current generated speed is 0).
+    fn is_generator(&self) -> bool {
+        false
+    }
     /// Whether the block is a `DirectionalShaftHalvesBlockEntity`, whose
     /// shafts may turn at different speeds.
     fn halves(&self) -> bool {
@@ -361,6 +366,9 @@ pub fn reset(world: &World, position: &BlockPos) {
     else {
         return;
     };
+    if let Some(belt) = entity.as_any().downcast_ref::<belt::BeltBlockEntity>() {
+        belt.clear_chain();
+    }
     edit(&entity, |data| {
         data.speed = 0.0;
         data.source = None;
@@ -371,6 +379,7 @@ pub fn reset(world: &World, position: &BlockPos) {
         data.last_stress = 0.0;
         data.last_capacity = 0.0;
         data.update_speed = true;
+        data.unjoined = true;
     });
 }
 
@@ -666,16 +675,12 @@ pub fn initialize(world: &Arc<World>, entity: &Arc<dyn BlockEntity>) {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .join_loaded(world, entity, network, saved);
     }
-    if is_source(entity, world) {
+    if kinetic(entity).is_generator() || is_source(entity, world) {
         let generated = kinetic(entity).generated_speed(world, entity);
         let now = data(entity);
         if now.source.is_none() || generated > now.speed {
             update_generated_rotation(world, entity);
         }
-    } else if saved.speed != 0.0 {
-        // `attachKinetics` ends in `onSpeedChanged`, from a standstill: a
-        // bearing that loads into a turning network assembles.
-        on_speed_changed(world, entity, 0.0);
     }
 }
 
@@ -711,13 +716,12 @@ pub fn write_nbt(data: &KineticData, nbt: &mut NbtCompound) {
 /// The same, read back; `clearKineticInformation` first.
 #[must_use]
 pub fn read_nbt(nbt: &NbtCompound) -> KineticData {
+    // Java `KineticBlockEntity.read` deliberately leaves `updateSpeed = true`
+    // so loaded blocks still validate/attach on their first tick.
     let mut data = KineticData {
-        update_speed: nbt.get_bool("NeedsSpeedUpdate").unwrap_or(false),
+        update_speed: true,
         speed: nbt.get_float("Speed").unwrap_or(0.0),
-        source: nbt
-            .get_int_array("Source")
-            .filter(|source| source.len() == 3)
-            .map(|source| BlockPos::new(source[0], source[1], source[2])),
+        source: crate::mods::create::logistics::inventory::read_block_pos(nbt, "Source"),
         ..KineticData::default()
     };
     if let Some(network) = nbt.get_compound("Network") {
@@ -779,14 +783,19 @@ impl Kinetics {
         let kinetic = kinetic(entity);
         let capacity = kinetic.stress_capacity(world, entity);
         let impact = kinetic.stress_impact(world, entity);
+        let source = is_source(entity, world);
         let network = self.network(id);
-        if is_source(entity, world) {
+        if source {
             network.sources.insert(position, capacity);
         }
         network.members.insert(position, impact);
-        let (capacity, stress, size) = (network.capacity, network.stress, network.size());
-        update_from_network(world, entity, capacity, stress, size);
-        edit(entity, |data| data.network_dirty = true);
+        let (net_capacity, net_stress, size) = (network.capacity, network.stress, network.size());
+        update_from_network(world, entity, net_capacity, net_stress, size);
+        edit(entity, |data| {
+            data.last_stress = impact;
+            data.last_capacity = if source { capacity } else { 0.0 };
+            data.network_dirty = true;
+        });
     }
 
     /// `KineticNetwork.remove`.
@@ -845,6 +854,7 @@ impl Kinetics {
         id: i64,
         capacity: f32,
     ) {
+        edit(entity, |data| data.last_capacity = capacity);
         self.network(id)
             .sources
             .insert(entity.get_position(), capacity);
@@ -859,6 +869,7 @@ impl Kinetics {
         id: i64,
         stress: f32,
     ) {
+        edit(entity, |data| data.last_stress = stress);
         self.network(id)
             .members
             .insert(entity.get_position(), stress);
@@ -878,6 +889,7 @@ impl Kinetics {
         let generated = kinetic.generated_speed(world, entity);
         let impact = kinetic.stress_impact(world, entity);
         let capacity = kinetic.stress_capacity(world, entity);
+        let source = is_source(entity, world);
         if !self.network(id).initialized {
             let network = self.network(id);
             network.unloaded_capacity = data.capacity;
@@ -888,7 +900,7 @@ impl Kinetics {
         let position = entity.get_position();
         let network = self.network(id);
         if !network.members.contains_key(&position) {
-            if is_source(entity, world) {
+            if source {
                 network.unloaded_capacity -= data.last_capacity * generated.abs();
                 network.sources.insert(position, capacity);
             }
@@ -897,6 +909,10 @@ impl Kinetics {
             network.unloaded_members = (network.unloaded_members - 1).max(0);
             network.unloaded_capacity = network.unloaded_capacity.max(0.0);
             network.unloaded_stress = network.unloaded_stress.max(0.0);
+            edit(entity, |d| {
+                d.last_stress = impact;
+                d.last_capacity = if source { capacity } else { 0.0 };
+            });
         }
         self.update_network(world, id);
     }

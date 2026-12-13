@@ -321,6 +321,9 @@ pub struct TransportedItemStack {
     locked_externally: bool,
     pub(in crate::mods::create) prev_belt_position: f32,
     pub(in crate::mods::create) prev_side_offset: f32,
+    /// `processedBy` / `processingTime`: fan processing preserved on round-trip.
+    fan_processing_type: Option<String>,
+    fan_processing_time: i32,
     /// Taken by a player or handed on: it goes at the next tick.
     removed: bool,
 }
@@ -346,6 +349,8 @@ impl TransportedItemStack {
             locked_externally: false,
             prev_belt_position: 0.0,
             prev_side_offset: ((angle as f32) - 180.0) / 1080.0,
+            fan_processing_type: None,
+            fan_processing_time: 0,
             removed: false,
         }
     }
@@ -359,7 +364,9 @@ impl TransportedItemStack {
     pub(in crate::mods::create) fn nbt(&self) -> NbtCompound {
         let mut nbt = NbtCompound::new();
         let mut item = NbtCompound::new();
-        self.stack.write_item_stack(&mut item);
+        if !self.stack.is_empty() {
+            self.stack.write_item_stack(&mut item);
+        }
         nbt.put_compound("Item", item);
         nbt.put_float("Pos", self.belt_position);
         nbt.put_float("PrevPos", self.prev_belt_position);
@@ -368,6 +375,10 @@ impl TransportedItemStack {
         nbt.put_int("InSegment", self.inserted_at);
         nbt.put_int("Angle", self.angle);
         nbt.put_int("InDirection", direction_3d(self.inserted_from));
+        if let Some(kind) = &self.fan_processing_type {
+            nbt.put_string("FanProcessingType", kind.clone());
+            nbt.put_int("FanProcessingTime", self.fan_processing_time);
+        }
         if self.locked {
             nbt.put_bool("Locked", true);
         }
@@ -379,8 +390,9 @@ impl TransportedItemStack {
 
     /// `read`.
     pub(in crate::mods::create) fn from_nbt(nbt: &NbtCompound) -> Option<Self> {
+        let item_nbt = nbt.get_compound("Item")?;
         let stack =
-            ItemStack::read_item_stack(&nbt.get_compound("Item").cloned().unwrap_or_default())?;
+            ItemStack::read_item_stack(item_nbt).unwrap_or_else(|| ItemStack::EMPTY.clone());
         let mut item = Self::new(stack);
         item.belt_position = nbt.get_float("Pos").unwrap_or(0.0);
         item.prev_belt_position = nbt.get_float("PrevPos").unwrap_or(0.0);
@@ -388,7 +400,11 @@ impl TransportedItemStack {
         item.prev_side_offset = nbt.get_float("PrevOffset").unwrap_or(0.0);
         item.inserted_at = nbt.get_int("InSegment").unwrap_or(0);
         item.angle = nbt.get_int("Angle").unwrap_or(0);
-        item.inserted_from = inserted_from_3d(nbt.get_int("InDirection").unwrap_or(1));
+        item.inserted_from = inserted_from_3d(nbt.get_int("InDirection").unwrap_or(0));
+        if let Some(kind) = nbt.get_string("FanProcessingType") {
+            item.fan_processing_type = Some(kind.to_owned());
+            item.fan_processing_time = nbt.get_int("FanProcessingTime").unwrap_or(0);
+        }
         item.locked = nbt.get_bool("Locked").unwrap_or(false);
         item.locked_externally = nbt.get_bool("LockedExternally").unwrap_or(false);
         Some(item)
@@ -645,6 +661,16 @@ impl BeltBlockEntity {
         }
         *belt.lock_kinetic() = kinetics::read_nbt(nbt);
         belt
+    }
+
+    /// `BeltBlockEntity.clearKineticInformation`: forgets `Controller`/`Length`/`Index`
+    /// when a belt is placed back by a contraption so `init_belt` rebuilds it.
+    pub(super) fn clear_chain(&self) {
+        *self.lock_chain() = Chain {
+            controller: None,
+            length: 0,
+            index: 0,
+        };
     }
 
     fn lock_kinetic(&self) -> MutexGuard<'_, KineticData> {

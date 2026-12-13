@@ -276,11 +276,13 @@ impl CrushingWheelControllerBlockEntity {
 
     pub(crate) fn read(nbt: &NbtCompound, position: BlockPos) -> Self {
         let controller = Self::new(position);
-        *controller.lock_inventory() = ProcessingInventory::from_nbt(
+        let inventory = ProcessingInventory::from_nbt(
             &nbt.get_compound("Inventory").cloned().unwrap_or_default(),
         );
+        let occupied = !inventory.is_empty();
+        *controller.lock_inventory() = inventory;
         *controller.lock_crushing_speed() = nbt.get_float("Speed").unwrap_or(0.0);
-        if let Some([a, b, c, d]) = nbt.get_int_array("Entity") {
+        if !occupied && let Some([a, b, c, d]) = nbt.get_int_array("Entity") {
             let most = (u64::from(*a as u32) << 32) | u64::from(*b as u32);
             let least = (u64::from(*c as u32) << 32) | u64::from(*d as u32);
             controller.lock_processing().search = Some(uuid::Uuid::from_u64_pair(most, least));
@@ -752,7 +754,10 @@ impl BlockEntity for CrushingWheelControllerBlockEntity {
     }
 
     fn write_nbt(&self, nbt: &mut NbtCompound) {
-        if let Some((_, uuid)) = self.lock_processing().entity {
+        let processing = self.lock_processing();
+        let uuid = processing.entity.map(|(_, id)| id).or(processing.search);
+        drop(processing);
+        if let Some(uuid) = uuid {
             let (most, least) = uuid.as_u64_pair();
             nbt.put(
                 "Entity",
