@@ -269,13 +269,19 @@ impl StockTickerBlockEntity {
     }
 
     /// `isKeeperPresent`: somebody sits on a seat beside the ticker, on
-    /// either of its two levels.
+    /// either of its two levels, or a blaze burner keeps it on the lower one.
     #[must_use]
     pub fn is_keeper_present(&self, world: &Arc<World>) -> bool {
         for y_offset in [0, 1] {
             for side in HORIZONTAL {
                 let seat_pos = self.position.down_height(y_offset).offset(side.to_offset());
-                if seat::occupied_seat_at(world, &seat_pos) {
+                if seat::occupied_seat_at(world, &seat_pos)
+                    || (y_offset == 0
+                        && crate::mods::create::kinetics::machines::burner::burner_at(
+                            world, &seat_pos,
+                        )
+                        .is_some())
+                {
                     return true;
                 }
             }
@@ -795,9 +801,17 @@ pub fn interact_with_logistics_manager(player: &Arc<Player>, target: &Arc<dyn En
         return false;
     }
     let world = player.world();
-    let Some(position) = stock_ticker_position(&world, target) else {
+    stock_ticker_position(&world, target)
+        .is_some_and(|position| interact_at_ticker(player, position))
+}
+
+/// `StockTickerInteractionHandler.interactWithLogisticsManagerAt`: the order
+/// screen of the keeper's ticker, or the word that it is locked.
+pub fn interact_at_ticker(player: &Arc<Player>, position: BlockPos) -> bool {
+    if player.is_spectator() {
         return false;
-    };
+    }
+    let world = player.world();
     let Some(ticker) = ticker_at(&world, &position) else {
         return false;
     };

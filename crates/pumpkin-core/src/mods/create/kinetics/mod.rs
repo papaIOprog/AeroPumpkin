@@ -14,6 +14,7 @@ pub mod chain_conveyor;
 pub mod crusher;
 pub mod drill;
 pub mod generators;
+pub mod machines;
 pub mod processing;
 pub mod relays;
 pub mod rotation;
@@ -23,6 +24,7 @@ pub mod turntable;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::{BlockDirection, BlockStateId};
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_nbt::tag::NbtTag;
@@ -30,7 +32,9 @@ use pumpkin_util::math::position::BlockPos;
 use pumpkin_world::tick::TickPriority;
 use pumpkin_world::world::BlockFlags;
 
+use self::belt::TransportedItemStack;
 use crate::block::entities::BlockEntity;
+use crate::mods::create::logistics::funnel;
 use crate::world::World;
 
 /// `CKinetics.maxRotationSpeed`: the fastest anything may turn, in RPM;
@@ -196,6 +200,22 @@ impl Default for KineticData {
 /// A block entity's [`KineticData`].
 pub type KineticCell = Mutex<KineticData>;
 
+impl KineticData {
+    /// `KineticBlockEntity.getSpeed`: what the network gives, 0 while
+    /// over-stressed.
+    #[must_use]
+    pub const fn effective_speed(&self) -> f32 {
+        if self.over_stressed { 0.0 } else { self.speed }
+    }
+}
+
+/// The speed a [`KineticCell`]'s block turns at, as `getSpeed` reads it.
+pub fn cell_speed(cell: &KineticCell) -> f32 {
+    cell.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .effective_speed()
+}
+
 /// What a block entity brings to the kinetics: `KineticBlockEntity`, and
 /// for a generator `GeneratingKineticBlockEntity`.
 pub trait KineticEntity: BlockEntity {
@@ -252,6 +272,87 @@ pub trait KineticEntity: BlockEntity {
     }
 }
 
+/// `BeltProcessingBehaviour.ProcessingResult`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Processing {
+    Pass,
+    Hold,
+    Remove,
+}
+
+/// `TransportedItemStackHandlerBehaviour.TransportedResult`.
+pub enum TransportedResult {
+    /// Leave the stack alone.
+    DoNothing,
+    /// Remove the stack with nothing in its place.
+    Remove,
+    /// Replace the stack with `outputs` and, optionally, a `held` remainder
+    /// that stays at the centre for the next pass.
+    Convert {
+        outputs: Vec<TransportedItemStack>,
+        held: Option<TransportedItemStack>,
+    },
+}
+
+impl TransportedResult {
+    /// `didntChangeFrom`.
+    pub(crate) fn unchanged(&self, before: &ItemStack) -> bool {
+        match self {
+            Self::DoNothing => true,
+            Self::Remove => false,
+            Self::Convert { outputs, held } => {
+                held.is_none()
+                    && outputs.len() == 1
+                    && ItemStack::are_equal(&outputs[0].stack, before)
+            }
+        }
+    }
+}
+
+/// `BeltProcessingBehaviour`: a block entity two above a belt segment or a
+/// depot, as the press, the deployer and the spout have it, that holds and
+/// works on the stack that comes under it.
+pub trait BeltProcessor: Send + Sync {
+    /// `handleReceivedItem`, as a stack reaches the segment's centre or
+    /// settles on a depot.
+    fn received(
+        &self,
+        world: &Arc<World>,
+        item: &mut TransportedItemStack,
+        space: &BlockPos,
+    ) -> (Processing, TransportedResult);
+
+    /// `handleHeldItem`, each tick while the stack is held.
+    fn held(
+        &self,
+        world: &Arc<World>,
+        item: &mut TransportedItemStack,
+        space: &BlockPos,
+    ) -> (Processing, TransportedResult);
+}
+
+/// `BeltProcessingBehaviour.isBlocked`: a solid block between the belt/depot
+/// and the machine stops new items from entering processing.
+pub fn is_processing_blocked(world: &World, space: &BlockPos) -> bool {
+    let above = space.up();
+    let state_id = world.get_block_state_id(&above);
+    if funnel::funnel_facing(state_id).is_some() {
+        return false;
+    }
+    world
+        .get_block_state(&above)
+        .get_block_collision_shapes()
+        .next()
+        .is_some()
+}
+
+/// The processor two above the belt segment or depot at `position`.
+pub fn processor_above(world: &World, position: &BlockPos) -> Option<Arc<dyn BlockEntity>> {
+    let entity = world.get_block_entity(&position.up().up())?;
+    entity.belt_processor()?;
+    Some(entity)
+}
+
 /// The kinetic block entity behind `entity`, if it is one.
 pub fn of(entity: &Arc<dyn BlockEntity>) -> Option<&dyn KineticEntity> {
     let any = entity.as_any();
@@ -303,6 +404,15 @@ pub fn of(entity: &Arc<dyn BlockEntity>) -> Option<&dyn KineticEntity> {
     }
     if let Some(wheel) = any.downcast_ref::<generators::WaterWheelBlockEntity>() {
         return Some(wheel);
+    }
+    if let Some(millstone) = any.downcast_ref::<machines::millstone::MillstoneBlockEntity>() {
+        return Some(millstone);
+    }
+    if let Some(press) = any.downcast_ref::<machines::press::PressBlockEntity>() {
+        return Some(press);
+    }
+    if let Some(mixer) = any.downcast_ref::<machines::mixer::MixerBlockEntity>() {
+        return Some(mixer);
     }
     any.downcast_ref::<blocks::CreativeMotorBlockEntity>()
         .map(|motor| motor as &dyn KineticEntity)

@@ -17,7 +17,7 @@ use std::sync::OnceLock;
 
 use pumpkin_config::ModsConfig;
 use pumpkin_data::item_stack::ItemStack;
-use pumpkin_data::{Block, BlockId, item::Item};
+use pumpkin_data::{Block, BlockId, BlockStateId, item::Item};
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_util::math::position::BlockPos;
 use tracing::{error, info, warn};
@@ -214,9 +214,29 @@ pub(crate) fn fallback_drop_item(block_name: &str) -> Option<&'static Item> {
             create::logistics::funnel::ANDESITE_FUNNEL
         }
         create::logistics::funnel::BRASS_BELT_FUNNEL => create::logistics::funnel::BRASS_FUNNEL,
+        create::kinetics::machines::burner::LIT_BLAZE_BURNER => {
+            create::kinetics::machines::burner::EMPTY_BLAZE_BURNER
+        }
         _ => return None,
     };
     Item::from_registry_key(item_name)
+}
+
+/// Alternate item dropped by a modded block whose table goes by its state,
+/// matching Create's `dropOther` and property-conditioned loot tables.
+pub(crate) fn state_drop_item(
+    block_name: &str,
+    state: Option<BlockStateId>,
+) -> Option<&'static Item> {
+    if block_name == create::kinetics::machines::burner::BLAZE_BURNER
+        && state.is_some_and(|state| {
+            create::kinetics::machines::burner::heat_level(state)
+                == Some(pumpkin_data::mods::HeatLevel::None)
+        })
+    {
+        return Item::from_registry_key(create::kinetics::machines::burner::EMPTY_BLAZE_BURNER);
+    }
+    None
 }
 
 /// The block entity of a mod's type `kind` whose logic Pumpkin runs, as a

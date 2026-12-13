@@ -824,6 +824,8 @@ mod update_recipes_tests {
             ]
             .into_boxed_slice(),
             time: 250,
+            heat: pumpkin_data::mods::HeatCondition::None,
+            has_fluids: false,
         };
         let encoded =
             encode_processing_recipe_payload(&recipe, 25, JavaMinecraftVersion::V_1_21).unwrap();

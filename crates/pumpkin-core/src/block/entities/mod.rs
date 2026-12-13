@@ -152,6 +152,14 @@ pub trait BlockEntity: Any + Send + Sync {
     fn clear_comparator_dirty(&self) {}
 
     fn as_any(&self) -> &dyn Any;
+    fn belt_processor(&self) -> Option<&dyn crate::mods::create::kinetics::BeltProcessor> {
+        None
+    }
+    fn basin_operator(
+        &self,
+    ) -> Option<&dyn crate::mods::create::kinetics::machines::BasinOperator> {
+        None
+    }
     fn to_property_delegate(self: Arc<Self>) -> Option<Arc<dyn PropertyDelegate>> {
         None
     }

@@ -29,6 +29,7 @@ use crate::entity::item::ItemEntity;
 use crate::entity::player::Player;
 use crate::mods::create::decoration::{bool_str, set_props};
 use crate::mods::create::kinetics::belt::TransportedItemStack;
+use crate::mods::create::kinetics::{self, Processing, TransportedResult};
 use crate::mods::create::wrench;
 use crate::mods::glue::play_named_sound;
 use crate::mods::is_item;
@@ -182,10 +183,10 @@ impl DepotBlockEntity {
 
     /// `DepotBehaviour.handleBeltFunnelOutput`: exports the output buffer or
     /// the held stack into a pulling belt funnel standing on top of the depot.
-    fn handle_belt_funnel_output(&self, world: &Arc<World>) {
+    fn handle_belt_funnel_output(&self, world: &Arc<World>) -> bool {
         let funnel_state = world.get_block_state_id(&self.position.up());
         if funnel::funnel_facing(funnel_state).is_none() {
-            return;
+            return false;
         }
 
         for slot in 0..OUTPUT_SLOTS {
@@ -202,7 +203,7 @@ impl DepotBlockEntity {
             let Some(after) =
                 funnel::try_exporting_to_belt_funnel(world, &self.position, &previous, None, false)
             else {
-                return;
+                return false;
             };
             if after.item_count != previous.item_count {
                 if let Some(entry) = self
@@ -215,18 +216,18 @@ impl DepotBlockEntity {
                 }
                 self.changed(None);
                 self.flush(world);
-                return;
+                return true;
             }
         }
 
         let previous = self.held_stack();
         if previous.is_empty() {
-            return;
+            return false;
         }
         let Some(after) =
             funnel::try_exporting_to_belt_funnel(world, &self.position, &previous, None, false)
         else {
-            return;
+            return false;
         };
         if after.item_count != previous.item_count {
             let mut held = self
@@ -241,6 +242,113 @@ impl DepotBlockEntity {
             drop(held);
             self.changed(None);
             self.flush(world);
+            return true;
+        }
+        false
+    }
+
+    /// `DepotBehaviour.tick` processing step: calls a processor two blocks
+    /// above the depot and writes its [`TransportedResult`] back to the held
+    /// stack and output buffer.
+    fn handle_belt_processing(&self, world: &Arc<World>) {
+        let Some(entity) = kinetics::processor_above(world, &self.position) else {
+            return;
+        };
+        let Some(processor) = entity.belt_processor() else {
+            return;
+        };
+        let Some(mut item) = self
+            .held
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+        else {
+            return;
+        };
+        if !item.locked && kinetics::is_processing_blocked(world, &self.position) {
+            return;
+        }
+
+        let before = item.stack.clone();
+        let was_locked = item.locked;
+        let (outcome, result) = if was_locked {
+            processor.held(world, &mut item, &self.position)
+        } else {
+            processor.received(world, &mut item, &self.position)
+        };
+
+        let mut drops = Vec::new();
+        let mut dirty = false;
+        let mut held = self
+            .held
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if result.unchanged(&before) {
+            if held.is_some() {
+                *held = Some(item);
+            }
+        } else {
+            self.apply_result(&mut held, result, &mut drops);
+            dirty = true;
+        }
+        if held.is_none() || outcome == Processing::Remove {
+            *held = None;
+            dirty = true;
+        } else if let Some(current) = held.as_mut() {
+            current.locked = outcome == Processing::Hold;
+            if current.locked != was_locked || !ItemStack::are_equal(&before, &current.stack) {
+                dirty = true;
+            }
+        }
+        drop(held);
+        let at = self.position.to_centered_f64() + Vector3::new(0.0, 0.5, 0.0);
+        for stack in drops {
+            if !stack.is_empty() {
+                world.drop_stack_at(at, Vector3::default(), stack);
+            }
+        }
+        if dirty {
+            self.changed(None);
+            self.flush(world);
+        }
+    }
+
+    /// Writes a changed [`TransportedResult`] into `held` and the output buffer.
+    fn apply_result(
+        &self,
+        held: &mut Option<TransportedItemStack>,
+        result: TransportedResult,
+        drops: &mut Vec<ItemStack>,
+    ) {
+        match result {
+            TransportedResult::DoNothing => {}
+            TransportedResult::Remove => *held = None,
+            TransportedResult::Convert {
+                outputs,
+                held: next,
+            } => {
+                *held = next.map(|mut item| {
+                    item.belt_position = 0.5;
+                    item.prev_belt_position = 0.5;
+                    item
+                });
+                let mut buffer = self
+                    .output
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                for mut out in outputs {
+                    if held.as_ref().is_none_or(|h| h.stack.is_empty()) {
+                        out.belt_position = 0.5;
+                        out.prev_belt_position = 0.5;
+                        *held = Some(out);
+                        continue;
+                    }
+                    let remainder = inventory::insert_into_slice(&mut buffer, &out.stack, false);
+                    if !remainder.is_empty() {
+                        drops.push(remainder);
+                    }
+                }
+            }
         }
     }
 }
@@ -363,7 +471,10 @@ impl BlockEntity for DepotBlockEntity {
         let centered = diff < 1.0 / 16.0;
         drop(held);
         if centered {
-            self.handle_belt_funnel_output(world);
+            if self.handle_belt_funnel_output(world) {
+                return;
+            }
+            self.handle_belt_processing(world);
         }
     }
 

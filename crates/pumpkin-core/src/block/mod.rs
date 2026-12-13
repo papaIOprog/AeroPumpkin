@@ -579,7 +579,7 @@ pub fn block_drops(world: &World, block: &Block, params: &LootContextParameters)
     // Vanilla's tables end where the mods' blocks begin: with no table of
     // its own, a mod's block drops itself, as nearly all of them do.
     world.get_loot_table(&key).map_or_else(
-        || own_item_drop(block, params),
+        || own_item_drop(block, params.block_state.map(|state| state.id), params),
         |loot_table| {
             let seed: i64 = rand::random();
             crate::world::loot::generate_loot_from_handle(&loot_table, seed, params)
@@ -590,7 +590,11 @@ pub fn block_drops(world: &World, block: &Block, params: &LootContextParameters)
 /// The block's own item, for a mod's block Pumpkin has no loot table for:
 /// what their tables nearly all give, once the block survives the
 /// explosion it was broken by.
-fn own_item_drop(block: &Block, params: &LootContextParameters) -> Vec<ItemStack> {
+fn own_item_drop(
+    block: &Block,
+    state: Option<pumpkin_data::BlockStateId>,
+    params: &LootContextParameters,
+) -> Vec<ItemStack> {
     let modded = usize::from(block.id.as_u16()) >= pumpkin_data::BlockId::COUNT as usize;
     if !modded
         || params
@@ -599,11 +603,13 @@ fn own_item_drop(block: &Block, params: &LootContextParameters) -> Vec<ItemStack
     {
         return Vec::new();
     }
-    let item = if block.item_id == u16::MAX {
-        crate::mods::fallback_drop_item(block.name)
-    } else {
-        pumpkin_data::item::Item::from_id(block.item_id)
-    };
+    let item = crate::mods::state_drop_item(block.name, state).or_else(|| {
+        if block.item_id == u16::MAX {
+            crate::mods::fallback_drop_item(block.name)
+        } else {
+            pumpkin_data::item::Item::from_id(block.item_id)
+        }
+    });
     let Some(item) = item else {
         return Vec::new();
     };

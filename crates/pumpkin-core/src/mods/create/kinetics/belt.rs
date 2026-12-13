@@ -360,6 +360,27 @@ impl TransportedItemStack {
         (self.angle as f32 - 180.0) / 1080.0
     }
 
+    /// `TransportedItemStack.getSimilar`, as a processor hands a result on:
+    /// the same place on the belt, locked, upright where the item says so.
+    pub(in crate::mods::create) fn similar(&self, stack: ItemStack) -> Self {
+        let mut copy = self.clone();
+        copy.stack = stack;
+        copy.locked = true;
+        let upright = mods::item_has_tag(copy.stack.item, "create:upright_on_belt");
+        copy.angle = if upright {
+            180
+        } else {
+            rand::rng().random_range(0..360)
+        };
+        copy
+    }
+
+    /// `clearFanProcessingData`.
+    pub(in crate::mods::create) fn clear_fan_processing(&mut self) {
+        self.fan_processing_type = None;
+        self.fan_processing_time = 0;
+    }
+
     /// `serializeNBT`.
     pub(in crate::mods::create) fn nbt(&self) -> NbtCompound {
         let mut nbt = NbtCompound::new();
@@ -557,6 +578,38 @@ impl BeltInventory {
     }
 }
 
+/// Applies a [`super::TransportedResult`] produced during a belt tick.
+fn apply_belt_result(
+    inventory: &mut BeltInventory,
+    current: &mut TransportedItemStack,
+    before: &ItemStack,
+    segment: i32,
+    result: super::TransportedResult,
+    notify: &mut bool,
+) {
+    if result.unchanged(before) {
+        return;
+    }
+    *notify = true;
+    match result {
+        super::TransportedResult::DoNothing => {}
+        super::TransportedResult::Remove => current.removed = true,
+        super::TransportedResult::Convert { outputs, held } => {
+            if let Some(mut held) = held {
+                held.belt_position = segment as f32 + 0.5
+                    - if inventory.movement_positive {
+                        1.0 / 512.0
+                    } else {
+                        -1.0 / 512.0
+                    };
+                inventory.to_insert.push(held);
+            }
+            inventory.to_insert.extend(outputs);
+            current.removed = true;
+        }
+    }
+}
+
 /// `BeltBlockEntity.CasingType`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Casing {
@@ -718,7 +771,7 @@ impl BeltBlockEntity {
     }
 
     /// `getSpeed`: 0 while over-stressed.
-    fn speed(&self) -> f32 {
+    pub(in crate::mods::create) fn speed(&self) -> f32 {
         let data = self.lock_kinetic();
         if data.over_stressed { 0.0 } else { data.speed }
     }
@@ -746,7 +799,7 @@ impl BeltBlockEntity {
     }
 
     /// `getMovementFacing`.
-    fn movement_facing(&self, world: &World) -> BlockDirection {
+    pub(in crate::mods::create) fn movement_facing(&self, world: &World) -> BlockDirection {
         let Some(direction) = self.belt_facing(world) else {
             return BlockDirection::North;
         };
@@ -942,9 +995,25 @@ impl BeltBlockEntity {
         } else {
             movement.max(diff_to_end)
         };
-        if tick.horizontal && current.locked {
-            current.locked = false;
-            tick.notify = true;
+        if tick.horizontal {
+            let before = current.stack.clone();
+            if self.handle_belt_processing(
+                world,
+                inventory,
+                current,
+                current.belt_position + limited,
+                no_movement,
+                &mut tick.notify,
+            ) {
+                tick.notify = true;
+                return true;
+            }
+            if !ItemStack::are_equal(&before, &current.stack) {
+                tick.notify = true;
+            }
+            if current.locked {
+                return false;
+            }
         }
         if self.check_for_funnels(
             world,
@@ -1392,6 +1461,95 @@ impl BeltBlockEntity {
             ) * (diff_center * f64::from(movement_speed.abs().min(0.1)) * 4.0);
         }
         Some((movement, moving_down, on_slope))
+    }
+
+    /// `BeltInventory.handleBeltProcessingAndCheckIfRemoved`: lets a processor
+    /// two blocks above a horizontal belt hold and convert passing stacks.
+    fn handle_belt_processing(
+        &self,
+        world: &Arc<World>,
+        inventory: &mut BeltInventory,
+        current: &mut TransportedItemStack,
+        next_offset: f32,
+        no_movement: bool,
+        notify: &mut bool,
+    ) -> bool {
+        let positive = inventory.movement_positive;
+        let chain = self.lock_chain();
+        let (controller, length) = (chain.controller.unwrap_or(self.position), chain.length);
+        drop(chain);
+        let direction = self.belt_facing(world).unwrap_or(BlockDirection::North);
+        let slope = slope(self.state(world));
+
+        if current.locked {
+            let current_segment = current.belt_position as i32;
+            let space = position_for_offset(controller, direction, slope, length, current_segment);
+            let Some(entity) = super::processor_above(world, &space) else {
+                current.locked = false;
+                *notify = true;
+                return false;
+            };
+            let Some(processor) = entity.belt_processor() else {
+                current.locked = false;
+                *notify = true;
+                return false;
+            };
+            let before = current.stack.clone();
+            let (outcome, result) = processor.held(world, current, &space);
+            apply_belt_result(inventory, current, &before, current_segment, result, notify);
+            return match outcome {
+                super::Processing::Remove => true,
+                super::Processing::Hold => false,
+                super::Processing::Pass => {
+                    current.locked = false;
+                    *notify = true;
+                    false
+                }
+            };
+        }
+
+        if no_movement {
+            return false;
+        }
+
+        if current.belt_position > 0.5 || positive {
+            let first_upcoming = (current.belt_position + if positive { 0.5 } else { -0.5 }) as i32;
+            let step = if positive { 1 } else { -1 };
+            let mut segment = first_upcoming;
+            while if positive {
+                segment as f32 + 0.5 <= next_offset
+            } else {
+                segment as f32 + 0.5 >= next_offset
+            } {
+                if segment < 0 || segment >= length {
+                    segment += step;
+                    continue;
+                }
+                let space = position_for_offset(controller, direction, slope, length, segment);
+                if let Some(entity) = super::processor_above(world, &space)
+                    && !super::is_processing_blocked(world, &space)
+                    && let Some(processor) = entity.belt_processor()
+                {
+                    let before = current.stack.clone();
+                    let (outcome, result) = processor.received(world, current, &space);
+                    apply_belt_result(inventory, current, &before, segment, result, notify);
+                    match outcome {
+                        super::Processing::Remove => return true,
+                        super::Processing::Hold => {
+                            current.belt_position = segment as f32
+                                + 0.5
+                                + if positive { 1.0 / 512.0 } else { -1.0 / 512.0 };
+                            current.locked = true;
+                            *notify = true;
+                            return false;
+                        }
+                        super::Processing::Pass => {}
+                    }
+                }
+                segment += step;
+            }
+        }
+        false
     }
 
     /// `BeltFunnelInteractionHandler.checkForFunnels`: an item crossing a
@@ -2187,6 +2345,14 @@ pub fn direct_input_at(world: &Arc<World>, position: &BlockPos) -> Option<Arc<dy
         .or_else(|| depot::depot_at(world, position).map(|depot| depot as Arc<dyn BlockEntity>))
         .or_else(|| chute::chute_at(world, position).map(|chute| chute as Arc<dyn BlockEntity>))
         .or_else(|| funnel::funnel_at(world, position).map(|funnel| funnel as Arc<dyn BlockEntity>))
+        .or_else(|| {
+            super::machines::millstone::millstone_at(world, position)
+                .map(|millstone| millstone as Arc<dyn BlockEntity>)
+        })
+        .or_else(|| {
+            super::machines::basin::basin_at(world, position)
+                .map(|basin| basin as Arc<dyn BlockEntity>)
+        })
 }
 
 /// `canInsertFromSide` of the input at `entity`.
@@ -2206,6 +2372,15 @@ pub fn can_insert_from_side(
     }
     if let Some(funnel) = funnel::as_funnel(entity) {
         return funnel.supports_direct_belt_input(world);
+    }
+    if entity
+        .as_any()
+        .is::<super::machines::millstone::MillstoneBlockEntity>()
+        || entity
+            .as_any()
+            .is::<super::machines::basin::BasinBlockEntity>()
+    {
+        return true;
     }
     let Some(belt) = as_belt(entity) else {
         return false;
@@ -2250,6 +2425,18 @@ fn handle_insertion(
     }
     if let Some(funnel) = funnel::as_funnel(entity) {
         return funnel.handle_direct_belt_input(world, &transported.stack, simulate);
+    }
+    if let Some(millstone) = entity
+        .as_any()
+        .downcast_ref::<super::machines::millstone::MillstoneBlockEntity>()
+    {
+        return inventory::insert_stacked(millstone, &transported.stack, simulate);
+    }
+    if let Some(basin) = entity
+        .as_any()
+        .downcast_ref::<super::machines::basin::BasinBlockEntity>()
+    {
+        return inventory::insert_stacked(basin, &transported.stack, simulate);
     }
     match as_belt(entity) {
         Some(belt) => belt.try_inserting_from_side(world, transported, side, simulate),

@@ -19,19 +19,19 @@ Ports live in `crates/pumpkin-core/src/mods/create/` (kinetics in `kinetics/`, c
 |:--|--:|--:|--:|--:|--:|
 | Rotational networks | 22 | 22 | 0 | 0 | 0 |
 | Generators | 26 | 21 | 0 | 5 | 0 |
-| Kinetic actors and machines | 17 | 6 | 0 | 11 | 0 |
+| Kinetic actors and machines | 17 | 9 | 0 | 8 | 0 |
 | Contraptions | 40 | 9 | 17 | 14 | 0 |
 | Item logistics | 55 | 15 | 0 | 40 | 0 |
 | Fluids | 13 | 0 | 0 | 13 | 0 |
 | Redstone and displays | 35 | 9 | 0 | 26 | 0 |
-| Processing | 3 | 0 | 0 | 3 | 0 |
+| Processing | 3 | 2 | 1 | 0 | 0 |
 | Utility blocks | 33 | 12 | 0 | 21 | 0 |
 | Trains | 8 | 0 | 0 | 8 | 0 |
 | Sails | 17 | 17 | 0 | 0 | 0 |
 | Decoration and materials | 374 | 245 | 0 | 0 | 129 |
-| **All** | **643** | **356** | **17** | **141** | **129** |
+| **All** | **643** | **361** | **18** | **135** | **129** |
 
-So 356 blocks do something, 17 do part of it (the seats, on a contraption), 141 are waiting, and 129 are pure static full blocks.
+So 361 blocks do something, 18 do part of it (the seats on a contraption, and the basin without fluids), 135 are waiting, and 129 are pure static full blocks.
 
 ## Rotational networks
 
@@ -71,7 +71,7 @@ The kinetic network is ported (`mods/create/kinetics/`): every block below keeps
 | `deployer` | a hand that uses its item on what is in front | inert | network, item use |
 | `encased_fan`, `nozzle` | push air along, and process items in the stream; the nozzle spreads it | inert | network, entity pushing, processing |
 | `cuckoo_clock`, `mysterious_cuckoo_clock` | chimes the hour while turning | inert | network |
-| `mechanical_press`, `mechanical_mixer`, `millstone` | processing machines driven by rotation | inert | network, item logistics, recipes |
+| `mechanical_press`, `mechanical_mixer`, `millstone` | millstone (4 SU, shaft down + small cog) mills items via `create:milling` from belt/drop/inventory; press (8 SU) presses items in world, on belts and depots via `create:pressing` and compacts items in a basin below via `create:compacting` and 2x2/3x3 shaped compression; mixer (4 SU, small cog, min 30 RPM) mixes `create:mixing` (respecting `HeatCondition`) and shapeless crafting recipes in a basin below | ported | sequenced assembly recipes on press, fluid/potion mixing in mixer |
 | `crushing_wheel`, `crushing_wheel_controller` | a pair of wheels turning against each other; the controller between them draws in what enters, crushes items by the `create:crushing` (else `create:milling`) recipes of the profile, hurts the rest, and hands the results to the belt below and beyond, or throws them out; items passing under a controller on a belt are crushed on the way | ported | the recipes come with a dump of the dump tool 1.1.0's Create section; the crushed damage type and the particles |
 | `mechanical_crafter` | a grid of them crafts | inert | network, item logistics |
 | `mechanical_arm` | cogwheel-driven arm (floor or ceiling) that selects take/deposit interaction points via `create:s_place_arm` / `create:place_arm`, transfers stacks between depots, belts, chutes, funnels, crushing wheels and vanilla targets with round-robin / forced round-robin / prefer-first selection modes, redstone lock, goggles, held-item retrieval and jukebox dancing | ported | |
@@ -157,8 +157,8 @@ Aeronautics' propellers are not `create:` blocks and are not counted above; they
 
 | Blocks | What it does | Status | Needs |
 |:--|:--|:--|:--|
-| `basin` | holds items and fluids for the mixer | inert | item logistics, recipes |
-| `blaze_burner`, `lit_blaze_burner` | heats the basin or a steam engine | inert | processing |
+| `basin` | 9 input + 9 output slots (`BasinInventory` unique-slot rules), recipe filter slot, comparator output, direct belt/drop input, wrenchable horizontal spoutput onto adjacent-below inventories/depots/belts, and heat reading from below | partial | fluid tanks and fluid recipes |
+| `blaze_burner`, `lit_blaze_burner` | `empty_blaze_burner` places `blaze=none` (lit by flint and steel into `lit_blaze_burner`, extinguished by shovel, soul sand/soil switches flame to soul) or captures blazes/blaze spawners into `blaze_burner` (`blaze=smouldering`); accepts furnace fuels (kindled/fading), `blaze_cake` (seething) and `creative_blaze_cake`, goggles, comparator output, mechanical arm feeding, and serves as a stock ticker keeper | ported | |
 
 ## Utility blocks
 

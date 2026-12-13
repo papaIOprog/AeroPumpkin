@@ -141,8 +141,11 @@ fn rotation_of_state(block: &Block, state: BlockStateId) -> Option<Rotation> {
     };
     Some(match name {
         "create:creative_motor" => plain(facing?.to_axis(), Shafts::Towards),
-        // `WaterWheelBlock`: shafts on both faces of the way it faces.
-        "create:water_wheel" => plain(facing?.to_axis(), Shafts::AlongAxis),
+        // `WaterWheelBlock` and `MechanicalPressBlock`: shafts on both faces of
+        // the way they face.
+        "create:water_wheel" | "create:mechanical_press" => {
+            plain(facing?.to_axis(), Shafts::AlongAxis)
+        }
         // The drill, the hand crank and the valve handles, and `BearingBlock`:
         // a shaft on the face they look away from.
         "create:mechanical_drill"
@@ -177,9 +180,15 @@ fn rotation_of_state(block: &Block, state: BlockStateId) -> Option<Rotation> {
         // `TurntableBlock`: about Y, turned from below.
         "create:turntable" => plain(Axis::Y, Shafts::Down),
         // `ArmBlock`: about Y, driven through its small cogwheel base.
-        "create:mechanical_arm" => Rotation {
+        "create:mechanical_arm" | "create:mechanical_mixer" => Rotation {
             axis: Axis::Y,
             shafts: Shafts::None,
+            cog: Cog::Small,
+        },
+        // `MillstoneBlock`: about Y, shaft below and small cogwheel around it.
+        "create:millstone" => Rotation {
+            axis: Axis::Y,
+            shafts: Shafts::Down,
             cog: Cog::Small,
         },
         // `ChainConveyorBlock`: about Y, shafts up and down plus chain links.

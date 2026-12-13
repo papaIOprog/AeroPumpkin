@@ -18,7 +18,8 @@ use pumpkin_data::entity::{EntityType, MobCategory, SpawnLocation, SpawnRestrict
 use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::mods::{
-    BlockEntityTypes, Blocks, DataComponentTypes, Entities, Items, Modded, ProcessingRecipe,
+    BlockEntityTypes, Blocks, DataComponentTypes, Entities, HeatCondition, Items, Modded,
+    ProcessingRecipe,
 };
 use pumpkin_data::{Block, BlockId, BlockState, BlockStateId, Flammable};
 use pumpkin_util::HeightMap;
@@ -76,6 +77,10 @@ struct DumpRecipe {
     ingredients: Vec<Vec<String>>,
     results: Vec<DumpResult>,
     time: u32,
+    /// `heat_requirement`, which a dump of format 4 leaves out (see
+    /// `mixing_heat`).
+    #[serde(default)]
+    heat: Option<u8>,
 }
 
 #[derive(Deserialize)]
@@ -489,13 +494,22 @@ fn blocks(
             .and_then(|kind| types.get(kind).copied())
             .and_then(fitted)
             .unwrap_or(u16::MAX);
+        let blaze_heater = (*name == "create:blaze_burner")
+            .then(|| types.get("create:blaze_heater").copied().and_then(fitted))
+            .flatten()
+            .unwrap_or(u16::MAX);
         let values: Vec<BlockState> = dumped
             .states
             .iter()
             .enumerate()
             .map(|(offset, state)| {
                 let id = BlockStateId::new_or_air(fitted(dumped.base + offset as u32).unwrap_or(0));
-                state_of(id, state, kind, &mut shapes)
+                state_of(
+                    id,
+                    state,
+                    state_entity_type(state, kind, blaze_heater),
+                    &mut shapes,
+                )
             })
             .collect();
         let properties: Vec<&'static [(&'static str, &'static str)]> = dumped
@@ -551,13 +565,10 @@ fn blocks(
         states.extend(owned.iter().copied());
         state_blocks.extend(std::iter::repeat_n(BlockId::new_or_air(id), owned.len()));
     }
-    let by_item = built
-        .iter()
-        .filter(|block| block.item_id != u16::MAX)
-        .map(|block| (block.item_id, *block))
-        .collect();
+    let by_name: HashMap<&str, &Block> = built.iter().map(|block| (block.name, *block)).collect();
+    let by_item = block_items(&built, &by_name, &item_ids, fitted);
     Ok(Blocks {
-        by_name: built.iter().map(|block| (block.name, *block)).collect(),
+        by_name,
         by_id: built,
         states,
         state_blocks,
@@ -566,6 +577,50 @@ fn blocks(
         props,
     })
 }
+
+/// `BlazeBurnerBlock.newBlockEntity` returns null for `blaze=none`, so the
+/// dump records no block entity on its default state; only lit burner states
+/// carry `create:blaze_heater`.
+fn state_entity_type(state: &DumpState, default_kind: u16, blaze_heater: u16) -> u16 {
+    if blaze_heater != u16::MAX
+        && state
+            .props
+            .get("blaze")
+            .is_some_and(|level| level != "none")
+    {
+        blaze_heater
+    } else {
+        default_kind
+    }
+}
+
+/// Items mapped to the blocks they place, including items whose name differs
+/// from the block's (`OTHER_NAME_BLOCK_ITEMS`).
+fn block_items(
+    built: &[&'static Block],
+    by_name: &HashMap<&str, &'static Block>,
+    item_ids: &HashMap<&str, u32>,
+    fitted: impl Fn(u32) -> Option<u16>,
+) -> HashMap<u16, &'static Block> {
+    let mut by_item: HashMap<u16, &'static Block> = built
+        .iter()
+        .filter(|block| block.item_id != u16::MAX)
+        .map(|block| (block.item_id, *block))
+        .collect();
+    for (item, block) in OTHER_NAME_BLOCK_ITEMS {
+        if let Some(item_id) = item_ids.get(item).copied().and_then(&fitted)
+            && let Some(block) = by_name.get(block)
+        {
+            by_item.insert(item_id, block);
+        }
+    }
+    by_item
+}
+
+/// A mod's items that place a block of another name: Create's empty blaze
+/// burner places `create:blaze_burner` without a blaze in it.
+const OTHER_NAME_BLOCK_ITEMS: [(&str, &str); 1] =
+    [("create:empty_blaze_burner", "create:blaze_burner")];
 
 /// The dump's tags of the registry `registry`: each tag's id and the
 /// entries in it, each id through `of`. Vanilla's own
@@ -696,6 +751,20 @@ fn block_entity_types(
 ) -> Result<Vec<&'static str>, String> {
     let vanilla = BLOCK_ENTITY_TYPES.len();
     let mut named: Vec<&'static str> = Vec::new();
+    for (&kind, &id) in types {
+        let Some(index) = usize::try_from(id)
+            .ok()
+            .and_then(|id| id.checked_sub(vanilla))
+        else {
+            continue;
+        };
+        if named.len() <= index {
+            named.resize(index + 1, "");
+        }
+        if named[index].is_empty() {
+            named[index] = leaked(kind);
+        }
+    }
     for (_, block) in blocks {
         let Some(kind) = block.block_entity.as_deref() else {
             continue;
@@ -704,15 +773,12 @@ fn block_entity_types(
             .get(kind)
             .copied()
             .ok_or_else(|| format!("dump has no block entity type {kind}"))?;
-        let index = usize::try_from(id)
-            .unwrap_or(usize::MAX)
-            .checked_sub(vanilla)
-            .ok_or_else(|| format!("block entity type {kind} is a vanilla one here"))?;
-        while named.len() <= index {
-            named.push("");
-        }
-        if named[index].is_empty() {
-            named[index] = leaked(kind);
+        if usize::try_from(id)
+            .ok()
+            .and_then(|id| id.checked_sub(vanilla))
+            .is_none()
+        {
+            return Err(format!("block entity type {kind} is a vanilla one here"));
         }
     }
     Ok(named)
@@ -789,15 +855,93 @@ fn processing(dump: &Dump, items: &Items) -> Result<Vec<ProcessingRecipe>, Strin
                 result.chance,
             ));
         }
+        let (raw_heat, has_fluids) =
+            basin_recipe_extras(dump, &dumped.kind, &dumped.id, results.is_empty());
         recipes.push(ProcessingRecipe {
             id: leaked(&dumped.id),
             kind: leaked(&dumped.kind),
             ingredients: ingredients.into_boxed_slice(),
             results: results.into_boxed_slice(),
             time: dumped.time,
+            heat: dumped.heat.map_or(raw_heat, heat_condition),
+            has_fluids,
         });
     }
     Ok(recipes)
+}
+
+const fn heat_condition(heat: u8) -> HeatCondition {
+    match heat {
+        1 => HeatCondition::Heated,
+        2 => HeatCondition::Superheated,
+        _ => HeatCondition::None,
+    }
+}
+
+/// Reads the fields a format-4 dump's typed processing entry leaves out of a
+/// basin recipe (`create:mixing` or `create:compacting`): its `HeatCondition`
+/// (the last byte of `ProcessingRecipeParams.encode`) and whether it requires
+/// or produces fluids.
+fn basin_recipe_extras(
+    dump: &Dump,
+    kind: &str,
+    id: &str,
+    empty_item_results: bool,
+) -> (HeatCondition, bool) {
+    if !matches!(kind, "create:mixing" | "create:compacting") {
+        return (HeatCondition::None, false);
+    }
+    let Some(bytes) = dump
+        .recipes
+        .iter()
+        .find(|recipe| recipe.id == id)
+        .and_then(|recipe| recipe.bytes.as_deref())
+        .and_then(|raw| {
+            base64::Engine::decode(&base64::engine::general_purpose::STANDARD, raw.as_bytes()).ok()
+        })
+    else {
+        return (HeatCondition::None, empty_item_results);
+    };
+    let heat = heat_condition(bytes.last().copied().unwrap_or(0));
+    let has_fluid_inputs = raw_has_fluid_ingredients(&bytes).unwrap_or(false);
+    (heat, has_fluid_inputs || empty_item_results)
+}
+
+/// Skips `NonNullList<Ingredient>` in `ProcessingRecipeParams` bytes and
+/// checks whether the following `NonNullList<SizedFluidIngredient>` is non-empty.
+fn raw_has_fluid_ingredients(bytes: &[u8]) -> Option<bool> {
+    let mut at = 0;
+    let ingredients = read_varint(bytes, &mut at)?;
+    for _ in 0..ingredients {
+        let stacks = read_varint(bytes, &mut at)?;
+        for _ in 0..stacks {
+            let _count = read_varint(bytes, &mut at)?;
+            let _item = read_varint(bytes, &mut at)?;
+            let added = read_varint(bytes, &mut at)?;
+            let removed = read_varint(bytes, &mut at)?;
+            if added != 0 || removed != 0 {
+                return None;
+            }
+        }
+    }
+    Some(read_varint(bytes, &mut at)? > 0)
+}
+
+fn read_varint(bytes: &[u8], at: &mut usize) -> Option<u32> {
+    let mut value = 0u32;
+    let mut shift = 0u32;
+    loop {
+        let byte = *bytes.get(*at)?;
+        *at += 1;
+        value |= u32::from(byte & 0x7f) << shift;
+        if byte & 0x80 == 0 {
+            return Some(value);
+        }
+        shift += 7;
+        if shift >= 35 {
+            return None;
+        }
+    }
 }
 
 /// `minecraft:recipe_serializer` ids from the dump, so `CUpdateRecipes` can
@@ -1259,13 +1403,9 @@ pub(crate) mod tests {
             },
             "blocks": blocks,
             "items": { "test:slab": { "maxStack": 16, "maxDamage": 250 }, "test:dust": { "maxStack": 64 }, "create:cardboard_package_12x12": { "maxStack": 1 } },
-            "processing": [
-                { "type": "create:crushing", "id": "create:crushing/gravel", "ingredients": [["minecraft:gravel"]],
-                  "results": [{ "item": "minecraft:sand", "count": 1, "chance": 1.0 }, { "item": "minecraft:flint", "count": 1, "chance": 0.25 }], "time": 150 },
-                { "type": "create:crushing", "id": "create:crushing/cobblestone", "ingredients": [["minecraft:cobblestone", "test:slab"]],
-                  "results": [{ "item": "minecraft:gravel", "count": 1, "chance": 1.0 }], "time": 100 },
-                { "type": "create:cutting", "id": "create:cutting/oak_log", "ingredients": [["minecraft:oak_log"]],
-                  "results": [{ "item": "minecraft:stripped_oak_log", "count": 1, "chance": 1.0 }], "time": 50 }
+            "processing": test_processing_recipes(),
+            "recipes": [
+                { "id": "create:mixing/heated", "serializer": "create:mixing", "bytes": "ZAE=" }
             ],
             "entities": { "test:glue": { "width": 0.5, "height": 0.5, "eye": 0.25, "tracking": 10, "interval": 2147483647u32, "summon": true } },
             "tags": {
@@ -1278,6 +1418,21 @@ pub(crate) mod tests {
     }
 
     /// The dump with the mods' blocks, written once.
+    fn test_processing_recipes() -> serde_json::Value {
+        serde_json::json!([
+            { "type": "create:crushing", "id": "create:crushing/gravel", "ingredients": [["minecraft:gravel"]],
+              "results": [{ "item": "minecraft:sand", "count": 1, "chance": 1.0 }, { "item": "minecraft:flint", "count": 1, "chance": 0.25 }], "time": 150 },
+            { "type": "create:crushing", "id": "create:crushing/cobblestone", "ingredients": [["minecraft:cobblestone", "test:slab"]],
+              "results": [{ "item": "minecraft:gravel", "count": 1, "chance": 1.0 }], "time": 100 },
+            { "type": "create:cutting", "id": "create:cutting/oak_log", "ingredients": [["minecraft:oak_log"]],
+              "results": [{ "item": "minecraft:stripped_oak_log", "count": 1, "chance": 1.0 }], "time": 50 },
+            { "type": "create:mixing", "id": "create:mixing/heated", "ingredients": [["minecraft:gravel"]],
+              "results": [{ "item": "minecraft:sand", "count": 1, "chance": 1.0 }], "time": 100 },
+            { "type": "create:mixing", "id": "create:mixing/seething", "ingredients": [["minecraft:gravel"]],
+              "results": [{ "item": "minecraft:flint", "count": 1, "chance": 1.0 }], "time": 100, "heat": 2 }
+        ])
+    }
+
     fn test_profile_path() -> &'static std::path::Path {
         static PATH: OnceLock<std::path::PathBuf> = OnceLock::new();
         PATH.get_or_init(|| write(&dump(0, "minecraft:air", true), "pumpkin-profile-test.json"))
@@ -1302,6 +1457,32 @@ pub(crate) mod tests {
 
     /// Every lookup a server makes into the installed tables ends at the
     /// dump's entries.
+    fn processing_recipes_resolve() {
+        let crushing =
+            pumpkin_data::mods::processing_recipes("create:crushing", &Item::COBBLESTONE)
+                .collect::<Vec<_>>();
+        assert_eq!(crushing.len(), 1);
+        assert_eq!(crushing[0].time, 100);
+        let (result, chance) = &crushing[0].results[0];
+        assert_eq!(
+            (result.item.registry_key, result.item_count, *chance),
+            ("gravel", 1, 1.0)
+        );
+        assert!(pumpkin_data::mods::processing_recipe("create:cutting", &Item::OAK_LOG).is_some());
+        assert!(pumpkin_data::mods::processing_recipe("create:crushing", &Item::DIRT).is_none());
+        let heats = pumpkin_data::mods::processing_recipes("create:mixing", &Item::GRAVEL)
+            .map(|recipe| (recipe.id, recipe.heat))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            heats,
+            [
+                ("create:mixing/heated", HeatCondition::Heated),
+                ("create:mixing/seething", HeatCondition::Superheated)
+            ]
+        );
+        assert_eq!(crushing[0].heat, HeatCondition::None);
+    }
+
     fn data_component_types_resolve() {
         assert_eq!(
             (
@@ -1442,18 +1623,7 @@ pub(crate) mod tests {
         assert_eq!(modded.data_component_types.by_id.len(), 64);
         data_component_types_resolve();
         // The recipes keep the dump's order and take modded items as well as vanilla's.
-        let crushing =
-            pumpkin_data::mods::processing_recipes("create:crushing", &Item::COBBLESTONE)
-                .collect::<Vec<_>>();
-        assert_eq!(crushing.len(), 1);
-        assert_eq!(crushing[0].time, 100);
-        let (result, chance) = &crushing[0].results[0];
-        assert_eq!(
-            (result.item.registry_key, result.item_count, *chance),
-            ("gravel", 1, 1.0)
-        );
-        assert!(pumpkin_data::mods::processing_recipe("create:cutting", &Item::OAK_LOG).is_some());
-        assert!(pumpkin_data::mods::processing_recipe("create:crushing", &Item::DIRT).is_none());
+        processing_recipes_resolve();
         // The collision boxes are vanilla's; the odd outline is a new one.
         assert_eq!(modded.blocks.shapes.len(), 1);
         let entity_type = BLOCK_ENTITY_TYPES.len() as u16 + 3;

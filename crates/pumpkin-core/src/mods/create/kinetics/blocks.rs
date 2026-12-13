@@ -22,6 +22,7 @@ use super::crusher::{
     CONTROLLER, CrushingWheelBlockEntity, CrushingWheelControllerBlockEntity, WHEEL,
 };
 use super::generators;
+use super::machines;
 use super::relays;
 use super::rotation::{self, Cog, rotation};
 use super::{self as kinetics, KineticCell, KineticData, KineticEntity};
@@ -126,10 +127,12 @@ pub fn create_block_entity(kind: &str, position: BlockPos) -> Option<Arc<dyn Blo
             {
                 return Some(entity);
             }
-            generators::create_block_entity(kind, position).or_else(|| {
-                let (kind, relay_kind) = relay_of(kind)?;
-                Some(relay(kind, position, relay_kind))
-            })
+            generators::create_block_entity(kind, position)
+                .or_else(|| machines::create_block_entity(kind, position))
+                .or_else(|| {
+                    let (kind, relay_kind) = relay_of(kind)?;
+                    Some(relay(kind, position, relay_kind))
+                })
         }
     }
 }
@@ -253,10 +256,12 @@ pub fn block_entity_from_nbt(
             {
                 return Some(entity);
             }
-            generators::block_entity_from_nbt(kind, nbt, position).or_else(|| {
-                let (kind, relay_kind) = relay_of(kind)?;
-                Some(relay_from_nbt(kind, nbt, position, relay_kind))
-            })
+            generators::block_entity_from_nbt(kind, nbt, position)
+                .or_else(|| machines::block_entity_from_nbt(kind, nbt, position))
+                .or_else(|| {
+                    let (kind, relay_kind) = relay_of(kind)?;
+                    Some(relay_from_nbt(kind, nbt, position, relay_kind))
+                })
         }
     }
 }
@@ -814,6 +819,33 @@ pub(in crate::mods::create) fn preferred_facing(
 ) -> Option<BlockDirection> {
     let mut preferred: Option<BlockDirection> = None;
     for direction in BlockDirection::all() {
+        let side = position.offset(direction.to_offset());
+        let (block, state) = world.get_block_and_state(&side);
+        if rotation(block, state.id)
+            .is_some_and(|it| it.has_shaft_towards(state.id, direction.opposite()))
+        {
+            if preferred.is_some_and(|side| side.to_axis() != direction.to_axis()) {
+                return None;
+            }
+            preferred = Some(direction);
+        }
+    }
+    preferred
+}
+
+/// `HorizontalKineticBlock.getPreferredHorizontalFacing`: the one horizontal
+/// side a shaft beside `position` faces, when all such shafts lie on one axis.
+pub(in crate::mods::create) fn preferred_horizontal_facing(
+    world: &World,
+    position: &BlockPos,
+) -> Option<BlockDirection> {
+    let mut preferred: Option<BlockDirection> = None;
+    for direction in [
+        BlockDirection::North,
+        BlockDirection::East,
+        BlockDirection::South,
+        BlockDirection::West,
+    ] {
         let side = position.offset(direction.to_offset());
         let (block, state) = world.get_block_and_state(&side);
         if rotation(block, state.id)

@@ -182,7 +182,9 @@ fn fill_blocks(
                                 };
 
                                 if let Some(state_id) = block_to_place {
-                                    if current_block.default_state.block_entity_type != u16::MAX {
+                                    if current_block.default_state.block_entity_type != u16::MAX
+                                        || current_state_id.to_state().block_entity_type != u16::MAX
+                                    {
                                         block_entities_to_remove.push(pos);
                                     }
                                     updates_for_chunk.push((rel_x, y, rel_z, state_id, pos));

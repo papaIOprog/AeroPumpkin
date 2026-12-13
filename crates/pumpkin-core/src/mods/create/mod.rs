@@ -84,6 +84,7 @@ pub fn register_items(items: &mut ItemRegistry) {
     items.register(logistics::frogport::FrogportItem);
     items.register(logistics::stock_link::LogisticallyLinkedItem);
     items.register(kinetics::arm::ArmItem);
+    items.register(kinetics::machines::burner::EmptyBlazeBurnerItem);
     decoration::register_items(items);
 }
 
@@ -116,6 +117,12 @@ pub fn register_blocks(blocks: &mut crate::block::registry::BlockRegistry) {
     blocks.register(kinetics::crusher::CrushingWheelBlock);
     blocks.register(kinetics::crusher::CrushingWheelControllerBlock);
     blocks.register(kinetics::arm::ArmBlock);
+    blocks.register(kinetics::machines::millstone::MillstoneBlock);
+    blocks.register(kinetics::machines::basin::BasinBlock);
+    blocks.register(kinetics::machines::burner::BlazeBurnerBlock);
+    blocks.register(kinetics::machines::burner::LitBlazeBurnerBlock);
+    blocks.register(kinetics::machines::press::PressBlock);
+    blocks.register(kinetics::machines::mixer::MixerBlock);
     blocks.register(kinetics::chain_conveyor::ChainConveyorBlock);
     blocks.register(contraption::bearing::MechanicalBearingBlock);
     blocks.register(contraption::bearing::WindmillBearingBlock);

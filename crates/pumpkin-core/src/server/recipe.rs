@@ -73,6 +73,16 @@ impl RecipeManager {
             .clone()
     }
 
+    /// Runs `read` on the current recipes without copying them.
+    pub fn with_recipes<R>(&self, read: impl FnOnce(&[DynamicRecipe]) -> R) -> R {
+        read(
+            self.dynamic_recipes
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .as_slice(),
+        )
+    }
+
     /// Vanilla `RecipeManager#byKey`.
     #[must_use]
     pub fn by_key(&self, id: &str) -> Option<DynamicRecipe> {

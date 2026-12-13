@@ -72,6 +72,79 @@ pub struct DataComponentTypes {
     pub by_name: HashMap<&'static str, u16>,
 }
 
+/// `BlazeBurnerBlock.HeatLevel`, the `blaze` property of `create:blaze_burner`
+/// and the heat a block under a basin gives.
+#[cfg(feature = "item")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum HeatLevel {
+    None,
+    Smouldering,
+    Fading,
+    Kindled,
+    Seething,
+}
+
+#[cfg(feature = "item")]
+impl HeatLevel {
+    /// `HeatLevel.ordinal`.
+    #[must_use]
+    pub const fn index(self) -> u8 {
+        match self {
+            Self::None => 0,
+            Self::Smouldering => 1,
+            Self::Fading => 2,
+            Self::Kindled => 3,
+            Self::Seething => 4,
+        }
+    }
+
+    /// `HeatLevel.byIndex`.
+    #[must_use]
+    pub const fn by_index(index: u8) -> Self {
+        match index {
+            1 => Self::Smouldering,
+            2 => Self::Fading,
+            3 => Self::Kindled,
+            4 => Self::Seething,
+            _ => Self::None,
+        }
+    }
+
+    /// `HeatLevel.nextActiveLevel`: the next lit level round the cycle.
+    #[must_use]
+    pub const fn next_active_level(self) -> Self {
+        Self::by_index(self.index() % 4 + 1)
+    }
+
+    /// `HeatLevel.isAtLeast`.
+    #[must_use]
+    pub const fn is_at_least(self, other: Self) -> bool {
+        self.index() >= other.index()
+    }
+}
+
+/// `HeatCondition`: the heat a mixing recipe needs under its basin.
+#[cfg(feature = "item")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum HeatCondition {
+    None,
+    Heated,
+    Superheated,
+}
+
+#[cfg(feature = "item")]
+impl HeatCondition {
+    /// `testBlazeBurner`.
+    #[must_use]
+    pub fn test_blaze_burner(self, level: HeatLevel) -> bool {
+        match self {
+            Self::Superheated => level == HeatLevel::Seething,
+            Self::Heated => level != HeatLevel::None && level != HeatLevel::Smouldering,
+            Self::None => true,
+        }
+    }
+}
+
 /// A mod's processing recipe, Create's crushing, milling and cutting: what
 /// one input turns into, and how long that takes.
 #[cfg(feature = "item")]
@@ -87,6 +160,12 @@ pub struct ProcessingRecipe {
     pub results: Box<[(ItemStack, f32)]>,
     /// The ticks one input takes.
     pub time: u32,
+    /// `getRequiredHeat`, which a mixing recipe is tested against under its
+    /// basin; `None` for the other types.
+    pub heat: HeatCondition,
+    /// Whether the recipe names fluid ingredients or fluid results, which the
+    /// dump's typed processing list omits (decoded from the raw bytes).
+    pub has_fluids: bool,
 }
 
 /// Blocks and block states, by ids past the vanilla ones.

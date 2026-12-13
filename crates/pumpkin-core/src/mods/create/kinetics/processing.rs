@@ -115,6 +115,16 @@ pub(super) fn apply_recipe(inventory: &mut ProcessingInventory, recipe: &Process
     }
 }
 
+/// `ProcessingRecipe.rollResults`: each of the recipe's outputs rolled once,
+/// the empty rolls left out.
+pub(in crate::mods::create) fn roll_results(recipe: &ProcessingRecipe) -> Vec<ItemStack> {
+    recipe
+        .results
+        .iter()
+        .filter_map(|(stack, chance)| roll_output(stack, *chance))
+        .collect()
+}
+
 /// `ProcessingOutput.rollOutput`: each of the stack's items comes out with
 /// `chance`.
 fn roll_output(stack: &ItemStack, chance: f32) -> Option<ItemStack> {
@@ -128,6 +138,23 @@ fn roll_output(stack: &ItemStack, chance: f32) -> Option<ItemStack> {
         }
     }
     (count > 0).then(|| stack.copy_with_count(count))
+}
+
+/// `RecipeApplier.applyRecipeOn` for a processing recipe: one roll of the
+/// outputs per item in `stack_in`, the rolls of one item stacked together.
+/// What a press leaves. Crafting remainders are not kept, as in the saw and
+/// the crushing wheel.
+pub(in crate::mods::create) fn apply_recipe_on(
+    stack_in: &ItemStack,
+    recipe: &ProcessingRecipe,
+) -> Vec<ItemStack> {
+    let mut stacks = Vec::new();
+    for _ in 0..stack_in.item_count {
+        for stack in roll_results(recipe) {
+            add_to_list(stack, &mut stacks);
+        }
+    }
+    stacks
 }
 
 /// `ItemHelper.addToList`: what fits goes to the stacks of the same item
@@ -151,6 +178,7 @@ mod tests {
     use super::{ProcessingInventory, SLOTS, add_to_list, apply_recipe};
     use pumpkin_data::item::Item;
     use pumpkin_data::item_stack::ItemStack;
+    use pumpkin_data::mods::HeatCondition;
     use pumpkin_data::mods::ProcessingRecipe;
 
     #[test]
@@ -161,6 +189,8 @@ mod tests {
             ingredients: vec![vec![&Item::COBBLESTONE].into_boxed_slice()].into_boxed_slice(),
             results: vec![(ItemStack::new(1, &Item::GRAVEL), 1.0)].into_boxed_slice(),
             time: 100,
+            heat: HeatCondition::None,
+            has_fluids: false,
         };
         let mut inventory = ProcessingInventory::new();
         inventory.stacks[0] = ItemStack::new(3, &Item::COBBLESTONE);

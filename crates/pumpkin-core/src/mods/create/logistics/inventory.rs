@@ -57,6 +57,26 @@ impl SlotBuffer {
         }
     }
 
+    /// `deserializeNBT`: the stacks of `nbt`, `Size` and all, in a handler
+    /// of `size` slots.
+    #[must_use]
+    pub fn from_nbt(nbt: &NbtCompound, size: usize) -> Self {
+        let mut stacks = read_stacks(nbt).unwrap_or_default();
+        stacks.resize(size, ItemStack::EMPTY.clone());
+        Self {
+            stacks: Mutex::new(stacks),
+        }
+    }
+
+    /// `serializeNBT`.
+    pub fn write(&self, nbt: &mut NbtCompound) {
+        let stacks = self
+            .stacks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        write_stacks(&stacks, nbt);
+    }
+
     /// `setStackInSlot`.
     pub fn set_stack(&self, slot: usize, stack: ItemStack) {
         let mut stacks = self
@@ -100,48 +120,16 @@ impl ItemHandler for SlotBuffer {
             .stacks
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let Some(in_slot) = stacks.get_mut(slot) else {
-            return stack.clone();
-        };
-        if stack.is_empty() {
-            return ItemStack::EMPTY.clone();
-        }
-        let limit = self.slot_limit(slot).min(stack.get_max_stack_size());
-        let accepted = if in_slot.is_empty() {
-            limit
-        } else if in_slot.are_items_and_components_equal(stack) {
-            limit.saturating_sub(in_slot.item_count)
-        } else {
-            return stack.clone();
-        }
-        .min(stack.item_count);
-        if !simulate {
-            if in_slot.is_empty() {
-                *in_slot = stack.copy_with_count(accepted);
-            } else {
-                in_slot.increment(accepted);
-            }
-        }
-        stack.copy_with_count(stack.item_count - accepted)
+        insert_into_slot(&mut stacks, slot, stack, simulate)
     }
 
     /// `ItemStackHandler.extractItem`: at most a stack's worth.
-    fn extract(&self, slot: usize, amount: u8, _simulate: bool) -> ItemStack {
+    fn extract(&self, slot: usize, amount: u8, simulate: bool) -> ItemStack {
         let mut stacks = self
             .stacks
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let Some(in_slot) = stacks.get_mut(slot) else {
-            return ItemStack::EMPTY.clone();
-        };
-        if in_slot.is_empty() || amount == 0 {
-            return ItemStack::EMPTY.clone();
-        }
-        let to_extract = amount.min(in_slot.get_max_stack_size());
-        if in_slot.item_count <= to_extract {
-            return std::mem::replace(in_slot, ItemStack::EMPTY.clone());
-        }
-        in_slot.split(to_extract)
+        extract_from_slot(&mut stacks, slot, amount, simulate)
     }
 
     fn slot_limit(&self, _slot: usize) -> u8 {
@@ -261,6 +249,18 @@ pub fn handler_at(world: &Arc<World>, position: &BlockPos) -> Option<Handler> {
     if let Some(packager) = downcast_block_entity::<PackagerBlockEntity>(&entity) {
         return Some(packager.item_handler(world));
     }
+    if let Some(millstone) = downcast_block_entity::<
+        crate::mods::create::kinetics::machines::millstone::MillstoneBlockEntity,
+    >(&entity)
+    {
+        return Some(millstone);
+    }
+    if let Some(basin) = downcast_block_entity::<
+        crate::mods::create::kinetics::machines::basin::BasinBlockEntity,
+    >(&entity)
+    {
+        return Some(basin);
+    }
     if let Some(belt_handler) = belt::segment_handler(world, position) {
         return Some(belt_handler);
     }
@@ -282,6 +282,8 @@ pub fn has_handler_at(world: &World, position: &BlockPos) -> bool {
         || downcast_block_entity::<CreativeCrateBlockEntity>(&entity).is_some()
         || downcast_block_entity::<FrogportBlockEntity>(&entity).is_some()
         || downcast_block_entity::<PackagerBlockEntity>(&entity).is_some()
+        || downcast_block_entity::<crate::mods::create::kinetics::machines::millstone::MillstoneBlockEntity>(&entity).is_some()
+        || downcast_block_entity::<crate::mods::create::kinetics::machines::basin::BasinBlockEntity>(&entity).is_some()
         || entity.get_inventory().is_some()
 }
 
@@ -308,8 +310,112 @@ pub fn inventory_key(world: &Arc<World>, position: &BlockPos) -> Option<Inventor
 }
 
 /// `ItemHandlerHelper.canItemStacksStack`.
-fn can_stack(a: &ItemStack, b: &ItemStack) -> bool {
+pub(in crate::mods::create) fn can_stack(a: &ItemStack, b: &ItemStack) -> bool {
     a.are_items_and_components_equal(b)
+}
+
+/// `ItemStackHandler.insertItem` on one slot: up to the stack's size into an
+/// empty slot, or onto a stack of the same kind; what did not fit.
+pub fn insert_into_slot(
+    slots: &mut [ItemStack],
+    slot: usize,
+    stack: &ItemStack,
+    simulate: bool,
+) -> ItemStack {
+    let Some(in_slot) = slots.get_mut(slot) else {
+        return stack.clone();
+    };
+    if stack.is_empty() {
+        return ItemStack::EMPTY.clone();
+    }
+    let limit = stack.get_max_stack_size();
+    let accepted = if in_slot.is_empty() {
+        limit
+    } else if can_stack(in_slot, stack) {
+        limit.saturating_sub(in_slot.item_count)
+    } else {
+        return stack.clone();
+    }
+    .min(stack.item_count);
+    if !simulate {
+        if in_slot.is_empty() {
+            *in_slot = stack.copy_with_count(accepted);
+        } else {
+            in_slot.increment(accepted);
+        }
+    }
+    stack.copy_with_count(stack.item_count - accepted)
+}
+
+/// `ItemStackHandler.extractItem` on one slot: at most a stack's worth of
+/// what the slot holds.
+pub fn extract_from_slot(
+    slots: &mut [ItemStack],
+    slot: usize,
+    amount: u8,
+    simulate: bool,
+) -> ItemStack {
+    let Some(in_slot) = slots.get_mut(slot) else {
+        return ItemStack::EMPTY.clone();
+    };
+    if in_slot.is_empty() || amount == 0 {
+        return ItemStack::EMPTY.clone();
+    }
+    let to_extract = amount.min(in_slot.get_max_stack_size());
+    if in_slot.item_count <= to_extract {
+        if simulate {
+            return in_slot.clone();
+        }
+        return std::mem::replace(in_slot, ItemStack::EMPTY.clone());
+    }
+    if simulate {
+        return in_slot.copy_with_count(to_extract);
+    }
+    in_slot.split(to_extract)
+}
+
+/// Inserts `stack` into `slots` (matching stacks first, then empty slots);
+/// returns what did not fit.
+#[must_use]
+pub fn insert_into_slice(slots: &mut [ItemStack], stack: &ItemStack, simulate: bool) -> ItemStack {
+    if stack.is_empty() {
+        return ItemStack::EMPTY.clone();
+    }
+    let max = stack.get_max_stack_size();
+    let mut remaining = stack.item_count;
+    if stack.is_stackable() {
+        for slot in slots.iter_mut() {
+            if remaining == 0 {
+                break;
+            }
+            if slot.is_empty() || !can_stack(slot, stack) {
+                continue;
+            }
+            let accepted = max.saturating_sub(slot.item_count).min(remaining);
+            if !simulate {
+                slot.increment(accepted);
+            }
+            remaining -= accepted;
+        }
+    }
+    for slot in slots.iter_mut() {
+        if remaining == 0 {
+            break;
+        }
+        if !slot.is_empty() {
+            continue;
+        }
+        let accepted = max.min(remaining);
+        if !simulate {
+            *slot = stack.copy_with_count(accepted);
+        }
+        remaining -= accepted;
+    }
+    if remaining == 0 {
+        ItemStack::EMPTY.clone()
+    } else {
+        stack.copy_with_count(remaining)
+    }
 }
 
 /// `ItemHandlerHelper.insertItem`: into the first slot that takes some of

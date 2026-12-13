@@ -5303,7 +5303,8 @@ impl World {
         let block_moved = flags.contains(BlockFlags::MOVED);
 
         if is_new_block
-            && old_block.default_state.block_entity_type != u16::MAX
+            && (old_block.default_state.block_entity_type != u16::MAX
+                || replaced_block_state_id.to_state().block_entity_type != u16::MAX)
             && let Some(entity) = self.get_block_entity(position)
         {
             if !flags.contains(BlockFlags::SKIP_BLOCK_ENTITY_REPLACED_CALLBACK) {

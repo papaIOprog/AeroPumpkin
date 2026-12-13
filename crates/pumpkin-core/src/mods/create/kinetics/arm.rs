@@ -370,6 +370,9 @@ impl InteractionPoint {
                 }
                 stack.clone()
             }
+            PointKind::BlazeBurner => {
+                super::machines::burner::try_insert_from_arm(world, &self.pos, stack, simulate)
+            }
             _ => {
                 let Some(handler) = inventory::handler_at(world, &self.pos) else {
                     return stack.clone();
