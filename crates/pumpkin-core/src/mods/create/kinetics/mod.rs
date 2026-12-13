@@ -414,6 +414,18 @@ pub fn of(entity: &Arc<dyn BlockEntity>) -> Option<&dyn KineticEntity> {
     if let Some(mixer) = any.downcast_ref::<machines::mixer::MixerBlockEntity>() {
         return Some(mixer);
     }
+    if let Some(fan) = any.downcast_ref::<machines::fan::EncasedFanBlockEntity>() {
+        return Some(fan);
+    }
+    if let Some(deployer) = any.downcast_ref::<machines::deployer::DeployerBlockEntity>() {
+        return Some(deployer);
+    }
+    if let Some(crafter) = any.downcast_ref::<machines::crafter::CrafterBlockEntity>() {
+        return Some(crafter);
+    }
+    if let Some(clock) = any.downcast_ref::<machines::cuckoo::CuckooClockBlockEntity>() {
+        return Some(clock);
+    }
     any.downcast_ref::<blocks::CreativeMotorBlockEntity>()
         .map(|motor| motor as &dyn KineticEntity)
 }

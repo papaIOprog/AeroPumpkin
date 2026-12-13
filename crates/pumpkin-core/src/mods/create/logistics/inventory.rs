@@ -261,6 +261,18 @@ pub fn handler_at(world: &Arc<World>, position: &BlockPos) -> Option<Handler> {
     {
         return Some(basin);
     }
+    if let Some(deployer) = downcast_block_entity::<
+        crate::mods::create::kinetics::machines::deployer::DeployerBlockEntity,
+    >(&entity)
+    {
+        return Some(deployer);
+    }
+    if let Some(crafter) = downcast_block_entity::<
+        crate::mods::create::kinetics::machines::crafter::CrafterBlockEntity,
+    >(&entity)
+    {
+        return Some(crafter.item_handler(world));
+    }
     if let Some(belt_handler) = belt::segment_handler(world, position) {
         return Some(belt_handler);
     }
@@ -284,6 +296,8 @@ pub fn has_handler_at(world: &World, position: &BlockPos) -> bool {
         || downcast_block_entity::<PackagerBlockEntity>(&entity).is_some()
         || downcast_block_entity::<crate::mods::create::kinetics::machines::millstone::MillstoneBlockEntity>(&entity).is_some()
         || downcast_block_entity::<crate::mods::create::kinetics::machines::basin::BasinBlockEntity>(&entity).is_some()
+        || downcast_block_entity::<crate::mods::create::kinetics::machines::deployer::DeployerBlockEntity>(&entity).is_some()
+        || downcast_block_entity::<crate::mods::create::kinetics::machines::crafter::CrafterBlockEntity>(&entity).is_some()
         || entity.get_inventory().is_some()
 }
 

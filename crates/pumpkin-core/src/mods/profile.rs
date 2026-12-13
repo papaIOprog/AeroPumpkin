@@ -18,8 +18,8 @@ use pumpkin_data::entity::{EntityType, MobCategory, SpawnLocation, SpawnRestrict
 use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::mods::{
-    BlockEntityTypes, Blocks, DataComponentTypes, Entities, HeatCondition, Items, Modded,
-    ProcessingRecipe,
+    BlockEntityTypes, Blocks, DataComponentTypes, Entities, HeatCondition, Items,
+    MechanicalCraftingRecipe, Modded, ProcessingRecipe,
 };
 use pumpkin_data::{Block, BlockId, BlockState, BlockStateId, Flammable};
 use pumpkin_util::HeightMap;
@@ -264,6 +264,7 @@ pub(crate) fn load(path: &Path) -> Result<Profile, String> {
             by_id: block_entity_types(&types, &fitted_blocks)?,
         },
         processing: processing(&dump, &items)?,
+        mechanical_crafting: mechanical_crafting(&dump, &items),
         recipe_serializers: recipe_serializers(&dump),
         data_component_types: data_component_types(&dump),
         menu_types: menu_types(&dump),
@@ -855,8 +856,8 @@ fn processing(dump: &Dump, items: &Items) -> Result<Vec<ProcessingRecipe>, Strin
                 result.chance,
             ));
         }
-        let (raw_heat, has_fluids) =
-            basin_recipe_extras(dump, &dumped.kind, &dumped.id, results.is_empty());
+        let (raw_heat, has_fluids, keep_held_item) =
+            processing_extras(dump, &dumped.kind, &dumped.id, results.is_empty());
         recipes.push(ProcessingRecipe {
             id: leaked(&dumped.id),
             kind: leaked(&dumped.kind),
@@ -865,6 +866,7 @@ fn processing(dump: &Dump, items: &Items) -> Result<Vec<ProcessingRecipe>, Strin
             time: dumped.time,
             heat: dumped.heat.map_or(raw_heat, heat_condition),
             has_fluids,
+            keep_held_item,
         });
     }
     Ok(recipes)
@@ -878,33 +880,133 @@ const fn heat_condition(heat: u8) -> HeatCondition {
     }
 }
 
-/// Reads the fields a format-4 dump's typed processing entry leaves out of a
-/// basin recipe (`create:mixing` or `create:compacting`): its `HeatCondition`
-/// (the last byte of `ProcessingRecipeParams.encode`) and whether it requires
-/// or produces fluids.
-fn basin_recipe_extras(
+/// Reads the fields a format-4 dump's typed processing entry leaves out:
+/// `HeatCondition` and fluid flags for basin recipes, and `keep_held_item`
+/// (the last byte of `ItemApplicationRecipeParams.encode`) for deploying /
+/// item application recipes.
+fn processing_extras(
     dump: &Dump,
     kind: &str,
     id: &str,
     empty_item_results: bool,
-) -> (HeatCondition, bool) {
-    if !matches!(kind, "create:mixing" | "create:compacting") {
-        return (HeatCondition::None, false);
+) -> (HeatCondition, bool, bool) {
+    let raw_bytes = |id: &str| {
+        dump.recipes
+            .iter()
+            .find(|recipe| recipe.id == id)
+            .and_then(|recipe| recipe.bytes.as_deref())
+            .and_then(|raw| {
+                base64::Engine::decode(&base64::engine::general_purpose::STANDARD, raw.as_bytes())
+                    .ok()
+            })
+    };
+    if matches!(kind, "create:deploying" | "create:item_application") {
+        let keep = raw_bytes(id).and_then(|bytes| bytes.last().copied()) == Some(1);
+        return (HeatCondition::None, false, keep);
     }
-    let Some(bytes) = dump
-        .recipes
-        .iter()
-        .find(|recipe| recipe.id == id)
-        .and_then(|recipe| recipe.bytes.as_deref())
-        .and_then(|raw| {
-            base64::Engine::decode(&base64::engine::general_purpose::STANDARD, raw.as_bytes()).ok()
-        })
-    else {
-        return (HeatCondition::None, empty_item_results);
+    if !matches!(kind, "create:mixing" | "create:compacting") {
+        return (HeatCondition::None, false, false);
+    }
+    let Some(bytes) = raw_bytes(id) else {
+        return (HeatCondition::None, empty_item_results, false);
     };
     let heat = heat_condition(bytes.last().copied().unwrap_or(0));
     let has_fluid_inputs = raw_has_fluid_ingredients(&bytes).unwrap_or(false);
-    (heat, has_fluid_inputs || empty_item_results)
+    (heat, has_fluid_inputs || empty_item_results, false)
+}
+
+/// Decodes Create's `create:mechanical_crafting` recipes from the dump's raw
+/// network bytes (`ShapedRecipe.Serializer.STREAM_CODEC` + `accept_mirrored`).
+fn mechanical_crafting(dump: &Dump, items: &Items) -> Vec<MechanicalCraftingRecipe> {
+    let item_by_id = |id: u32| -> Option<&'static Item> {
+        let id = u16::try_from(id).ok()?;
+        if id < Item::COUNT {
+            Item::from_id(id)
+        } else {
+            items
+                .by_id
+                .get(usize::from(id - Item::COUNT))
+                .copied()
+                .flatten()
+        }
+    };
+    let mut recipes = Vec::new();
+    for entry in &dump.recipes {
+        if entry.serializer != "create:mechanical_crafting" {
+            continue;
+        }
+        let Some(raw) = entry.bytes.as_deref().and_then(|b64| {
+            base64::Engine::decode(&base64::engine::general_purpose::STANDARD, b64.as_bytes()).ok()
+        }) else {
+            continue;
+        };
+        if let Some(decoded) = decode_mechanical_crafting(&entry.id, &raw, &item_by_id) {
+            recipes.push(decoded);
+        }
+    }
+    recipes
+}
+
+fn decode_mechanical_crafting(
+    id: &str,
+    bytes: &[u8],
+    item_by_id: &impl Fn(u32) -> Option<&'static Item>,
+) -> Option<MechanicalCraftingRecipe> {
+    let mut at = 0;
+    // group string + category varint
+    let group_len = usize::try_from(read_varint(bytes, &mut at)?).ok()?;
+    at = at.checked_add(group_len)?;
+    if at > bytes.len() {
+        return None;
+    }
+    let _category = read_varint(bytes, &mut at)?;
+    let width = usize::try_from(read_varint(bytes, &mut at)?).ok()?;
+    let height = usize::try_from(read_varint(bytes, &mut at)?).ok()?;
+    let slots = width.checked_mul(height)?;
+    if slots == 0 || slots > 81 {
+        return None;
+    }
+    let mut ingredients = Vec::with_capacity(slots);
+    for _ in 0..slots {
+        let count = usize::try_from(read_varint(bytes, &mut at)?).ok()?;
+        let mut choices = Vec::with_capacity(count);
+        for _ in 0..count {
+            let stack_count = read_varint(bytes, &mut at)?;
+            if stack_count == 0 {
+                continue;
+            }
+            let item_id = read_varint(bytes, &mut at)?;
+            let added = read_varint(bytes, &mut at)?;
+            let removed = read_varint(bytes, &mut at)?;
+            if added != 0 || removed != 0 {
+                return None;
+            }
+            choices.push(item_by_id(item_id)?);
+        }
+        ingredients.push(choices.into_boxed_slice());
+    }
+    let res_count = u8::try_from(read_varint(bytes, &mut at)?).ok()?;
+    let res_item = item_by_id(read_varint(bytes, &mut at)?)?;
+    let added = read_varint(bytes, &mut at)?;
+    let removed = read_varint(bytes, &mut at)?;
+    if added != 0 || removed != 0 {
+        return None;
+    }
+    let _show_notification = *bytes.get(at)?;
+    at += 1;
+    let accept_mirrored = *bytes.get(at)? != 0;
+    at += 1;
+    if at != bytes.len() {
+        return None;
+    }
+    Some(MechanicalCraftingRecipe {
+        id: leaked(id),
+        width,
+        height,
+        ingredients: ingredients.into_boxed_slice(),
+        result: ItemStack::new(res_count, res_item),
+        accept_mirrored,
+    })
 }
 
 /// Skips `NonNullList<Ingredient>` in `ProcessingRecipeParams` bytes and

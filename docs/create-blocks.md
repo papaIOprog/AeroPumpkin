@@ -19,7 +19,7 @@ Ports live in `crates/pumpkin-core/src/mods/create/` (kinetics in `kinetics/`, c
 |:--|--:|--:|--:|--:|--:|
 | Rotational networks | 22 | 22 | 0 | 0 | 0 |
 | Generators | 26 | 21 | 0 | 5 | 0 |
-| Kinetic actors and machines | 17 | 9 | 0 | 8 | 0 |
+| Kinetic actors and machines | 17 | 15 | 0 | 2 | 0 |
 | Contraptions | 40 | 9 | 17 | 14 | 0 |
 | Item logistics | 55 | 15 | 0 | 40 | 0 |
 | Fluids | 13 | 0 | 0 | 13 | 0 |
@@ -29,9 +29,9 @@ Ports live in `crates/pumpkin-core/src/mods/create/` (kinetics in `kinetics/`, c
 | Trains | 8 | 0 | 0 | 8 | 0 |
 | Sails | 17 | 17 | 0 | 0 | 0 |
 | Decoration and materials | 374 | 245 | 0 | 0 | 129 |
-| **All** | **643** | **361** | **18** | **135** | **129** |
+| **All** | **643** | **367** | **18** | **129** | **129** |
 
-So 361 blocks do something, 18 do part of it (the seats on a contraption, and the basin without fluids), 135 are waiting, and 129 are pure static full blocks.
+So 367 blocks do something, 18 do part of it (the seats on a contraption, and the basin without fluids), 129 are waiting, and 129 are pure static full blocks.
 
 ## Rotational networks
 
@@ -68,12 +68,12 @@ The kinetic network is ported (`mods/create/kinetics/`): every block below keeps
 |:--|:--|:--|:--|
 | `turntable` | turned from below, turns whatever stands on it at `3/10` degrees a tick per RPM; a player is turned by their own client | ported | |
 | `mechanical_drill`, `mechanical_saw` | break the block in front while turning and hurt what stands in them; a saw fells the tree it cuts, and upright cuts the items put on it by the `create:cutting` recipes of the profile, going round the matching ones | ported | the recipes come with a dump of the dump tool 1.1.0's Create section (until then it passes a stack on to a belt beyond it, or throws it out); stonecutting on the saw, the drill's cobblestone optimisation, the saw's particles |
-| `deployer` | a hand that uses its item on what is in front | inert | network, item use |
-| `encased_fan`, `nozzle` | push air along, and process items in the stream; the nozzle spreads it | inert | network, entity pushing, processing |
-| `cuckoo_clock`, `mysterious_cuckoo_clock` | chimes the hour while turning | inert | network |
+| `deployer` | uses or punches in front (4 SU, `DirectionalAxisKineticBlock`): processes items on belts and depots via `create:deploying`, `create:sandpaper_polishing` and `create:item_application` (honouring `keep_held_item`), applies `create:item_application` onto blocks in world, places blocks into replaceable spaces, attacks/breaks in punch mode, supports filter slot, hand swap, wrench mode toggle and redstone lock | ported | fake-player right-click for arbitrary modded/vanilla items, contraption actor |
+| `encased_fan`, `nozzle` | fan (2 SU) builds an `AirCurrent` up to 20 blocks (stopped by solid blocks, passing `create:fan_transparent`), pushes entities, lifts/pulls items in vertical chutes, and splashes/smokes/blasts/haunts dropped items and belt/depot stacks through water/fire/lava/soul catalysts; `nozzle` radiates entity push/pull with line-of-sight ray traces and breaks if its fan leaves | ported | horse-to-skeleton-horse haunting |
+| `cuckoo_clock`, `mysterious_cuckoo_clock` | turned from behind (1 SU), chimes noon (pig) and dusk (creeper) from world day time; the mysterious one triggers a surprise explosion at noon | ported | |
 | `mechanical_press`, `mechanical_mixer`, `millstone` | millstone (4 SU, shaft down + small cog) mills items via `create:milling` from belt/drop/inventory; press (8 SU) presses items in world, on belts and depots via `create:pressing` and compacts items in a basin below via `create:compacting` and 2x2/3x3 shaped compression; mixer (4 SU, small cog, min 30 RPM) mixes `create:mixing` (respecting `HeatCondition`) and shapeless crafting recipes in a basin below | ported | sequenced assembly recipes on press, fluid/potion mixing in mixer |
 | `crushing_wheel`, `crushing_wheel_controller` | a pair of wheels turning against each other; the controller between them draws in what enters, crushes items by the `create:crushing` (else `create:milling`) recipes of the profile, hurts the rest, and hands the results to the belt below and beyond, or throws them out; items passing under a controller on a belt are crushed on the way | ported | the recipes come with a dump of the dump tool 1.1.0's Create section; the crushed damage type and the particles |
-| `mechanical_crafter` | a grid of them crafts | inert | network, item logistics |
+| `mechanical_crafter` | cogwheel-driven crafting grid (2 SU): `Pointing` target chains merge `GroupedItems` across phases, connected input groups share inventory via `ConnectedInput`, supports `create:crafter_slot_cover`, wrench pointing/edge connections, regular shaped/shapeless (mirrored) and `create:mechanical_crafting` recipes, outputting into belts/inventories or ejecting | ported | |
 | `mechanical_arm` | cogwheel-driven arm (floor or ceiling) that selects take/deposit interaction points via `create:s_place_arm` / `create:place_arm`, transfers stacks between depots, belts, chutes, funnels, crushing wheels and vanilla targets with round-robin / forced round-robin / prefer-first selection modes, redstone lock, goggles, held-item retrieval and jukebox dancing | ported | |
 | `gantry_shaft`, `gantry_carriage` | a carriage that rides along shafts | inert | contraptions |
 
@@ -114,8 +114,8 @@ Aeronautics' propellers are not `create:` blocks and are not counted above; they
 |:--|:--|:--|:--|
 | `depot` | holds one stack: a belt hands its end to it, an item entity that falls onto it lands on it and belts, funnels and arms take from it; a click from above gives the held stack and the output buffer to the player and puts a stack in the hand on it instead (not a mechanical arm); the stack slides to the middle once it is on, a comparator reads how full the depot is | ported | |
 | `weighted_ejector` | holds items and entities on a scale, throws them when powered | inert | item logistics |
-| `chute` | drops items from the inventory above (up to 16 at a time) into the inventory or chute below, or out into the world; chains diagonally when placed on another chute's side, accepts belt and landed-item input, encases with an industrial iron block and cycles normal/window with the wrench | ported | encased fan airflow (needs encased fan) |
-| `smart_chute` | full-stack or filtered-amount extraction (up to / exactly), filter slot (plain item and pre-configured `create:filter`), stops when redstone-powered, connects to diagonal chutes | ported | encased fan airflow (needs encased fan), filter config GUI (needs modded menu types) |
+| `chute` | drops items from the inventory above (up to 16 at a time) into the inventory or chute below, or out into the world; lifts or pulls items when driven by a vertical encased fan; chains diagonally when placed on another chute's side, accepts belt and landed-item input, encases with an industrial iron block and cycles normal/window with the wrench | ported | |
+| `smart_chute` | full-stack or filtered-amount extraction (up to / exactly), filter slot (plain item and pre-configured `create:filter`), stops when redstone-powered, connects to diagonal chutes, lifts/pulls with a vertical encased fan | ported | filter config GUI (needs modded menu types) |
 | `andesite_funnel`, `brass_funnel`, `andesite_belt_funnel`, `brass_belt_funnel` | move items in and out of inventories, depots and belts (1 at a time for andesite, filtered item/amount/mode for brass), convert between regular and belt funnels preserving filters, swallow item entities, flap animation packet, redstone pause, wrench toggles mode/shape | ported | filter config GUI and attribute filters (needs modded menu types) |
 | `andesite_tunnel`, `brass_tunnel` | take items off a belt or put them on | inert | item logistics |
 | `creative_crate`, `item_vault`, `item_hatch` | `item_vault` forms horizontal multiblocks up to 3x3x9 sharing 20 slots per block (comparator output, slice multi-place, wrench split/rotate, re-forms on break); `creative_crate` supplies infinite stacks of its filter item and voids inserts; `item_hatch` deposits the held stack or (while sneaking) backpack into the inventory behind it with a filter slot and timed flap | ported | |
@@ -124,7 +124,7 @@ Aeronautics' propellers are not `create:` blocks and are not counted above; they
 | `repackager` | passes incoming packages unopened into the inventory behind it, collects fragmented packages of a stock order across links until every fragment is present, merges and splits them (by `ordered_stacks` or recipe patterns) into consolidated 9-slot packages on activation, and forwards plain packages | ported | |
 | `package_frogport` | attaches to chain conveyors (`create:s_place_package_port` / `create:place_package_port`), opens its 18-slot `PackagePortMenu` via `neoforge:advanced_open_screen`, configures address filter / accept toggle (`create:package_port_configuration`), launches outgoing packages onto chains and catches matching glob-addressed packages, pushes/pulls with inventories and packagers below, goggles and comparator output | ported | |
 | `stock_link` | tunes in hand to another stock link or stock ticker (`BlockEntityData` `Freq`), clears tuning on air right-click, binds its packager into a stock network (deduplicating links on the same container or item vault, sorted by redstone priority, disabled at power 15), persists network ownership/locks in `data/create_logistics.dat`, broadcasts Wi-Fi pulse packets (`create:packager_link_effect`) | ported | |
-| `stock_ticker` | joins a stock network, detects a living stock keeper seated on an adjacent Create seat (same level or one below), opens `create:stock_keeper_category` on block click (filter proxy slot, ghost submit, category edit/refund) and `create:stock_keeper_request` on right-clicking the seated keeper mob, responds with chunked stock snapshots (`create:logistics_stock_response`), broadcasts player orders (`create:logistics_package_request`), locks/unlocks networks (`create:lock_stock_keeper`) and stores per-player hidden categories (`create:stock_keeper_hide_category`) | ported | blaze burner keeper, shopping lists, redstone requester encoding |
+| `stock_ticker` | joins a stock network, detects a living stock keeper seated on an adjacent Create seat (same level or one below) or a blaze burner behind it, opens `create:stock_keeper_category` on block click (filter proxy slot, ghost submit, category edit/refund) and `create:stock_keeper_request` on right-clicking the seated keeper mob or blaze burner, responds with chunked stock snapshots (`create:logistics_stock_response`), broadcasts player orders (`create:logistics_package_request`), locks/unlocks networks (`create:lock_stock_keeper`) and stores per-player hidden categories (`create:stock_keeper_hide_category`) | ported | shopping lists, redstone requester encoding |
 | `*_postbox`, `redstone_requester`, `factory_gauge` | the remaining package and stock network | inert | item logistics |
 
 ## Fluids

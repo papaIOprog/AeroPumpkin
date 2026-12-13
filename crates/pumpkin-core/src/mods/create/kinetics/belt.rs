@@ -381,6 +381,23 @@ impl TransportedItemStack {
         self.fan_processing_time = 0;
     }
 
+    /// `processedBy`, as the fan processing type's id.
+    pub(in crate::mods::create) fn processed_by(&self) -> Option<&str> {
+        self.fan_processing_type.as_deref()
+    }
+
+    pub(in crate::mods::create) fn set_processed_by(&mut self, kind: Option<String>) {
+        self.fan_processing_type = kind;
+    }
+
+    pub(in crate::mods::create) const fn processing_time(&self) -> i32 {
+        self.fan_processing_time
+    }
+
+    pub(in crate::mods::create) const fn set_processing_time(&mut self, time: i32) {
+        self.fan_processing_time = time;
+    }
+
     /// `serializeNBT`.
     pub(in crate::mods::create) fn nbt(&self) -> NbtCompound {
         let mut nbt = NbtCompound::new();
@@ -1550,6 +1567,62 @@ impl BeltBlockEntity {
             }
         }
         false
+    }
+
+    /// `BeltInventory.applyToEachWithin` on the belt owning `self`: lets a
+    /// processor such as an encased fan work on stacks within `max_distance`
+    /// of this segment's centre.
+    pub(in crate::mods::create) fn process_segment<F>(
+        &self,
+        world: &Arc<World>,
+        max_distance: f32,
+        mut process: F,
+    ) where
+        F: FnMut(&mut TransportedItemStack) -> super::TransportedResult,
+    {
+        let chain = self.lock_chain();
+        let (controller_pos, index) = (chain.controller.unwrap_or(self.position), chain.index);
+        drop(chain);
+        let Some(controller_entity) = belt_at(world, &controller_pos) else {
+            return;
+        };
+        let Some(controller) = as_belt(&controller_entity) else {
+            return;
+        };
+        let center = index as f32 + 0.5;
+        let mut dirty = false;
+        let mut inventory = controller.lock_inventory();
+        let positive = inventory.movement_positive;
+        let mut added = Vec::new();
+        for item in &mut inventory.items {
+            if item.removed || (center - item.belt_position).abs() >= max_distance {
+                continue;
+            }
+            let before = item.stack.clone();
+            let result = process(item);
+            if result.unchanged(&before) {
+                continue;
+            }
+            dirty = true;
+            match result {
+                super::TransportedResult::DoNothing => {}
+                super::TransportedResult::Remove => item.removed = true,
+                super::TransportedResult::Convert { outputs, held } => {
+                    if let Some(mut held) = held {
+                        held.belt_position =
+                            index as f32 + 0.5 - if positive { 1.0 / 512.0 } else { -1.0 / 512.0 };
+                        added.push(held);
+                    }
+                    added.extend(outputs);
+                    item.removed = true;
+                }
+            }
+        }
+        inventory.to_insert.extend(added);
+        drop(inventory);
+        if dirty {
+            controller.send_data(world);
+        }
     }
 
     /// `BeltFunnelInteractionHandler.checkForFunnels`: an item crossing a
@@ -2868,7 +2941,7 @@ fn can_connect(world: &Arc<World>, first: &BlockPos, second: &BlockPos) -> bool 
 }
 
 /// `BeltConnectorItem.createBelts`.
-fn create_belts(world: &Arc<World>, start: BlockPos, end: BlockPos) {
+pub(crate) fn create_belts(world: &Arc<World>, start: BlockPos, end: BlockPos) {
     let mut slope = if end.0.y == start.0.y {
         Slope::Horizontal
     } else if end.0.x == start.0.x && end.0.z == start.0.z {

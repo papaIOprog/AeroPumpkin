@@ -52,8 +52,10 @@ pub const SMART_CHUTE: &str = "create:smart_chute";
 
 /// `ChuteBlockEntity.getExtractionAmount`.
 const EXTRACTION_AMOUNT: u8 = 16;
-/// `getItemMotion`'s gravity, in blocks a second.
+/// `getItemMotion` constants (chutes per second).
 const GRAVITY: f32 = 4.0;
+const FAN_SPEED_MODIFIER: f32 = 1.0 / 64.0;
+const MAX_ITEM_SPEED: f32 = 20.0;
 
 const HORIZONTAL: [BlockDirection; 4] = [
     BlockDirection::North,
@@ -87,9 +89,6 @@ pub struct ChuteBlockEntity {
 }
 
 impl ChuteBlockEntity {
-    /// `getItemMotion`, in blocks a tick: down, by gravity, as no fan pulls.
-    const ITEM_MOTION: f32 = -GRAVITY / 20.0;
-
     #[must_use]
     pub fn new(position: BlockPos, smart: bool) -> Self {
         Self {
@@ -333,6 +332,196 @@ impl ChuteBlockEntity {
         }
         true
     }
+
+    /// `ChuteBlockEntity.getItemMotion`: blocks per tick; positive when fans
+    /// lift items up, negative when falling under gravity or pushed down.
+    #[must_use]
+    fn item_motion(&self) -> f32 {
+        let [pull, push, _] = *self
+            .airflow
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let motion = (push + pull) * FAN_SPEED_MODIFIER;
+        let clamped = motion.clamp(-MAX_ITEM_SPEED, MAX_ITEM_SPEED);
+        (clamped + if motion <= 0.0 { -GRAVITY } else { 0.0 }) / 20.0
+    }
+
+    /// `getInputChutes`: chutes feeding into this one from above or diagonally above.
+    fn input_chutes(&self, world: &Arc<World>) -> Vec<Arc<Self>> {
+        let mut inputs = Vec::new();
+        for side in BlockDirection::all() {
+            if side == BlockDirection::Down {
+                continue;
+            }
+            let at = if side == BlockDirection::Up {
+                self.position.up()
+            } else {
+                self.position.up().offset(side.to_offset())
+            };
+            let state = world.get_block_state_id(&at);
+            if !is_chute(state) {
+                continue;
+            }
+            let expected = if side == BlockDirection::Up {
+                BlockDirection::Down
+            } else {
+                side
+            };
+            if chute_facing(state) == Some(expected)
+                && let Some(chute) = chute_at(world, &at)
+            {
+                inputs.push(chute);
+            }
+        }
+        inputs
+    }
+
+    /// `ChuteBlockEntity.updatePull`: recomputes suction from a fan above or
+    /// input chutes and propagates down the chute column.
+    pub(in crate::mods::create) fn update_pull(&self, world: &Arc<World>) {
+        let above = self.position.up();
+        let fan_pull = crate::mods::create::kinetics::machines::fan::fan_at(world, &above)
+            .filter(|fan| fan.origin_side(world) == BlockDirection::Down)
+            .map(|fan| fan.speed());
+        let total = fan_pull.unwrap_or_else(|| {
+            self.input_chutes(world)
+                .into_iter()
+                .map(|input| {
+                    input
+                        .airflow
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)[0]
+                })
+                .sum()
+        });
+        let changed = {
+            let mut airflow = self
+                .airflow
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if (airflow[0] - total).abs() < f32::EPSILON {
+                false
+            } else {
+                airflow[0] = total;
+                true
+            }
+        };
+        if !changed {
+            return;
+        }
+        self.changed.store(true, Ordering::Relaxed);
+        let state = world.get_block_state_id(&self.position);
+        if let Some(dir) = chute_facing(state)
+            && let Some(target) = self.target_chute(world, dir)
+        {
+            target.update_pull(world);
+        }
+    }
+
+    /// `ChuteBlockEntity.updatePush`: recomputes upward push from a fan below
+    /// or target chute below and propagates up the chute column.
+    pub(in crate::mods::create) fn update_push(&self, world: &Arc<World>, branch_count: usize) {
+        let below = self.position.down();
+        let fan_push = crate::mods::create::kinetics::machines::fan::fan_at(world, &below)
+            .filter(|fan| fan.origin_side(world) == BlockDirection::Up)
+            .map(|fan| fan.speed());
+        let total = fan_push.unwrap_or_else(|| {
+            let state = world.get_block_state_id(&self.position);
+            chute_facing(state)
+                .and_then(|dir| self.target_chute(world, dir))
+                .map_or(0.0, |target| {
+                    let push = target
+                        .airflow
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)[1];
+                    push / branch_count.max(1) as f32
+                })
+        });
+        let changed = {
+            let mut airflow = self
+                .airflow
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if (airflow[1] - total).abs() < f32::EPSILON {
+                false
+            } else {
+                airflow[1] = total;
+                true
+            }
+        };
+        if !changed {
+            return;
+        }
+        self.changed.store(true, Ordering::Relaxed);
+        let inputs = self.input_chutes(world);
+        let branches = inputs.len().max(1);
+        for input in inputs {
+            input.update_push(world, branches);
+        }
+    }
+
+    /// `ChuteBlockEntity.handleUpwardOutput`: delivers a lifted stack into an
+    /// inventory above, an upward-flowing input chute, or pops it out the top.
+    fn handle_upward_output(&self, world: &Arc<World>, simulate: bool) -> bool {
+        if !self.can_activate() {
+            return false;
+        }
+        let above = self.position.up();
+        if is_open_chute(world.get_block_state_id(&self.position))
+            && let Some(handler) = Self::handler_beside(world, &above, BlockDirection::Up)
+        {
+            if self.tracker.still_waiting(handler.as_ref(), above) {
+                return false;
+            }
+            let held = self.item();
+            let remainder = inventory::insert_stacked(handler.as_ref(), &held, simulate);
+            if !simulate {
+                let pos = *self
+                    .item_position
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                self.set_item(world, remainder.clone(), pos);
+            }
+            if remainder.item_count != held.item_count {
+                return true;
+            }
+            self.tracker.await_new_version(handler.as_ref(), above);
+            return false;
+        }
+
+        let inputs = self.input_chutes(world);
+        let best = inputs
+            .iter()
+            .filter(|chute| chute.can_accept_item(&self.item()) && chute.item_motion() >= 0.0)
+            .max_by(|a, b| a.item_motion().total_cmp(&b.item_motion()));
+        if let Some(target) = best {
+            if !simulate {
+                target.set_item(world, self.item(), 0.0);
+                self.set_item(world, ItemStack::EMPTY.clone(), 0.0);
+            }
+            return true;
+        }
+
+        if funnel::funnel_facing(world.get_block_state_id(&above)) == Some(BlockDirection::Up)
+            || world
+                .get_block_state(&above)
+                .is_side_solid(BlockDirection::Down)
+            || !inputs.is_empty()
+        {
+            return false;
+        }
+        if !simulate {
+            let mut at = self.position.to_centered_f64();
+            at.y += 0.5;
+            world.drop_stack_at(
+                at,
+                Vector3::new(0.0, f64::from(self.item_motion() * 2.0), 0.0),
+                self.item(),
+            );
+            self.set_item(world, ItemStack::EMPTY.clone(), 0.0);
+        }
+        true
+    }
 }
 
 /// `ChuteItemHandler`: the item in the chute, one slot.
@@ -403,10 +592,18 @@ impl BlockEntity for ChuteBlockEntity {
                 Ordering::Relaxed,
             );
         }
+        let motion = self.item_motion();
         if self.item().is_empty() {
-            let above = self.position.up();
-            if let Some(handler) = Self::handler_beside(world, &above, BlockDirection::Up) {
-                self.handle_input(world, &above, &handler, 1.0);
+            if motion < 0.0 {
+                let above = self.position.up();
+                if let Some(handler) = Self::handler_beside(world, &above, BlockDirection::Up) {
+                    self.handle_input(world, &above, &handler, 1.0);
+                }
+            } else if motion > 0.0 {
+                let below = self.position.down();
+                if let Some(handler) = Self::handler_beside(world, &below, BlockDirection::Down) {
+                    self.handle_input(world, &below, &handler, 0.0);
+                }
             }
             return;
         }
@@ -414,12 +611,21 @@ impl BlockEntity for ChuteBlockEntity {
             .item_position
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let mut next = position + Self::ITEM_MOTION;
-        if next < 0.5 {
-            if !self.handle_downward_output(world, true) {
+        let mut next = position + motion;
+        if motion < 0.0 {
+            if next < 0.5 {
+                if !self.handle_downward_output(world, true) {
+                    next = 0.5;
+                } else if next < 0.0 {
+                    self.handle_downward_output(world, false);
+                    return;
+                }
+            }
+        } else if motion > 0.0 && next > 0.5 {
+            if !self.handle_upward_output(world, true) {
                 next = 0.5;
-            } else if next < 0.0 {
-                self.handle_downward_output(world, false);
+            } else if next > 1.0 {
+                self.handle_upward_output(world, false);
                 return;
             }
         }

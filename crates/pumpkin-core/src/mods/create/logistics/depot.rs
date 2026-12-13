@@ -313,6 +313,44 @@ impl DepotBlockEntity {
         }
     }
 
+    /// `DepotBehaviour.applyToAllItems`: lets a fan or other processor work
+    /// on the held stack when it sits within `max_distance` of the centre.
+    pub(in crate::mods::create) fn process_held<F>(
+        &self,
+        world: &Arc<World>,
+        max_distance: f32,
+        process: F,
+    ) where
+        F: FnOnce(&mut TransportedItemStack) -> TransportedResult,
+    {
+        let mut held = self
+            .held
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(item) = held.as_mut() else {
+            return;
+        };
+        if 0.5 - item.belt_position > max_distance {
+            return;
+        }
+        let before = item.stack.clone();
+        let result = process(item);
+        if result.unchanged(&before) {
+            return;
+        }
+        let mut drops = Vec::new();
+        self.apply_result(&mut held, result, &mut drops);
+        drop(held);
+        let at = self.position.to_centered_f64() + Vector3::new(0.0, 0.5, 0.0);
+        for stack in drops {
+            if !stack.is_empty() {
+                world.drop_stack_at(at, Vector3::default(), stack);
+            }
+        }
+        self.changed(None);
+        self.flush(world);
+    }
+
     /// Writes a changed [`TransportedResult`] into `held` and the output buffer.
     fn apply_result(
         &self,

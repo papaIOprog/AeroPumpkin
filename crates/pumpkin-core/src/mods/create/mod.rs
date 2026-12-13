@@ -123,6 +123,11 @@ pub fn register_blocks(blocks: &mut crate::block::registry::BlockRegistry) {
     blocks.register(kinetics::machines::burner::LitBlazeBurnerBlock);
     blocks.register(kinetics::machines::press::PressBlock);
     blocks.register(kinetics::machines::mixer::MixerBlock);
+    blocks.register(kinetics::machines::fan::EncasedFanBlock);
+    blocks.register(kinetics::machines::fan::NozzleBlock);
+    blocks.register(kinetics::machines::deployer::DeployerBlock);
+    blocks.register(kinetics::machines::crafter::MechanicalCrafterBlock);
+    blocks.register(kinetics::machines::cuckoo::CuckooClockBlock);
     blocks.register(kinetics::chain_conveyor::ChainConveyorBlock);
     blocks.register(contraption::bearing::MechanicalBearingBlock);
     blocks.register(contraption::bearing::WindmillBearingBlock);

@@ -149,6 +149,9 @@ fn rotation_of_state(block: &Block, state: BlockStateId) -> Option<Rotation> {
         // The drill, the hand crank and the valve handles, and `BearingBlock`:
         // a shaft on the face they look away from.
         "create:mechanical_drill"
+        | "create:encased_fan"
+        | "create:cuckoo_clock"
+        | "create:mysterious_cuckoo_clock"
         | "create:hand_crank"
         | "create:mechanical_bearing"
         | "create:windmill_bearing"
@@ -203,9 +206,15 @@ fn rotation_of_state(block: &Block, state: BlockStateId) -> Option<Rotation> {
             },
             Shafts::AlongAxis,
         ),
-        // `GaugeBlock`: a `DirectionalAxisKineticBlock`, about the axis
-        // across the way it faces.
-        "create:speedometer" | "create:stressometer" => {
+        // `MechanicalCrafterBlock`: driven through its small cogwheel along facing.
+        "create:mechanical_crafter" => Rotation {
+            axis: facing?.to_axis(),
+            shafts: Shafts::None,
+            cog: Cog::Small,
+        },
+        // `GaugeBlock` and `DeployerBlock`: `DirectionalAxisKineticBlock`,
+        // about the axis across the way they face.
+        "create:speedometer" | "create:stressometer" | "create:deployer" => {
             plain(axis_across(facing?, along_first(state)), Shafts::AlongAxis)
         }
         _ => return None,

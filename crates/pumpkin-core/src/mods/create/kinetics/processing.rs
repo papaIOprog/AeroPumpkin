@@ -157,6 +157,25 @@ pub(in crate::mods::create) fn apply_recipe_on(
     stacks
 }
 
+/// `ItemHelper.multipliedOutput`: the recipe's result once per item of
+/// `stack_in`, split at the stack size.
+pub(in crate::mods::create) fn multiplied_output(
+    stack_in: &ItemStack,
+    out: &ItemStack,
+) -> Vec<ItemStack> {
+    let mut stacks = Vec::new();
+    if out.is_empty() {
+        return stacks;
+    }
+    let mut remaining = i32::from(stack_in.item_count) * i32::from(out.item_count);
+    while remaining > 0 {
+        let part = remaining.min(i32::from(out.get_max_stack_size())) as u8;
+        stacks.push(out.copy_with_count(part));
+        remaining -= i32::from(part);
+    }
+    stacks
+}
+
 /// `ItemHelper.addToList`: what fits goes to the stacks of the same item
 /// first.
 fn add_to_list(mut stack: ItemStack, list: &mut Vec<ItemStack>) {
@@ -191,6 +210,7 @@ mod tests {
             time: 100,
             heat: HeatCondition::None,
             has_fluids: false,
+            keep_held_item: false,
         };
         let mut inventory = ProcessingInventory::new();
         inventory.stacks[0] = ItemStack::new(3, &Item::COBBLESTONE);

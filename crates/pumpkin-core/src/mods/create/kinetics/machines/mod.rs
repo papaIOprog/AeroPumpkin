@@ -7,6 +7,10 @@
 
 pub mod basin;
 pub mod burner;
+pub mod crafter;
+pub mod cuckoo;
+pub mod deployer;
+pub mod fan;
 pub mod millstone;
 pub mod mixer;
 pub mod press;
@@ -212,6 +216,11 @@ pub fn create_block_entity(kind: &str, position: BlockPos) -> Option<Arc<dyn Blo
         burner::HEATER => Arc::new(burner::BlazeBurnerBlockEntity::new(position)),
         press::MECHANICAL_PRESS => Arc::new(press::PressBlockEntity::new(position)),
         mixer::MECHANICAL_MIXER => Arc::new(mixer::MixerBlockEntity::new(position)),
+        fan::ENCASED_FAN => Arc::new(fan::EncasedFanBlockEntity::new(position)),
+        fan::NOZZLE => Arc::new(fan::NozzleBlockEntity::new(position)),
+        deployer::DEPLOYER => Arc::new(deployer::DeployerBlockEntity::new(position)),
+        crafter::MECHANICAL_CRAFTER => Arc::new(crafter::CrafterBlockEntity::new(position)),
+        cuckoo::CUCKOO_CLOCK => Arc::new(cuckoo::CuckooClockBlockEntity::new(position)),
         _ => return None,
     })
 }
@@ -229,6 +238,11 @@ pub fn block_entity_from_nbt(
         burner::HEATER => Arc::new(burner::BlazeBurnerBlockEntity::read(nbt, position)),
         press::MECHANICAL_PRESS => Arc::new(press::PressBlockEntity::read(nbt, position)),
         mixer::MECHANICAL_MIXER => Arc::new(mixer::MixerBlockEntity::read(nbt, position)),
+        fan::ENCASED_FAN => Arc::new(fan::EncasedFanBlockEntity::read(nbt, position)),
+        fan::NOZZLE => Arc::new(fan::NozzleBlockEntity::read(nbt, position)),
+        deployer::DEPLOYER => Arc::new(deployer::DeployerBlockEntity::read(nbt, position)),
+        crafter::MECHANICAL_CRAFTER => Arc::new(crafter::CrafterBlockEntity::read(nbt, position)),
+        cuckoo::CUCKOO_CLOCK => Arc::new(cuckoo::CuckooClockBlockEntity::read(nbt, position)),
         _ => return None,
     })
 }

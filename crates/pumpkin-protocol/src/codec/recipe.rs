@@ -826,6 +826,7 @@ mod update_recipes_tests {
             time: 250,
             heat: pumpkin_data::mods::HeatCondition::None,
             has_fluids: false,
+            keep_held_item: false,
         };
         let encoded =
             encode_processing_recipe_payload(&recipe, 25, JavaMinecraftVersion::V_1_21).unwrap();

@@ -51,6 +51,10 @@ pub struct Modded {
     /// The mods' processing recipes, in the dump's order.
     #[cfg(feature = "item")]
     pub processing: Vec<ProcessingRecipe>,
+    /// Create's `create:mechanical_crafting` recipes, decoded from the dump's
+    /// raw recipe payloads.
+    #[cfg(feature = "item")]
+    pub mechanical_crafting: Vec<MechanicalCraftingRecipe>,
     /// `minecraft:recipe_serializer` numeric ids by serializer name, for
     /// sending modded processing recipes in `CUpdateRecipes`.
     #[cfg(feature = "item")]
@@ -166,6 +170,23 @@ pub struct ProcessingRecipe {
     /// Whether the recipe names fluid ingredients or fluid results, which the
     /// dump's typed processing list omits (decoded from the raw bytes).
     pub has_fluids: bool,
+    /// `ItemApplicationRecipe.shouldKeepHeldItem`: whether a deployer keeps
+    /// its held item instead of consuming/damaging it (`create:deploying` /
+    /// `create:item_application`).
+    pub keep_held_item: bool,
+}
+
+/// Create's `MechanicalCraftingRecipe`: a shaped recipe of arbitrary width
+/// and height run on a grid of mechanical crafters.
+#[cfg(feature = "item")]
+pub struct MechanicalCraftingRecipe {
+    pub id: &'static str,
+    pub width: usize,
+    pub height: usize,
+    /// Row-major `width * height` ingredient slots; an empty slice means air.
+    pub ingredients: Box<[Box<[&'static Item]>]>,
+    pub result: ItemStack,
+    pub accept_mirrored: bool,
 }
 
 /// Blocks and block states, by ids past the vanilla ones.
@@ -503,6 +524,15 @@ pub fn all_processing_recipes() -> &'static [ProcessingRecipe] {
     MODDED
         .get()
         .map_or(&[], |modded| modded.processing.as_slice())
+}
+
+/// Every `create:mechanical_crafting` recipe loaded from the pack profile.
+#[cfg(feature = "item")]
+#[must_use]
+pub fn mechanical_crafting_recipes() -> &'static [MechanicalCraftingRecipe] {
+    MODDED
+        .get()
+        .map_or(&[], |modded| modded.mechanical_crafting.as_slice())
 }
 
 /// The client's `minecraft:recipe_serializer` numeric id for `name`, if the
