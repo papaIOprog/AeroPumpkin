@@ -18,7 +18,7 @@ Ports live in `crates/pumpkin-core/src/mods/create/` (kinetics in `kinetics/`, c
 | Group | Blocks | Ported | Partial | Inert | Static |
 |:--|--:|--:|--:|--:|--:|
 | Rotational networks | 22 | 22 | 0 | 0 | 0 |
-| Generators | 26 | 0 | 0 | 26 | 0 |
+| Generators | 26 | 21 | 0 | 5 | 0 |
 | Kinetic actors and machines | 17 | 6 | 0 | 11 | 0 |
 | Contraptions | 40 | 9 | 17 | 14 | 0 |
 | Item logistics | 55 | 15 | 0 | 40 | 0 |
@@ -29,9 +29,9 @@ Ports live in `crates/pumpkin-core/src/mods/create/` (kinetics in `kinetics/`, c
 | Trains | 8 | 0 | 0 | 8 | 0 |
 | Sails | 17 | 17 | 0 | 0 | 0 |
 | Decoration and materials | 374 | 245 | 0 | 0 | 129 |
-| **All** | **643** | **335** | **17** | **162** | **129** |
+| **All** | **643** | **356** | **17** | **141** | **129** |
 
-So 335 blocks do something, 17 do part of it (the seats, on a contraption), 162 are waiting, and 129 are pure static full blocks.
+So 356 blocks do something, 17 do part of it (the seats, on a contraption), 141 are waiting, and 129 are pure static full blocks.
 
 ## Rotational networks
 
@@ -57,8 +57,8 @@ The kinetic network is ported (`mods/create/kinetics/`): every block below keeps
 
 | Blocks | What it does | Status | Needs |
 |:--|:--|:--|:--|
-| `hand_crank`, `*_valve_handle` | sources turned by hand; a valve handle keeps turning for a while | inert | network |
-| `water_wheel`, `large_water_wheel`, `water_wheel_structure` | turned by flowing water against their paddles | inert | network, water flow |
+| `hand_crank`, `*_valve_handle` | sources turned by hand: using the crank turns it at 32 RPM for ten ticks, sneaking turns it backwards, and tires the player a little; a valve handle turns by the angle its value box sets (45° by default) in the ticks that takes, then needs a moment, turns the bearing it drives just that angle (the `Sequence` a sequenced gearshift passes on too), and a dye recolours it | ported | the crank's turning sound |
+| `water_wheel`, `large_water_wheel`, `water_wheel_structure` | turned by fluid flowing against their paddles, read as vanilla's `FlowingFluid.getFlow` has it (a falling column or a slope, a bubble column): 8 RPM for the wheel, 4 for the large one, looked at when placed, when a neighbour changes and every three seconds; a plank block in hand becomes the wheel's material; the large one needs the ring about it free, holds itself with eight structure blocks that go with it, and taking one away takes the wheel | ported | |
 | `steam_engine`, `flywheel`, `powered_shaft` | the engine on a heated blaze burner drives the flywheel above it; the powered shaft is turned by an engine at 16 to 64 RPM by its heat | inert | network, heat level of the burner |
 | `steam_whistle`, `steam_whistle_extension` | a whistle on a fluid tank with an active boiler; extensions lower the note | inert | fluid network, sounds |
 

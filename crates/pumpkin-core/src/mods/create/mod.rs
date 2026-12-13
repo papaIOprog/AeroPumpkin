@@ -104,6 +104,11 @@ pub fn register_blocks(blocks: &mut crate::block::registry::BlockRegistry) {
     blocks.register(kinetics::relays::GaugeBlock::<false>);
     blocks.register(kinetics::relays::GaugeBlock::<true>);
     blocks.register(kinetics::relays::SequencedGearshiftBlock);
+    blocks.register(kinetics::generators::CrankBlock::<false>);
+    blocks.register(kinetics::generators::CrankBlock::<true>);
+    blocks.register(kinetics::generators::WaterWheelBlock);
+    blocks.register(kinetics::generators::LargeWaterWheelBlock);
+    blocks.register(kinetics::generators::WaterWheelStructuralBlock);
     blocks.register(kinetics::drill::DrillBlock);
     blocks.register(kinetics::saw::SawBlock);
     blocks.register(kinetics::turntable::TurntableBlock);

@@ -104,6 +104,7 @@ pub fn rotation(block: &Block, state: BlockStateId) -> Option<Rotation> {
         | "create:clutch"
         | "create:gearshift"
         | "create:crushing_wheel"
+        | "create:large_water_wheel"
         // `ChainDriveBlock` and `HorizontalAxisKineticBlock`: the axis of
         // their shafts.
         | "create:encased_chain_drive"
@@ -132,11 +133,20 @@ fn rotation_of_state(block: &Block, state: BlockStateId) -> Option<Rotation> {
         cog: Cog::None,
     };
     let facing = facing(state);
-    Some(match block.name {
+    // The valve handles turn as the hand crank does.
+    let name = if block.name.ends_with("_valve_handle") {
+        "create:hand_crank"
+    } else {
+        block.name
+    };
+    Some(match name {
         "create:creative_motor" => plain(facing?.to_axis(), Shafts::Towards),
-        // The drill, and `BearingBlock`: its shaft is on the face it looks
-        // away from.
+        // `WaterWheelBlock`: shafts on both faces of the way it faces.
+        "create:water_wheel" => plain(facing?.to_axis(), Shafts::AlongAxis),
+        // The drill, the hand crank and the valve handles, and `BearingBlock`:
+        // a shaft on the face they look away from.
         "create:mechanical_drill"
+        | "create:hand_crank"
         | "create:mechanical_bearing"
         | "create:windmill_bearing"
         | "create:clockwork_bearing"

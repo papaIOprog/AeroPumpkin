@@ -21,6 +21,7 @@ use super::breaking::{BreakingBlockEntity, DRILL, SAW, Tool};
 use super::crusher::{
     CONTROLLER, CrushingWheelBlockEntity, CrushingWheelControllerBlockEntity, WHEEL,
 };
+use super::generators;
 use super::relays;
 use super::rotation::{self, Cog, rotation};
 use super::{self as kinetics, KineticCell, KineticData, KineticEntity};
@@ -125,8 +126,10 @@ pub fn create_block_entity(kind: &str, position: BlockPos) -> Option<Arc<dyn Blo
             {
                 return Some(entity);
             }
-            let (kind, relay_kind) = relay_of(kind)?;
-            Some(relay(kind, position, relay_kind))
+            generators::create_block_entity(kind, position).or_else(|| {
+                let (kind, relay_kind) = relay_of(kind)?;
+                Some(relay(kind, position, relay_kind))
+            })
         }
     }
 }
@@ -250,8 +253,10 @@ pub fn block_entity_from_nbt(
             {
                 return Some(entity);
             }
-            let (kind, relay_kind) = relay_of(kind)?;
-            Some(relay_from_nbt(kind, nbt, position, relay_kind))
+            generators::block_entity_from_nbt(kind, nbt, position).or_else(|| {
+                let (kind, relay_kind) = relay_of(kind)?;
+                Some(relay_from_nbt(kind, nbt, position, relay_kind))
+            })
         }
     }
 }

@@ -13,6 +13,7 @@ pub mod breaking;
 pub mod chain_conveyor;
 pub mod crusher;
 pub mod drill;
+pub mod generators;
 pub mod processing;
 pub mod relays;
 pub mod rotation;
@@ -296,6 +297,12 @@ pub fn of(entity: &Arc<dyn BlockEntity>) -> Option<&dyn KineticEntity> {
     }
     if let Some(conveyor) = any.downcast_ref::<chain_conveyor::ChainConveyorBlockEntity>() {
         return Some(conveyor);
+    }
+    if let Some(crank) = any.downcast_ref::<generators::CrankBlockEntity>() {
+        return Some(crank);
+    }
+    if let Some(wheel) = any.downcast_ref::<generators::WaterWheelBlockEntity>() {
+        return Some(wheel);
     }
     any.downcast_ref::<blocks::CreativeMotorBlockEntity>()
         .map(|motor| motor as &dyn KineticEntity)
