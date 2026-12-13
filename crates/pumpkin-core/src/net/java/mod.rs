@@ -1117,6 +1117,13 @@ impl JavaClient {
                         payload.data,
                     );
                 } else if channel_str
+                    == crate::mods::create::kinetics::chain_conveyor::CHAIN_CONVEYOR_RIDING
+                {
+                    crate::mods::create::kinetics::chain_conveyor::handle_riding_packet(
+                        player,
+                        payload.data,
+                    );
+                } else if channel_str
                     == crate::mods::create::logistics::frogport::PLACE_PACKAGE_PORT
                 {
                     crate::mods::create::logistics::frogport::handle_place_port(

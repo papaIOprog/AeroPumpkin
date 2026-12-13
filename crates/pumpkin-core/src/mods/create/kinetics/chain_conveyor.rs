@@ -6,7 +6,7 @@
 use std::any::Any;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
@@ -18,9 +18,11 @@ use pumpkin_inventory::screen_handler::offer_or_drop_stack;
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_nbt::tag::NbtTag;
 use pumpkin_protocol::codec::item_stack_seralizer::ItemStackSerializer;
+use pumpkin_protocol::java::client::play::CCustomPayload;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
 use pumpkin_util::{GameMode, Hand};
+use uuid::Uuid;
 
 use super::belt::{read_block_pos, write_block_pos};
 use super::blocks::count_down;
@@ -38,6 +40,9 @@ use crate::mods::create::logistics::package;
 use crate::mods::create::wrench;
 use crate::mods::is_item;
 use crate::mods::packets::read_block_pos as read_wire_block_pos;
+use crate::mods::packets::{write_count, write_uuid};
+use crate::net::ClientPlatform;
+use crate::server::Server;
 use crate::world::World;
 
 pub const CHAIN_CONVEYOR: &str = "create:chain_conveyor";
@@ -46,6 +51,24 @@ pub const CHAIN_CONVEYOR: &str = "create:chain_conveyor";
 pub const CHAIN_CONVEYOR_CONNECT: &str = "create:chain_conveyor_connect";
 /// Create's `AllPackets.CHAIN_PACKAGE_INTERACTION` (C2S).
 pub const CHAIN_PACKAGE_INTERACTION: &str = "create:chain_package_interaction";
+/// Create's `AllPackets.CHAIN_CONVEYOR_RIDING` (C2S): a player hanging on a
+/// chain speaks up, or lets go.
+pub const CHAIN_CONVEYOR_RIDING: &str = "create:chain_conveyor_riding";
+/// Create's `AllPackets.CLIENTBOUND_CHAIN_CONVEYOR` (S2C): who hangs on a
+/// chain, for the other players' hanging pose.
+pub const CLIENTBOUND_CHAIN_CONVEYOR: &str = "create:clientbound_chain_conveyor";
+
+/// `ServerChainConveyorHandler`: the players hanging on a chain, each for
+/// the ticks left before it has to speak up again.
+static HANGING_PLAYERS: LazyLock<Mutex<HashMap<Uuid, i32>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+static RIDING_TICKS: AtomicI32 = AtomicI32::new(0);
+/// The set changed since it was last sent.
+static RIDING_DIRTY: AtomicBool = AtomicBool::new(false);
+/// `ServerChainConveyorHandler.handleTTLPacket`.
+const RIDING_TTL: i32 = 20;
+/// `ServerChainConveyorHandler.tick`: the set goes round every so often.
+const RIDING_SYNC_INTERVAL: i32 = 10;
 
 /// `CStress.setImpact(1)` on `AllBlocks.CHAIN_CONVEYOR`.
 const STRESS_IMPACT: f32 = 1.0;
@@ -1528,6 +1551,94 @@ pub fn handle_package_interaction(player: &Arc<Player>, data: &[u8]) {
     }
 }
 
+/// Decodes `ServerboundChainConveyorRidingPacket`: the conveyor the player
+/// hangs on, and whether they let go.
+#[must_use]
+pub fn decode_riding_packet(data: &[u8]) -> Option<(BlockPos, bool)> {
+    let pos = read_wire_block_pos(data, 0)?;
+    let stop = *data.get(8)? != 0;
+    Some((pos, stop))
+}
+
+/// `ServerboundChainConveyorRidingPacket.applySettings`: hanging on a chain
+/// is not falling, and the player is noted as hanging, or as let go.
+///
+/// The client moves the hanging player itself; the server only keeps the
+/// list the other clients draw the hanging pose from.
+pub fn handle_riding_packet(player: &Arc<Player>, data: &[u8]) {
+    let Some((pos, stop)) = decode_riding_packet(data) else {
+        return;
+    };
+    if player.is_spectator() || !player.may_build() {
+        return;
+    }
+    let world = player.world();
+    if !world.level.is_chunk_loaded(&pos.chunk_position())
+        || !world.block_within_reach(player, &pos, f64::from(MAX_CHAIN_LENGTH * 2))
+        || conveyor_at(&world, &pos).is_none()
+    {
+        return;
+    }
+    player.living_entity.fall_distance.store(0.0);
+    let mut hanging = HANGING_PLAYERS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let changed = if stop {
+        hanging.remove(&player.gameprofile.id).is_some()
+    } else {
+        let before = hanging.len();
+        hanging.insert(player.gameprofile.id, RIDING_TTL);
+        hanging.len() != before
+    };
+    if changed {
+        RIDING_DIRTY.store(true, Ordering::Relaxed);
+    }
+}
+
+/// `ClientboundChainConveyorRidingPacket`: a count, then the players.
+fn write_hanging_players(buf: &mut Vec<u8>, ids: &[Uuid]) {
+    let _ = write_count(buf, ids.len());
+    for id in ids {
+        write_uuid(buf, *id);
+    }
+}
+
+/// `ServerChainConveyorHandler.tick`: players that stopped speaking up let
+/// go, and the hanging set goes round when it changed or every so often.
+pub fn tick_riding(server: &Arc<Server>) {
+    let ticks = RIDING_TICKS.fetch_add(1, Ordering::Relaxed) + 1;
+    let dirty = RIDING_DIRTY.swap(false, Ordering::Relaxed);
+    let mut hanging = HANGING_PLAYERS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let before = hanging.len();
+    hanging.retain(|_, ttl| {
+        *ttl -= 1;
+        *ttl > 0
+    });
+    // Create re-sends the list every so often even unchanged; an empty list
+    // is not worth repeating.
+    let periodic = ticks % RIDING_SYNC_INTERVAL == 0 && !hanging.is_empty();
+    if !dirty && before == hanging.len() && !periodic {
+        return;
+    }
+    let ids: Vec<Uuid> = hanging.keys().copied().collect();
+    drop(hanging);
+    let mut body = Vec::new();
+    write_hanging_players(&mut body, &ids);
+    let packet = CCustomPayload::new(CLIENTBOUND_CHAIN_CONVEYOR, &body);
+    for world in server.worlds.load().iter() {
+        for player in world.players.load().iter() {
+            if let ClientPlatform::Java(client) = &*player.client
+                && client.has_mod_channel(CLIENTBOUND_CHAIN_CONVEYOR)
+                && let Ok(bytes) = client.serialize_packet(&packet)
+            {
+                client.try_enqueue_packet(bytes);
+            }
+        }
+    }
+}
+
 /// Create's `ChainConveyorBlock`.
 pub struct ChainConveyorBlock;
 
@@ -1642,5 +1753,23 @@ mod tests {
         assert!(loop_threshold_crossed(5.0, 355.0, 0.0, false));
         assert!(loop_threshold_crossed(85.0, 95.0, 90.0, true));
         assert!(loop_threshold_crossed(355.0, 5.0, 0.0, true));
+    }
+
+    #[test]
+    fn riding_packets_follow_create_stream_codecs() {
+        let pos = BlockPos::new(12, -3, 77);
+        let mut data = Vec::new();
+        assert!(crate::mods::packets::write_block_pos(&mut data, pos).is_ok());
+        data.push(1);
+        assert_eq!(decode_riding_packet(&data), Some((pos, true)));
+        assert_eq!(decode_riding_packet(&data[..8]), None);
+
+        let (first, second) = (Uuid::from_u128(1), Uuid::from_u128(0x0102_0304_0506_0708));
+        let mut buf = Vec::new();
+        write_hanging_players(&mut buf, &[first, second]);
+        let mut expected = vec![2];
+        expected.extend_from_slice(&first.into_bytes());
+        expected.extend_from_slice(&second.into_bytes());
+        assert_eq!(buf, expected);
     }
 }
