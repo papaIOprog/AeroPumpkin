@@ -355,14 +355,14 @@ impl BlockEntity for RedstoneRequesterBlockEntity {
 }
 
 /// Ghost slot inside `RedstoneRequesterMenu` / `FactoryPanelSetItemMenu`.
-pub(super) struct GhostSlot {
+pub(in crate::mods::create) struct GhostSlot {
     inventory: Arc<dyn Inventory>,
     index: usize,
     id: AtomicU8,
 }
 
 impl GhostSlot {
-    pub(super) const fn new(inventory: Arc<dyn Inventory>, index: usize) -> Self {
+    pub(in crate::mods::create) const fn new(inventory: Arc<dyn Inventory>, index: usize) -> Self {
         Self {
             inventory,
             index,
@@ -527,6 +527,9 @@ pub fn handle_clear_container(player: &Arc<Player>) {
     };
     if let Some((Some(requester), ghost)) = req_clear {
         requester.save_ghost_slots(&player.world(), &ghost);
+        return;
+    }
+    if super::super::redstone_link::try_clear_ghost_menu(player) {
         return;
     }
     super::factory_panel::try_clear_ghost_menu(player);

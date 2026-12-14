@@ -1240,6 +1240,63 @@ impl JavaClient {
                         player,
                         payload.data,
                     );
+                } else if channel_str
+                    == crate::mods::create::redstone_link::LINKED_CONTROLLER_INPUT
+                {
+                    crate::mods::create::redstone_link::handle_linked_controller_input(
+                        player,
+                        payload.data,
+                    );
+                } else if channel_str
+                    == crate::mods::create::redstone_link::LINKED_CONTROLLER_BIND
+                {
+                    crate::mods::create::redstone_link::handle_linked_controller_bind(
+                        player,
+                        payload.data,
+                    );
+                } else if channel_str
+                    == crate::mods::create::redstone_link::LINKED_CONTROLLER_USE_LECTERN
+                {
+                    crate::mods::create::redstone_link::handle_linked_controller_stop_lectern(
+                        player,
+                        payload.data,
+                    );
+                } else if channel_str
+                    == crate::mods::create::observers::CONFIGURE_STOCKSWITCH
+                {
+                    crate::mods::create::observers::handle_configure_stockswitch(
+                        player,
+                        payload.data,
+                    );
+                } else if channel_str
+                    == crate::mods::create::displays::CONFIGURE_DATA_GATHERER
+                {
+                    crate::mods::create::displays::handle_configure_data_gatherer(
+                        player,
+                        payload.data,
+                    );
+                } else if channel_str == crate::mods::create::equipment::TOOLBOX_EQUIP {
+                    crate::mods::create::equipment::handle_toolbox_equip(player, payload.data);
+                } else if channel_str == crate::mods::create::equipment::TOOLBOX_DISPOSE_ALL {
+                    crate::mods::create::equipment::handle_toolbox_dispose_all(
+                        player,
+                        payload.data,
+                    );
+                } else if channel_str == crate::mods::create::equipment::CLIPBOARD_EDIT {
+                    crate::mods::create::equipment::handle_clipboard_edit(player, payload.data);
+                } else if channel_str == crate::mods::create::equipment::CONFIGURE_SCHEMATICANNON {
+                    crate::mods::create::equipment::handle_configure_schematicannon(
+                        player,
+                        payload.data,
+                    );
+                } else if channel_str == crate::mods::create::schematics::UPLOAD_SCHEMATIC {
+                    crate::mods::create::schematics::handle_upload_schematic(player, payload.data);
+                } else if channel_str == crate::mods::create::schematics::INSTANT_SCHEMATIC {
+                    crate::mods::create::schematics::handle_instant_schematic(player, payload.data);
+                } else if channel_str == crate::mods::create::schematics::SYNC_SCHEMATIC {
+                    crate::mods::create::schematics::handle_sync_schematic(player, payload.data);
+                } else if channel_str == crate::mods::create::schematics::PLACE_SCHEMATIC {
+                    crate::mods::create::schematics::handle_place_schematic(player, payload.data);
                 } else if channel_str == crate::mods::create::CONTRAPTION_INTERACT {
                     crate::mods::create::contraption::entity::handle_interact(player, payload.data);
                 } else if channel_str

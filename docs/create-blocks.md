@@ -23,15 +23,15 @@ Ports live in `crates/pumpkin-core/src/mods/create/` (kinetics in `kinetics/`, c
 | Contraptions | 40 | 38 | 2 | 0 | 0 |
 | Item logistics | 55 | 55 | 0 | 0 | 0 |
 | Fluids | 13 | 13 | 0 | 0 | 0 |
-| Redstone and displays | 35 | 9 | 0 | 26 | 0 |
+| Redstone and displays | 35 | 35 | 0 | 0 | 0 |
 | Processing | 3 | 3 | 0 | 0 | 0 |
-| Utility blocks | 33 | 12 | 0 | 21 | 0 |
+| Utility blocks | 33 | 33 | 0 | 0 | 0 |
 | Trains | 8 | 0 | 0 | 8 | 0 |
 | Sails | 17 | 17 | 0 | 0 | 0 |
 | Decoration and materials | 374 | 245 | 0 | 0 | 129 |
-| **All** | **643** | **457** | **2** | **55** | **129** |
+| **All** | **643** | **504** | **2** | **8** | **129** |
 
-So 457 blocks do something, 2 do part of it (`mechanical_bearing` and `portable_fluid_interface` without mounted fluid storage), 55 are waiting, and 129 are pure static full blocks.
+So 504 blocks do something, 2 do part of it (`mechanical_bearing` and `portable_fluid_interface` without mounted fluid storage), 8 are waiting (trains), and 129 are pure static full blocks.
 
 ## Rotational networks
 
@@ -146,13 +146,13 @@ Aeronautics' propellers are not `create:` blocks and are not counted above; they
 | `analog_lever` | a lever with 0 to 15: a click steps it up, sneaking down, and the output follows 15 ticks after the last change | ported | |
 | `rose_quartz_lamp` | lights up when powered; of a cluster the lamp powered last keeps the signal until another one is powered, and a comparator reads the distance to the lit lamp | ported | |
 | `pulse_repeater`, `pulse_extender`, `pulse_timer`, `powered_latch`, `powered_toggle_latch` | brass diodes: the repeater gives a 2-tick pulse, the extender holds the signal for the interval, the timer pulses on its own every interval (set on the value box in ticks, seconds or minutes); the latches follow their back and side input, or flip on each pulse | ported | |
-| `redstone_link`, `lectern_controller` | wireless redstone on two items as frequency | inert | redstone, frequency packets |
-| `content_observer`, `stockpile_switch` | watch a slot or a tank and signal | inert | redstone, logistics |
-| `nixie_tube`, `*_nixie_tube`, `display_link`, `display_board` | show numbers and text | inert | display packets |
+| `redstone_link`, `lectern_controller` | wireless 2-slot item+color frequency network (256-block range, transmitter/receiver toggle, `Transmitter`/`Receive`/`Transmit`/`FrequencyFirst`/`FrequencyLast` NBT); `create:linked_controller` (`create:linked_controller_items`, 48-slot menu, `create:linked_controller_input`/`bind`/`use_lectern`) and `lectern_controller` placement on vanilla lecterns with 30-tick manual hold timeout | ported | |
+| `content_observer`, `stockpile_switch` | `content_observer` watches blocks, belts, chain conveyors, item/fluid handlers and funnel transfers with filter slot; `stockpile_switch` polls item/fluid storage fill every 10 ticks with `level` 0..5, hysteresis, 2-tick delayed redstone output and `create:configure_stockswitch` | ported | |
+| `nixie_tube`, `*_nixie_tube`, `display_link`, `display_board` | 16 dyed Nixie tubes walk rows for name-tag/clipboard text, dye recolouring and redstone 00..15 display; `display_link` (`create:click_to_link_data`, 64-block range, `create:configure_data_gatherer`, bulb pulse) feeds `display_board`, `nixie_tube`, vanilla signs and lecterns from speed/stress/clock/stopwatch/redstone/nixie/stockpile/observer/boiler/item sources; `display_board` (small cogwheel, 0 SU, min 30 RPM) forms rectangular multiblocks up to 32x32 with glow ink, dye, name-tag/clipboard lines and `Display<j>` NBT | ported | |
 | `placard` | holds an item, powers redstone for 20 ticks when clicked with a matching item, and returns the item on left-click | ported | |
-| `controller_rail` | a rail that sets a minecart's speed | inert | rails |
+| `controller_rail` | straight/ascending rail with 15-block linear power interpolation (`calculate_rail_power`), wrench rotation, comparator output and proportional minecart speed/braking in `MinecartEntity` | ported | |
 | `redstone_contact` | gives 15 to every side but the one it faces while face to face with another contact; placed or wrenched into a column an elevator runs on, it becomes that column's `elevator_contact`; a wrench turns it, sneaking takes it | ported | |
-| `desk_bell`, `peculiar_bell`, `haunted_bell` | ring; the haunted one shows where dark places are | inert | sounds, particles |
+| `desk_bell`, `peculiar_bell`, `haunted_bell` | `desk_bell` pulses redstone 15 for 20 ticks (`Ding` client NBT); `peculiar_bell` converts to `haunted_bell` (`create:cursed_bell` BE) over `soul_fire`/`soul_campfire`; `haunted_bell` broadcasts `create:soul_pulse` (distance 10 on ring with 65-tick recharge, distance 3 every 8 ticks when held) | ported | |
 
 ## Processing
 
@@ -168,10 +168,10 @@ Aeronautics' propellers are not `create:` blocks and are not counted above; they
 | `copycat_step`, `copycat_panel`, `copycat_base`, `copycat_bars` | take a solid block material on right-click (`CopycatBlockEntity`), sync `Material`/`Item` NBT, return material on wrench or break | ported | orientation cycling |
 | `andesite_door`, `brass_door`, `copper_door`, `train_door`, `framed_glass_door`, `train_trapdoor`, `framed_glass_trapdoor` | sliding doors (double-door sync, redstone, `visible` animation toggle via `SlidingDoorBlockEntity`) and train/framed-glass trapdoors | ported | |
 | `metal_girder` | connects horizontal/vertical arms to neighbors, encases shafts into `metal_girder_encased_shaft`, and toggles arms with the wrench | ported | |
-| `*_toolbox` | stores a set of equipment | inert | inventory screens |
-| `copper_backtank`, `netherite_backtank` | air for diving | inert | equipment |
-| `clipboard` | writes notes and settings | inert | screens |
-| `schematicannon`, `schematic_table` | print and save schematics | inert | schematic files |
+| `*_toolbox` | 16 dyed toolboxes (`create:toolbox` BE & 68-slot menu): 8 compartments × 4 stacks with per-compartment filters, stack settling, dye recolouring, comparator output, `create:toolbox_equip` / `create:toolbox_dispose_all` and in-range hotbar replenishment | ported | `create:persistent_data` client sync |
+| `copper_backtank`, `netherite_backtank` | kinetic air tank (4 SU, shaft up, `create:banktank_air` component): charges 1..5 air by speed up to `900 + 300*lvl`, comparator output, right-click quick-equip to chest, and underwater air supply while wearing a diving helmet | ported | netherite diving lava immunity |
+| `clipboard` | `create:clipboard` BE with `create:clipboard_content` data component, `written` blockstate, `LastEdit` client sync and `create:clipboard_edit` with `click_event` sanitization | ported | block-to-block settings copy/paste |
+| `schematicannon`, `schematic_table` | `schematic_table` (38-slot menu) handles path-safe chunked `.nbt` uploads (`create:upload_schematic`, 256 KB cap, 10-file eviction), `create:instant_schematic` world capture into GZIP `StructureTemplate`, `create:sync_schematic` and creative `create:place_schematic`; `schematicannon` (41-slot menu) stores `Options`/`Inventory`/`RemainingFuel`, consumes gunpowder and handles `create:configure_schematicannon` | ported | survival cannon block-by-block flying-block printer |
 
 ## Trains
 

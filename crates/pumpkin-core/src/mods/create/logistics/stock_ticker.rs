@@ -1126,6 +1126,9 @@ pub fn handle_ghost_item(player: &Arc<Player>, data: &[u8]) {
     let item = item.to_stack();
     if super::redstone_requester::try_handle_ghost_item(player, &item, slot)
         || super::factory_panel::try_handle_ghost_item(player, &item, slot)
+        || usize::try_from(slot).is_ok_and(|s| {
+            crate::mods::create::redstone_link::try_handle_ghost_item(player, s, &item)
+        })
     {
         return;
     }

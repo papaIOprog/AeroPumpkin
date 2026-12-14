@@ -12,6 +12,7 @@ use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_nbt::tag::NbtTag;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
+use pumpkin_util::version::JavaMinecraftVersion;
 
 use crate::VarInt;
 use crate::codec::item_stack_seralizer::ItemStackSerializer;
@@ -24,6 +25,12 @@ const MAX_STRING_LEN: usize = 32767;
 /// Bounds on `PackageOrder` / `CraftingEntry` lists decoded from the wire.
 const MAX_ORDER_ENTRIES: usize = 256;
 const MAX_CRAFT_ENTRIES: usize = 64;
+/// Bounds on `ClipboardContent` pages and entries decoded from the wire.
+const MAX_CLIPBOARD_PAGES: usize = 64;
+const MAX_CLIPBOARD_ENTRIES: usize = 64;
+/// Bounds on `ToolboxInventory` slots and filters.
+const MAX_TOOLBOX_SLOTS: usize = 32;
+const MAX_TOOLBOX_FILTERS: usize = 8;
 /// The deepest container component nesting accepted from the wire.
 const MAX_CONTAINER_DEPTH: u8 = 8;
 
@@ -75,9 +82,36 @@ pub enum ModdedComponentCodec {
     PackageOrderData,
     /// Create's `PackageOrderWithCrafts` (`create:package_order_context`).
     PackageOrderContext,
+    /// `ExtraCodecs.NON_NEGATIVE_INT` with `ByteBufCodecs.VAR_INT` (`create:banktank_air`).
+    VarInt,
+    /// `Codec.INT` with `ByteBufCodecs.INT` (big-endian `i32`, `create:schematic_hash`).
+    IntBe,
+    /// `UUIDUtil.CODEC` (`IntArray[4]`) with `UUIDUtil.STREAM_CODEC` (two `i64` BE, `create:toolbox_uuid`).
+    Uuid,
+    /// `Vec3i.CODEC` (`IntArray[3]`) with `CatnipStreamCodecs.VEC3I` (three `i32` BE, `create:schematic_bounds`).
+    Vec3i,
+    /// `ClickToLinkData` (`create:click_to_link_data`): `{ selected_pos, selected_dim }` / `BlockPos + ResourceLocation`.
+    ClickToLinkData,
+    /// `ToolboxInventory` (`create:toolbox_inventory`): `ItemSlots` + 8 optional filter stacks.
+    ToolboxInventory,
+    /// `ClipboardContent` (`create:clipboard_content`): type, pages, read-only, prev page, copied values.
+    ClipboardContent,
+    /// `SchematicannonOptions` (`create:schematicannon_options`): `replaceMode: i32 BE, skipMissing: bool, replaceBlockEntities: bool`.
+    SchematicannonOptions,
+    /// `Rotation.CODEC` (string) with `CatnipStreamCodecs.ROTATION` (`VarInt` 0..3).
+    Rotation,
+    /// `Mirror.CODEC` (string) with `CatnipStreamCodecs.MIRROR` (`VarInt` 0..2).
+    Mirror,
+    /// `ConnectingFrom` (`create:track_connecting_from`): `BlockPos + 3 * Vec3`.
+    ConnectingFrom,
+    /// `BezierTrackPointLocation` (`create:track_targeting_item_bezier`): `BlockPos + i32 BE`.
+    BezierTrackPointLocation,
+    /// Unnamed network NBT `CompoundTag` (`create:train_schedule`).
+    CompoundTag,
 }
 
 impl ModdedComponentCodec {
+    #[expect(clippy::too_many_lines)]
     fn read(self, from: &mut impl NetworkReadExt) -> Result<NbtTag, ReadingError> {
         match self {
             Self::BlockPos => {
@@ -135,9 +169,149 @@ impl ModdedComponentCodec {
                 let _guard = DepthGuard::enter()?;
                 Ok(NbtTag::Compound(read_order_with_crafts(from)?))
             }
+            Self::VarInt => Ok(NbtTag::Int(from.get_var_int()?.0)),
+            Self::IntBe => Ok(NbtTag::Int(from.get_i32_be()?)),
+            Self::Uuid => {
+                let msb = from.get_i64_be()?;
+                let lsb = from.get_i64_be()?;
+                Ok(NbtTag::IntArray(vec![
+                    (msb >> 32) as i32,
+                    msb as i32,
+                    (lsb >> 32) as i32,
+                    lsb as i32,
+                ]))
+            }
+            Self::Vec3i => {
+                let x = from.get_i32_be()?;
+                let y = from.get_i32_be()?;
+                let z = from.get_i32_be()?;
+                Ok(NbtTag::IntArray(vec![x, y, z]))
+            }
+            Self::ClickToLinkData => {
+                let pos = BlockPos::from_i64(from.get_i64_be()?);
+                let dim = from.get_str_bounded(MAX_STRING_LEN)?;
+                let mut tag = NbtCompound::new();
+                tag.put(
+                    "selected_pos",
+                    NbtTag::IntArray(vec![pos.0.x, pos.0.y, pos.0.z]),
+                );
+                tag.put_string("selected_dim", dim.into_string());
+                Ok(NbtTag::Compound(tag))
+            }
+            Self::ToolboxInventory => {
+                let _guard = DepthGuard::enter()?;
+                let raw_map_len = from.get_var_int()?.0;
+                let map_len = usize::try_from(raw_map_len).map_err(|_| {
+                    ReadingError::Message(format!("Negative toolbox map length: {raw_map_len}"))
+                })?;
+                if map_len > MAX_TOOLBOX_SLOTS {
+                    return Err(ReadingError::Message(format!(
+                        "ToolboxInventory map has {map_len} entries, max is {MAX_TOOLBOX_SLOTS}"
+                    )));
+                }
+                let mut items_map = NbtCompound::new();
+                for _ in 0..map_len {
+                    let slot = from.get_i32_be()?;
+                    let stack = ItemStackSerializer::read(from)?.to_stack();
+                    if (0..MAX_TOOLBOX_SLOTS as i32).contains(&slot) && !stack.is_empty() {
+                        let mut stack_nbt = NbtCompound::new();
+                        stack.write_item_stack(&mut stack_nbt);
+                        items_map.put_compound(&slot.to_string(), stack_nbt);
+                    }
+                }
+                let size = from.get_i32_be()?.clamp(0, MAX_TOOLBOX_SLOTS as i32);
+                let raw_filters = from.get_var_int()?.0;
+                let flen = usize::try_from(raw_filters).map_err(|_| {
+                    ReadingError::Message(format!("Negative toolbox filters: {raw_filters}"))
+                })?;
+                if flen > MAX_TOOLBOX_FILTERS {
+                    return Err(ReadingError::Message(format!(
+                        "ToolboxInventory has {flen} filters, max is {MAX_TOOLBOX_FILTERS}"
+                    )));
+                }
+                let mut filters = Vec::with_capacity(flen);
+                for _ in 0..flen {
+                    let stack = ItemStackSerializer::read(from)?.to_stack();
+                    let mut stack_nbt = NbtCompound::new();
+                    if !stack.is_empty() {
+                        stack.write_item_stack(&mut stack_nbt);
+                    }
+                    filters.push(NbtTag::Compound(stack_nbt));
+                }
+                let mut slots_nbt = NbtCompound::new();
+                slots_nbt.put_int("size", size);
+                slots_nbt.put_compound("items", items_map);
+                let mut out = NbtCompound::new();
+                out.put_compound("items", slots_nbt);
+                out.put_list("filters", filters);
+                Ok(NbtTag::Compound(out))
+            }
+            Self::ClipboardContent => {
+                let _guard = DepthGuard::enter()?;
+                Ok(NbtTag::Compound(read_clipboard_content(from)?))
+            }
+            Self::SchematicannonOptions => {
+                let replace_mode = from.get_i32_be()?;
+                let skip_missing = from.get_bool()?;
+                let replace_block_entities = from.get_bool()?;
+                let mut tag = NbtCompound::new();
+                tag.put_int("replace_mode", replace_mode);
+                tag.put_bool("skip_missing", skip_missing);
+                tag.put_bool("replace_block_entities", replace_block_entities);
+                Ok(NbtTag::Compound(tag))
+            }
+            Self::Rotation => {
+                let ord = from.get_var_int()?.0;
+                let name = match ord {
+                    1 => "clockwise_90",
+                    2 => "180",
+                    3 => "counterclockwise_90",
+                    _ => "none",
+                };
+                Ok(NbtTag::String(name.into()))
+            }
+            Self::Mirror => {
+                let ord = from.get_var_int()?.0;
+                let name = match ord {
+                    1 => "left_right",
+                    2 => "front_back",
+                    _ => "none",
+                };
+                Ok(NbtTag::String(name.into()))
+            }
+            Self::ConnectingFrom => {
+                let pos = BlockPos::from_i64(from.get_i64_be()?);
+                let axis = read_vec3_tag(from)?;
+                let normal = read_vec3_tag(from)?;
+                let end = read_vec3_tag(from)?;
+                let mut tag = NbtCompound::new();
+                tag.put("pos", NbtTag::IntArray(vec![pos.0.x, pos.0.y, pos.0.z]));
+                tag.put("axis", axis);
+                tag.put("normal", normal);
+                tag.put("end", end);
+                Ok(NbtTag::Compound(tag))
+            }
+            Self::BezierTrackPointLocation => {
+                let pos = BlockPos::from_i64(from.get_i64_be()?);
+                let segment = from.get_i32_be()?;
+                let mut tag = NbtCompound::new();
+                tag.put(
+                    "curve_target",
+                    NbtTag::IntArray(vec![pos.0.x, pos.0.y, pos.0.z]),
+                );
+                tag.put_int("segment", segment);
+                Ok(NbtTag::Compound(tag))
+            }
+            Self::CompoundTag => {
+                let tag = from
+                    .get_nbt_with_version(&JavaMinecraftVersion::V_1_21)?
+                    .unwrap_or_else(|| NbtTag::Compound(NbtCompound::new()));
+                Ok(tag)
+            }
         }
     }
 
+    #[expect(clippy::too_many_lines)]
     fn write(self, value: &NbtTag, to: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
         match self {
             Self::BlockPos => {
@@ -227,7 +401,319 @@ impl ModdedComponentCodec {
                 };
                 write_order_with_crafts(tag, to)
             }
+            Self::VarInt => match value {
+                NbtTag::Int(n) => to.put_var_int(&VarInt(*n)),
+                _ => Err(WritingError::Message(
+                    "A varint component holds an int".into(),
+                )),
+            },
+            Self::IntBe => match value {
+                NbtTag::Int(n) => to.write_i32_be(*n),
+                _ => Err(WritingError::Message(
+                    "An int component holds an int".into(),
+                )),
+            },
+            Self::Uuid => {
+                let NbtTag::IntArray(words) = value else {
+                    return Err(WritingError::Message(
+                        "A UUID component holds [i32; 4]".into(),
+                    ));
+                };
+                let [a, b, c, d] = words[..] else {
+                    return Err(WritingError::Message(
+                        "A UUID component holds [i32; 4]".into(),
+                    ));
+                };
+                let msb = (i64::from(a) << 32) | (i64::from(b) & 0xFFFF_FFFF);
+                let lsb = (i64::from(c) << 32) | (i64::from(d) & 0xFFFF_FFFF);
+                to.write_i64_be(msb)?;
+                to.write_i64_be(lsb)
+            }
+            Self::Vec3i => {
+                let NbtTag::IntArray(coords) = value else {
+                    return Err(not_a_block_position());
+                };
+                let [x, y, z] = coords[..] else {
+                    return Err(not_a_block_position());
+                };
+                to.write_i32_be(x)?;
+                to.write_i32_be(y)?;
+                to.write_i32_be(z)
+            }
+            Self::ClickToLinkData => {
+                let NbtTag::Compound(tag) = value else {
+                    return Err(WritingError::Message(
+                        "ClickToLinkData component holds a compound".into(),
+                    ));
+                };
+                let pos = tag
+                    .get_int_array("selected_pos")
+                    .and_then(|c| {
+                        let [x, y, z] = c[..] else { return None };
+                        Some(BlockPos(Vector3::new(x, y, z)))
+                    })
+                    .unwrap_or(BlockPos(Vector3::new(0, 0, 0)));
+                let dim = tag
+                    .get_string("selected_dim")
+                    .unwrap_or("minecraft:overworld");
+                to.write_i64_be(pos.as_long())?;
+                to.write_string(dim)
+            }
+            Self::ToolboxInventory => {
+                let NbtTag::Compound(tag) = value else {
+                    return Err(WritingError::Message(
+                        "ToolboxInventory component holds a compound".into(),
+                    ));
+                };
+                let mut entries: Vec<(i32, ItemStack)> = Vec::new();
+                let size =
+                    tag.get_compound("items")
+                        .map_or(MAX_TOOLBOX_SLOTS as i32, |slots_nbt| {
+                            if let Some(items_map) = slots_nbt.get_compound("items") {
+                                for (k, v) in &items_map.child_tags {
+                                    if let Ok(slot) = k.parse::<i32>()
+                                        && (0..MAX_TOOLBOX_SLOTS as i32).contains(&slot)
+                                        && let NbtTag::Compound(stack_nbt) = v
+                                        && let Some(stack) = ItemStack::read_item_stack(stack_nbt)
+                                        && !stack.is_empty()
+                                    {
+                                        entries.push((slot, stack));
+                                    }
+                                }
+                            }
+                            slots_nbt
+                                .get_int("size")
+                                .unwrap_or(MAX_TOOLBOX_SLOTS as i32)
+                                .clamp(0, MAX_TOOLBOX_SLOTS as i32)
+                        });
+                entries.sort_by_key(|(s, _)| *s);
+                to.put_var_int(&VarInt::from(entries.len() as i32))?;
+                for (slot, stack) in &entries {
+                    to.write_i32_be(*slot)?;
+                    ItemStackSerializer(Cow::Borrowed(stack)).write(to)?;
+                }
+                to.write_i32_be(size)?;
+                let filters = tag.get_list("filters").unwrap_or(&[]);
+                let flen = filters.len().min(MAX_TOOLBOX_FILTERS);
+                to.put_var_int(&VarInt::from(flen as i32))?;
+                for f in filters.iter().take(flen) {
+                    let stack = f
+                        .extract_compound()
+                        .and_then(ItemStack::read_item_stack)
+                        .unwrap_or_else(|| ItemStack::EMPTY.clone());
+                    ItemStackSerializer(Cow::Borrowed(&stack)).write(to)?;
+                }
+                Ok(())
+            }
+            Self::ClipboardContent => {
+                let NbtTag::Compound(tag) = value else {
+                    return Err(WritingError::Message(
+                        "ClipboardContent component holds a compound".into(),
+                    ));
+                };
+                write_clipboard_content(tag, to)
+            }
+            Self::SchematicannonOptions => {
+                let NbtTag::Compound(tag) = value else {
+                    return Err(WritingError::Message(
+                        "SchematicannonOptions component holds a compound".into(),
+                    ));
+                };
+                to.write_i32_be(tag.get_int("replace_mode").unwrap_or(2))?;
+                to.write_bool(tag.get_bool("skip_missing").unwrap_or(false))?;
+                to.write_bool(tag.get_bool("replace_block_entities").unwrap_or(false))
+            }
+            Self::Rotation => {
+                let ord = match value {
+                    NbtTag::String(s) => match &**s {
+                        "clockwise_90" => 1,
+                        "180" | "clockwise_180" => 2,
+                        "counterclockwise_90" => 3,
+                        _ => 0,
+                    },
+                    _ => 0,
+                };
+                to.put_var_int(&VarInt(ord))
+            }
+            Self::Mirror => {
+                let ord = match value {
+                    NbtTag::String(s) => match &**s {
+                        "left_right" => 1,
+                        "front_back" => 2,
+                        _ => 0,
+                    },
+                    _ => 0,
+                };
+                to.put_var_int(&VarInt(ord))
+            }
+            Self::ConnectingFrom => {
+                let NbtTag::Compound(tag) = value else {
+                    return Err(WritingError::Message(
+                        "ConnectingFrom component holds a compound".into(),
+                    ));
+                };
+                let pos = tag
+                    .get_int_array("pos")
+                    .and_then(|c| {
+                        let [x, y, z] = c[..] else { return None };
+                        Some(BlockPos(Vector3::new(x, y, z)))
+                    })
+                    .unwrap_or(BlockPos(Vector3::new(0, 0, 0)));
+                to.write_i64_be(pos.as_long())?;
+                for key in ["axis", "normal", "end"] {
+                    let list = tag.get_list(key).unwrap_or(&[]);
+                    for i in 0..3 {
+                        let v = list.get(i).and_then(NbtTag::extract_double).unwrap_or(0.0);
+                        to.write_f64_be(v)?;
+                    }
+                }
+                Ok(())
+            }
+            Self::BezierTrackPointLocation => {
+                let NbtTag::Compound(tag) = value else {
+                    return Err(WritingError::Message(
+                        "BezierTrackPointLocation component holds a compound".into(),
+                    ));
+                };
+                let pos = tag
+                    .get_int_array("curve_target")
+                    .and_then(|c| {
+                        let [x, y, z] = c[..] else { return None };
+                        Some(BlockPos(Vector3::new(x, y, z)))
+                    })
+                    .unwrap_or(BlockPos(Vector3::new(0, 0, 0)));
+                to.write_i64_be(pos.as_long())?;
+                to.write_i32_be(tag.get_int("segment").unwrap_or(0))
+            }
+            Self::CompoundTag => to.write_nbt(value.clone()),
         }
+    }
+}
+
+/// Reads Create's `ClipboardContent` (`ClipboardContent.STREAM_CODEC`) into its
+/// Codec NBT representation `{ type, pages, read_only, previously_opened_page, copied_values? }`.
+pub fn read_clipboard_content(from: &mut impl NetworkReadExt) -> Result<NbtCompound, ReadingError> {
+    let type_ord = from.get_var_int()?.0;
+    let type_str = match type_ord {
+        1 => "written",
+        2 => "editing",
+        _ => "empty",
+    };
+    let raw_pages = from.get_var_int()?.0;
+    let num_pages = usize::try_from(raw_pages)
+        .map_err(|_| ReadingError::Message(format!("Negative clipboard pages: {raw_pages}")))?;
+    if num_pages > MAX_CLIPBOARD_PAGES {
+        return Err(ReadingError::Message(format!(
+            "Clipboard has {num_pages} pages, max is {MAX_CLIPBOARD_PAGES}"
+        )));
+    }
+    let mut pages_nbt = Vec::with_capacity(num_pages);
+    for _ in 0..num_pages {
+        let raw_entries = from.get_var_int()?.0;
+        let num_entries = usize::try_from(raw_entries).map_err(|_| {
+            ReadingError::Message(format!("Negative clipboard entries: {raw_entries}"))
+        })?;
+        if num_entries > MAX_CLIPBOARD_ENTRIES {
+            return Err(ReadingError::Message(format!(
+                "Clipboard page has {num_entries} entries, max is {MAX_CLIPBOARD_ENTRIES}"
+            )));
+        }
+        let mut page = Vec::with_capacity(num_entries);
+        for _ in 0..num_entries {
+            let checked = from.get_bool()?;
+            let text_tag = from
+                .get_nbt_with_version(&JavaMinecraftVersion::V_1_21)?
+                .unwrap_or_else(|| NbtTag::String("".into()));
+            let icon = ItemStackSerializer::read(from)?.to_stack();
+            let item_amount = from.get_i32_be()?;
+            let mut entry = NbtCompound::new();
+            entry.put_bool("checked", checked);
+            entry.put("text", text_tag);
+            if !icon.is_empty() {
+                let mut icon_nbt = NbtCompound::new();
+                icon.write_item_stack(&mut icon_nbt);
+                entry.put_compound("icon", icon_nbt);
+            }
+            entry.put_int("item_amount", item_amount);
+            page.push(NbtTag::Compound(entry));
+        }
+        pages_nbt.push(NbtTag::List(page));
+    }
+    let read_only = from.get_bool()?;
+    let prev_page = from.get_var_int()?.0.max(0);
+    let has_copied = from.get_bool()?;
+    let copied = if has_copied {
+        match from.get_nbt_with_version(&JavaMinecraftVersion::V_1_21)? {
+            Some(NbtTag::Compound(c)) => Some(c),
+            _ => None,
+        }
+    } else {
+        None
+    };
+
+    let mut out = NbtCompound::new();
+    out.put_string("type", type_str.to_owned());
+    out.put_list("pages", pages_nbt);
+    out.put_bool("read_only", read_only);
+    out.put_int("previously_opened_page", prev_page);
+    if let Some(c) = copied {
+        out.put_compound("copied_values", c);
+    }
+    Ok(out)
+}
+
+/// Writes Create's `ClipboardContent` from its Codec NBT representation.
+pub fn write_clipboard_content(
+    tag: &NbtCompound,
+    to: &mut impl NetworkWriteExt,
+) -> Result<(), WritingError> {
+    let type_ord = match tag.get_string("type").unwrap_or("empty") {
+        "written" => 1,
+        "editing" => 2,
+        _ => 0,
+    };
+    to.put_var_int(&VarInt(type_ord))?;
+    let pages = tag.get_list("pages").unwrap_or(&[]);
+    let num_pages = pages.len().min(MAX_CLIPBOARD_PAGES);
+    to.put_var_int(&VarInt::from(num_pages as i32))?;
+    for page_tag in pages.iter().take(num_pages) {
+        let entries = match page_tag {
+            NbtTag::List(list) => list.as_slice(),
+            _ => &[],
+        };
+        let num_entries = entries.len().min(MAX_CLIPBOARD_ENTRIES);
+        to.put_var_int(&VarInt::from(num_entries as i32))?;
+        for entry_tag in entries.iter().take(num_entries) {
+            let NbtTag::Compound(entry) = entry_tag else {
+                to.write_bool(false)?;
+                to.write_nbt(NbtTag::String("".into()))?;
+                ItemStackSerializer(Cow::Borrowed(ItemStack::EMPTY)).write(to)?;
+                to.write_i32_be(0)?;
+                continue;
+            };
+            to.write_bool(entry.get_bool("checked").unwrap_or(false))?;
+            let text_tag = entry
+                .get("text")
+                .cloned()
+                .unwrap_or_else(|| NbtTag::String("".into()));
+            to.write_nbt(text_tag)?;
+            let icon = entry
+                .get_compound("icon")
+                .and_then(ItemStack::read_item_stack)
+                .unwrap_or_else(|| ItemStack::EMPTY.clone());
+            ItemStackSerializer(Cow::Borrowed(&icon)).write(to)?;
+            to.write_i32_be(entry.get_int("item_amount").unwrap_or(0))?;
+        }
+    }
+    to.write_bool(tag.get_bool("read_only").unwrap_or(false))?;
+    to.put_var_int(&VarInt(
+        tag.get_int("previously_opened_page").unwrap_or(0).max(0),
+    ))?;
+    if let Some(copied) = tag.get_compound("copied_values") {
+        to.write_bool(true)?;
+        to.write_nbt(NbtTag::Compound(copied.clone()))
+    } else {
+        to.write_bool(false)
     }
 }
 
@@ -338,6 +824,14 @@ pub fn write_order_with_crafts(
         }
     }
     Ok(())
+}
+
+fn read_vec3_tag(from: &mut impl NetworkReadExt) -> Result<NbtTag, ReadingError> {
+    Ok(NbtTag::List(vec![
+        NbtTag::Double(from.get_f64_be()?),
+        NbtTag::Double(from.get_f64_be()?),
+        NbtTag::Double(from.get_f64_be()?),
+    ]))
 }
 
 fn not_a_block_position() -> WritingError {
@@ -653,5 +1147,83 @@ mod tests {
         assert_eq!(written[0], 0x0A);
         let decoded = BlockEntityDataImpl::deserialize(&mut written.as_slice()).unwrap();
         assert_eq!(decoded.nbt.get_string("id"), Some("create:packager_link"));
+    }
+
+    #[test]
+    fn utility_and_train_modded_components_round_trip_with_wire_layouts() {
+        use pumpkin_data::item::Item;
+
+        // VarInt & IntBe
+        let mut buf = Vec::new();
+        ModdedComponentCodec::VarInt
+            .write(&NbtTag::Int(900), &mut buf)
+            .unwrap();
+        assert_eq!(
+            ModdedComponentCodec::VarInt
+                .read(&mut buf.as_slice())
+                .unwrap(),
+            NbtTag::Int(900)
+        );
+
+        // ClickToLinkData
+        let mut link = NbtCompound::new();
+        link.put("selected_pos", NbtTag::IntArray(vec![10, 64, -20]));
+        link.put_string("selected_dim", "minecraft:overworld".to_owned());
+        buf.clear();
+        ModdedComponentCodec::ClickToLinkData
+            .write(&NbtTag::Compound(link), &mut buf)
+            .unwrap();
+        let NbtTag::Compound(dec) = ModdedComponentCodec::ClickToLinkData
+            .read(&mut buf.as_slice())
+            .unwrap()
+        else {
+            panic!("expected compound");
+        };
+        assert_eq!(dec.get_int_array("selected_pos"), Some(&[10, 64, -20][..]));
+        assert_eq!(dec.get_string("selected_dim"), Some("minecraft:overworld"));
+
+        // ClipboardContent
+        let mut entry = NbtCompound::new();
+        entry.put_bool("checked", true);
+        entry.put("text", NbtTag::String("build tracks".into()));
+        let mut icon = NbtCompound::new();
+        ItemStack::new(1, &Item::IRON_INGOT).write_item_stack(&mut icon);
+        entry.put_compound("icon", icon);
+        entry.put_int("item_amount", 12);
+        let mut clip = NbtCompound::new();
+        clip.put_string("type", "written".to_owned());
+        clip.put_list("pages", vec![NbtTag::List(vec![NbtTag::Compound(entry)])]);
+        clip.put_bool("read_only", false);
+        clip.put_int("previously_opened_page", 0);
+        buf.clear();
+        ModdedComponentCodec::ClipboardContent
+            .write(&NbtTag::Compound(clip), &mut buf)
+            .unwrap();
+        let NbtTag::Compound(dec) = ModdedComponentCodec::ClipboardContent
+            .read(&mut buf.as_slice())
+            .unwrap()
+        else {
+            panic!("expected compound");
+        };
+        assert_eq!(dec.get_string("type"), Some("written"));
+        assert_eq!(dec.get_list("pages").unwrap().len(), 1);
+
+        // BezierTrackPointLocation (i64 pos + BE i32 segment)
+        let mut bez = NbtCompound::new();
+        bez.put("curve_target", NbtTag::IntArray(vec![1, 2, 3]));
+        bez.put_int("segment", 7);
+        buf.clear();
+        ModdedComponentCodec::BezierTrackPointLocation
+            .write(&NbtTag::Compound(bez), &mut buf)
+            .unwrap();
+        assert_eq!(buf.len(), 12);
+        assert_eq!(&buf[8..12], &7i32.to_be_bytes());
+        let NbtTag::Compound(dec) = ModdedComponentCodec::BezierTrackPointLocation
+            .read(&mut buf.as_slice())
+            .unwrap()
+        else {
+            panic!("expected compound");
+        };
+        assert_eq!(dec.get_int("segment"), Some(7));
     }
 }

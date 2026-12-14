@@ -431,6 +431,12 @@ pub fn of(entity: &Arc<dyn BlockEntity>) -> Option<&dyn KineticEntity> {
     if let Some(flywheel) = any.downcast_ref::<super::fluids::steam::FlywheelBlockEntity>() {
         return Some(flywheel);
     }
+    if let Some(board) = any.downcast_ref::<super::displays::FlapDisplayBlockEntity>() {
+        return Some(board);
+    }
+    if let Some(backtank) = any.downcast_ref::<super::equipment::BacktankBlockEntity>() {
+        return Some(backtank);
+    }
     if let Some(arm) = any.downcast_ref::<arm::ArmBlockEntity>() {
         return Some(arm);
     }

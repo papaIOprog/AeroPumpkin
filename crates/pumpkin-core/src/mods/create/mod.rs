@@ -4,11 +4,17 @@
 
 pub mod contraption;
 pub mod decoration;
+pub mod displays;
+pub mod equipment;
 pub mod fluids;
 pub mod kinetics;
 pub mod logistics;
+pub mod observers;
 pub mod palette;
+pub mod rails_bells;
 pub mod redstone;
+pub mod redstone_link;
+pub mod schematics;
 pub mod super_glue;
 pub mod value_settings;
 pub mod wrench;
@@ -48,6 +54,13 @@ pub fn tick_server_speed(server: &crate::server::Server) {
     if !super::present("create") {
         return;
     }
+    for world in server.worlds.load().iter() {
+        redstone_link::tick_world(world);
+        for player in world.players.load().iter() {
+            rails_bells::tick_haunted_bell_pulser(player);
+            equipment::tick_backtank_breathing(player);
+        }
+    }
     if SERVER_SPEED_TIMER.fetch_add(1, Ordering::Relaxed) < SERVER_SPEED_INTERVAL {
         return;
     }
@@ -74,6 +87,10 @@ pub fn register_items(items: &mut ItemRegistry) {
     );
     logistics::filter::register_components();
     logistics::package::register_components();
+    redstone_link::register_components();
+    displays::register_components();
+    equipment::register_components();
+    schematics::register_components();
     items.register(super_glue::SuperGlueItem);
     items.register(kinetics::belt::BeltConnectorItem);
     items.register(kinetics::blocks::CogwheelItem::<false>);
@@ -86,6 +103,8 @@ pub fn register_items(items: &mut ItemRegistry) {
     items.register(logistics::postbox::PostboxItem);
     items.register(logistics::ejector::WeightedEjectorItem);
     items.register(logistics::stock_link::LogisticallyLinkedItem);
+    items.register(redstone_link::LinkedControllerItem);
+    items.register(displays::DisplayLinkItem);
     items.register(kinetics::arm::ArmItem);
     items.register(kinetics::machines::burner::EmptyBlazeBurnerItem);
     items.register(contraption::cart::CartAssemblerBlockItem);
@@ -184,6 +203,11 @@ pub fn register_blocks(blocks: &mut crate::block::registry::BlockRegistry) {
     palette::register_blocks(blocks);
     redstone::register_blocks(blocks);
     fluids::register_blocks(blocks);
+    redstone_link::register_blocks(blocks);
+    observers::register_blocks(blocks);
+    displays::register_blocks(blocks);
+    rails_bells::register_blocks(blocks);
+    equipment::register_blocks(blocks);
 }
 
 /// Create's `AllDamageTypes`.

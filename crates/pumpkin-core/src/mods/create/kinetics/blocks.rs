@@ -126,6 +126,15 @@ pub fn create_block_entity(kind: &str, position: BlockPos) -> Option<Arc<dyn Blo
                     })
                     .or_else(|| crate::mods::create::redstone::create_block_entity(kind, position))
                     .or_else(|| crate::mods::create::fluids::create_block_entity(kind, position))
+                    .or_else(|| {
+                        crate::mods::create::redstone_link::create_block_entity(kind, position)
+                    })
+                    .or_else(|| crate::mods::create::observers::create_block_entity(kind, position))
+                    .or_else(|| crate::mods::create::displays::create_block_entity(kind, position))
+                    .or_else(|| {
+                        crate::mods::create::rails_bells::create_block_entity(kind, position)
+                    })
+                    .or_else(|| crate::mods::create::equipment::create_block_entity(kind, position))
             {
                 return Some(entity);
             }
@@ -167,6 +176,7 @@ fn relay_of(kind: &str) -> Option<(&'static str, Relay)> {
 
 /// The same from the NBT a chunk or a move kept of it.
 #[must_use]
+#[expect(clippy::too_many_lines)]
 pub fn block_entity_from_nbt(
     kind: &str,
     nbt: &NbtCompound,
@@ -260,6 +270,23 @@ pub fn block_entity_from_nbt(
                     })
                     .or_else(|| {
                         crate::mods::create::fluids::block_entity_from_nbt(kind, nbt, position)
+                    })
+                    .or_else(|| {
+                        crate::mods::create::redstone_link::block_entity_from_nbt(
+                            kind, nbt, position,
+                        )
+                    })
+                    .or_else(|| {
+                        crate::mods::create::observers::block_entity_from_nbt(kind, nbt, position)
+                    })
+                    .or_else(|| {
+                        crate::mods::create::displays::block_entity_from_nbt(kind, nbt, position)
+                    })
+                    .or_else(|| {
+                        crate::mods::create::rails_bells::block_entity_from_nbt(kind, nbt, position)
+                    })
+                    .or_else(|| {
+                        crate::mods::create::equipment::block_entity_from_nbt(kind, nbt, position)
                     })
             {
                 return Some(entity);

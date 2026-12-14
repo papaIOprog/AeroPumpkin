@@ -1997,6 +1997,36 @@ impl BeltBlockEntity {
     }
 
     /// `BeltBlockEntity.setCasingType`.
+    /// Whether any transported stack on this belt sits within 0.45 blocks of
+    /// `segment_pos`'s center and satisfies `pred` (for `SmartObserverBlockEntity`).
+    #[must_use]
+    pub(in crate::mods::create) fn has_matching_item_near_segment(
+        &self,
+        world: &World,
+        segment_pos: &BlockPos,
+        mut pred: impl FnMut(&ItemStack) -> bool,
+    ) -> bool {
+        let controller_pos = self.controller();
+        let Some(ctrl_be) = belt_at(world, &controller_pos) else {
+            return false;
+        };
+        let Some(ctrl) = as_belt(&ctrl_be) else {
+            return false;
+        };
+        let seg_index = if *segment_pos == self.position {
+            self.lock_chain().index
+        } else {
+            belt_at(world, segment_pos)
+                .and_then(|b| as_belt(&b).map(|r| r.lock_chain().index))
+                .unwrap_or(0)
+        };
+        let center = seg_index as f32 + 0.5;
+        let inv = ctrl.lock_inventory();
+        inv.items.iter().any(|t| {
+            !t.stack.is_empty() && (t.belt_position - center).abs() <= 0.45 && pred(&t.stack)
+        })
+    }
+
     fn set_casing_type(&self, world: &Arc<World>, casing: Casing) {
         let current = self.lock_casing();
         if *current == casing {

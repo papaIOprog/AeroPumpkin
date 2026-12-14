@@ -147,12 +147,11 @@ fn rotation_of_state(block: &Block, state: BlockStateId) -> Option<Rotation> {
     };
     Some(match name {
         "create:creative_motor" => plain(facing?.to_axis(), Shafts::Towards),
-        // `WaterWheelBlock`, `MechanicalPressBlock`, `GantryShaftBlock` and
-        // `FlapDisplayBlock`: shafts on both faces of the way they face.
-        "create:water_wheel"
-        | "create:mechanical_press"
-        | "create:gantry_shaft"
-        | "create:display_board" => plain(facing?.to_axis(), Shafts::AlongAxis),
+        // `WaterWheelBlock`, `MechanicalPressBlock` and `GantryShaftBlock`:
+        // shafts on both faces of the way they face.
+        "create:water_wheel" | "create:mechanical_press" | "create:gantry_shaft" => {
+            plain(facing?.to_axis(), Shafts::AlongAxis)
+        }
         // The drill, the hand crank and the valve handles, and `BearingBlock`:
         // a shaft on the face they look away from.
         "create:mechanical_drill"
@@ -220,13 +219,15 @@ fn rotation_of_state(block: &Block, state: BlockStateId) -> Option<Rotation> {
             },
             Shafts::AlongAxis,
         ),
-        // `MechanicalCrafterBlock` and `PumpBlock`: driven through their small
-        // cogwheel along facing (no shaft on the facing ends).
-        "create:mechanical_crafter" | "create:mechanical_pump" => Rotation {
-            axis: facing?.to_axis(),
-            shafts: Shafts::None,
-            cog: Cog::Small,
-        },
+        // `MechanicalCrafterBlock`, `PumpBlock` and `FlapDisplayBlock`: driven
+        // through their small cogwheel along facing (no shaft on the facing ends).
+        "create:mechanical_crafter" | "create:mechanical_pump" | "create:display_board" => {
+            Rotation {
+                axis: facing?.to_axis(),
+                shafts: Shafts::None,
+                cog: Cog::Small,
+            }
+        }
         // `GaugeBlock`, `DeployerBlock`, `MechanicalPistonBlock`,
         // `GantryCarriageBlock` and `FluidValveBlock`:
         // `DirectionalAxisKineticBlock`, about the axis across the way they face.

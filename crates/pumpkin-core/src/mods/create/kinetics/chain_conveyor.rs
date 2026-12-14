@@ -736,6 +736,23 @@ impl ChainConveyorBlockEntity {
         world.drop_stack_at(drop_pos, Vector3::default(), pkg.item.clone());
     }
 
+    /// Whether any looping package on this conveyor satisfies `pred`
+    /// (for `SmartObserverBlockEntity`).
+    #[must_use]
+    pub(in crate::mods::create) fn has_matching_package(
+        &self,
+        mut pred: impl FnMut(&ItemStack) -> bool,
+    ) -> bool {
+        let state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        state
+            .looping_packages
+            .iter()
+            .any(|pkg| !pkg.item.is_empty() && pred(&pkg.item))
+    }
+
     fn sync(&self, world: &Arc<World>) {
         self.changed.store(false, Ordering::Relaxed);
         if let Some(entity) = world.get_block_entity(&self.position) {
