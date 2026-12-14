@@ -1798,8 +1798,8 @@ impl ControlledContraptionEntity {
     }
 
     /// Maintains moving seat riders: prunes dismounted riders (broadcasting
-    /// `ContraptionSeatMappingPacket`), positions non-player riders at their
-    /// live seat coordinates, and dismounts riders entering solid blocks.
+    /// `ContraptionSeatMappingPacket`), positions riders at their live seat
+    /// coordinates, and dismounts riders entering solid blocks.
     fn tick_seats(&self, world: &Arc<World>) {
         let riders = self
             .entity
@@ -1844,15 +1844,10 @@ impl ControlledContraptionEntity {
             let Some(rider) = riders.iter().find(|r| r.get_entity().entity_uuid == uuid) else {
                 continue;
             };
-            let local = Vector3::new(
-                f64::from(local_seat.0.x) + 0.5,
-                f64::from(local_seat.0.y) + 0.125,
-                f64::from(local_seat.0.z) + 0.5,
-            );
-            let global = to_global_vec(origin, f64::from(angle), axis, local);
+            let seat = seat_local(&local_seat);
             // `SeatMovementBehaviour.visitNewPosition`: dismount into air above
             // if the seat moves through a solid occluding block.
-            let cell = block_pos_containing(global);
+            let cell = block_pos_containing(to_global_vec(origin, f64::from(angle), axis, seat));
             if world.get_block_state(&cell).is_solid_block() {
                 let rider_id = rider.get_entity().entity_id;
                 self.entity.remove_passenger_sync(rider_id);
@@ -1869,14 +1864,48 @@ impl ControlledContraptionEntity {
                 self.send_seat_mapping(world, rider_id);
                 continue;
             }
-            if rider.get_player().is_none() {
-                rider.get_entity().set_pos(global);
+            // `positionRider` seats a rider 1/8 below `getPassengerPosition`.
+            let global = to_global_vec(origin, f64::from(angle), axis, seat)
+                .sub(&Vector3::new(0.0, 0.125, 0.0));
+            let chunk_before = rider.get_entity().chunk_pos.load();
+            rider.get_entity().set_pos(global);
+            // `LivingEntity.rideTick`
+            if let Some(living) = rider.get_living_entity() {
+                living.fall_distance.store(0.0);
+            }
+            if rider.get_player().is_some() {
+                // A player's client places itself, but the server's copy has to
+                // follow too, or a move after the ride starts from a stale spot.
+                if rider.get_entity().chunk_pos.load() != chunk_before
+                    && let Some(player) = world.get_player_by_uuid(uuid)
+                {
+                    crate::world::chunker::update_position(&player);
+                }
+            } else {
                 rider
                     .get_entity()
                     .velocity_dirty
                     .store(true, std::sync::atomic::Ordering::Relaxed);
             }
         }
+    }
+
+    /// `AbstractContraptionEntity.getPassengerPosition`: the world position of
+    /// the seat `passenger` rides.
+    fn passenger_position(&self, passenger: &Entity) -> Option<Vector3<f64>> {
+        let data = self
+            .data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let seat = *data
+            .seats
+            .get(*data.seat_mapping.get(&passenger.entity_uuid)?)?;
+        Some(to_global_vec(
+            contraption_origin(&data, self.entity.pos.load()),
+            f64::from(data.angle),
+            data.rotation_axis,
+            seat_local(&seat),
+        ))
     }
 
     /// `OrientedContraptionEntity.tickContraption`: follows its riding minecart,
@@ -3427,6 +3456,12 @@ impl EntityBase for ControlledContraptionEntity {
         _item_stack: &mut pumpkin_data::item_stack::ItemStack,
     ) -> bool {
         false
+    }
+
+    /// `AbstractContraptionEntity.getDismountLocationForPassenger`: whoever
+    /// stops riding lands in its seat, not where the cabin's box ends.
+    fn dismount_location_for_passenger(&self, passenger: &Entity) -> Option<Vector3<f64>> {
+        self.passenger_position(passenger)
     }
 
     fn neoforge_spawn_data(&self) -> Option<Vec<u8>> {
@@ -5508,6 +5543,16 @@ fn to_global_vec(
         turned.x + origin.x,
         turned.y + origin.y,
         turned.z + origin.z,
+    )
+}
+
+/// `AbstractContraptionEntity.getPassengerPosition` for a seat's rider: the
+/// block's centre, 5/8 up. `positionRider` seats them 1/8 below it.
+fn seat_local(seat: &BlockPos) -> Vector3<f64> {
+    Vector3::new(
+        f64::from(seat.0.x) + 0.5,
+        f64::from(seat.0.y) + 0.625,
+        f64::from(seat.0.z) + 0.5,
     )
 }
 

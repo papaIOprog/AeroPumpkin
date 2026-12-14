@@ -811,7 +811,7 @@ impl crate::pumpkin::plugin::world::HostEntityWithStore<PluginHostState>
                 if let Some(current_vehicle) = current_vehicle {
                     current_vehicle
                         .get_entity()
-                        .remove_passenger(entity.get_entity().entity_id);
+                        .remove_passenger(&current_vehicle, entity.get_entity().entity_id);
                 }
                 if let Some(vehicle) = vehicle {
                     vehicle
@@ -863,7 +863,7 @@ impl crate::pumpkin::plugin::world::HostEntityWithStore<PluginHostState>
         plugin
             .store
             .pump_blocking(&mut host, move || {
-                entity.get_entity().remove_passenger(passenger_id);
+                entity.get_entity().remove_passenger(&entity, passenger_id);
             })
             .await
     }
@@ -888,7 +888,7 @@ impl crate::pumpkin::plugin::world::HostEntityWithStore<PluginHostState>
                     .map(|passenger| passenger.get_entity().entity_id)
                     .collect();
                 for passenger_id in passenger_ids {
-                    entity.get_entity().remove_passenger(passenger_id);
+                    entity.get_entity().remove_passenger(&entity, passenger_id);
                 }
             })
             .await

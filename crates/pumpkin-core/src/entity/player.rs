@@ -2660,7 +2660,9 @@ impl Player {
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .clone();
             if let Some(vehicle) = vehicle {
-                vehicle.get_entity().remove_passenger(entity.entity_id);
+                vehicle
+                    .get_entity()
+                    .remove_passenger(&vehicle, entity.entity_id);
             }
             entity.set_sneaking(false);
         }

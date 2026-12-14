@@ -554,6 +554,12 @@ pub trait EntityBase: Send + Sync + std::any::Any {
             .has_passenger(other.get_entity().entity_id)
     }
 
+    /// Vanilla `Entity.getDismountLocationForPassenger`: where a rider is put
+    /// when it stops riding this vehicle. `None` leaves it to the default search.
+    fn dismount_location_for_passenger(&self, _passenger: &Entity) -> Option<Vector3<f64>> {
+        None
+    }
+
     fn move_entity(&self, caller: &dyn EntityBase, motion: Vector3<f64>) {
         self.get_entity().move_entity(caller, motion);
     }
@@ -3508,7 +3514,7 @@ impl Entity {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
         for passenger in passengers {
-            self.remove_passenger(passenger.get_entity().entity_id);
+            self.remove_passenger(dyn_self, passenger.get_entity().entity_id);
         }
     }
 
@@ -3636,16 +3642,20 @@ impl Entity {
         self.remove_passenger_on_disconnect(passenger_id);
     }
 
-    pub fn remove_passenger(&self, passenger_id: i32) {
-        self.remove_passenger_internal(passenger_id, true);
+    /// Vanilla `Entity.removePassenger`, and the `LivingEntity.stopRiding` that
+    /// follows it: the rider is put where the vehicle's
+    /// [`dismount_location_for_passenger`](EntityBase::dismount_location_for_passenger)
+    /// or the default search says.
+    pub fn remove_passenger(&self, dyn_self: &Arc<dyn EntityBase>, passenger_id: i32) {
+        self.remove_passenger_internal(Some(dyn_self.as_ref()), passenger_id);
     }
 
     pub fn remove_passenger_before_teleport(&self, passenger_id: i32) {
-        self.remove_passenger_internal(passenger_id, false);
+        self.remove_passenger_internal(None, passenger_id);
     }
 
     #[allow(clippy::too_many_lines)]
-    fn remove_passenger_internal(&self, passenger_id: i32, reposition: bool) {
+    fn remove_passenger_internal(&self, reposition: Option<&dyn EntityBase>, passenger_id: i32) {
         let mut dismount_event =
             crate::plugin::api::events::entity::entity_dismount::EntityDismountEvent::new(
                 passenger_id,
@@ -3703,7 +3713,9 @@ impl Entity {
             // CSetPassengers. This prevents a race condition where the client receives
             // the dismount packet, sends stale position packets from the old riding
             // position, and the server processes them before the teleport arrives.
-            let teleport_id = if reposition && let Some(player) = passenger.get_player() {
+            let teleport_id = if reposition.is_some()
+                && let Some(player) = passenger.get_player()
+            {
                 let id = player
                     .teleport_id_count
                     .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
@@ -3742,9 +3754,9 @@ impl Entity {
                 world.broadcast_to_chunk(chunk_pos, &passengers_packet);
             }
 
-            if !reposition {
+            let Some(dyn_self) = reposition else {
                 return;
-            }
+            };
 
             // Calculate dismount directions and offsets (vanilla DismountHelper)
             let vehicle_yaw = self.yaw.load();
@@ -3825,7 +3837,7 @@ impl Entity {
             let fallback_pos =
                 Vector3::new(self.pos.load().x, vehicle_box.max.y, self.pos.load().z);
 
-            let dismount_pos = if is_water {
+            let searched = if is_water {
                 fallback_pos
             } else {
                 // Vanilla checks Standing, Crouching, Swimming poses and their respective height checks
@@ -3916,6 +3928,9 @@ impl Entity {
                     }
                 }
             };
+            let dismount_pos = dyn_self
+                .dismount_location_for_passenger(passenger_entity)
+                .unwrap_or(searched);
 
             // Clean up any remaining reference to the dismounted passenger.
             passenger_entity.set_pos(dismount_pos);
