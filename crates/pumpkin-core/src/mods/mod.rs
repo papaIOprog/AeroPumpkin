@@ -277,6 +277,9 @@ pub(crate) fn entity_constructor(
         create::contraption::seat::SEAT => Some(|entity| {
             create::contraption::seat::SeatEntity::from_entity(entity) as EntityBaseRef
         }),
+        create::trains::train::CARRIAGE_CONTRAPTION_ENTITY => Some(|entity| {
+            create::trains::train::CarriageContraptionEntity::from_entity(entity) as EntityBaseRef
+        }),
         "create:super_glue" => Some(|entity| {
             glue::GlueEntity::from_entity(entity, glue::GlueKind::Super) as EntityBaseRef
         }),

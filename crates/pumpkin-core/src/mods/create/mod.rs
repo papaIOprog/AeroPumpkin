@@ -16,6 +16,7 @@ pub mod redstone;
 pub mod redstone_link;
 pub mod schematics;
 pub mod super_glue;
+pub mod trains;
 pub mod value_settings;
 pub mod wrench;
 
@@ -61,6 +62,7 @@ pub fn tick_server_speed(server: &crate::server::Server) {
             equipment::tick_backtank_breathing(player);
         }
     }
+    trains::tick_server(server);
     if SERVER_SPEED_TIMER.fetch_add(1, Ordering::Relaxed) < SERVER_SPEED_INTERVAL {
         return;
     }
@@ -85,12 +87,14 @@ pub fn register_items(items: &mut ItemRegistry) {
         kinetics::belt::BELT_FIRST_SHAFT,
         pumpkin_protocol::codec::modded_component::ModdedComponentCodec::BlockPos,
     );
+    trains::register_items(items);
     logistics::filter::register_components();
     logistics::package::register_components();
     redstone_link::register_components();
     displays::register_components();
     equipment::register_components();
     schematics::register_components();
+    trains::register_components();
     items.register(super_glue::SuperGlueItem);
     items.register(kinetics::belt::BeltConnectorItem);
     items.register(kinetics::blocks::CogwheelItem::<false>);
@@ -208,6 +212,7 @@ pub fn register_blocks(blocks: &mut crate::block::registry::BlockRegistry) {
     displays::register_blocks(blocks);
     rails_bells::register_blocks(blocks);
     equipment::register_blocks(blocks);
+    trains::register_blocks(blocks);
 }
 
 /// Create's `AllDamageTypes`.

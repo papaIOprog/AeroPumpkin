@@ -1297,6 +1297,62 @@ impl JavaClient {
                     crate::mods::create::schematics::handle_sync_schematic(player, payload.data);
                 } else if channel_str == crate::mods::create::schematics::PLACE_SCHEMATIC {
                     crate::mods::create::schematics::handle_place_schematic(player, payload.data);
+                } else if channel_str == crate::mods::create::trains::track::PLACE_CURVED_TRACK {
+                    crate::mods::create::trains::track::handle_place_extended_curve(
+                        player,
+                        payload.data,
+                    );
+                } else if channel_str == crate::mods::create::trains::track::DESTROY_CURVED_TRACK {
+                    crate::mods::create::trains::track::handle_destroy_curved_track(
+                        player,
+                        payload.data,
+                    );
+                } else if channel_str == crate::mods::create::trains::track::SELECT_CURVED_TRACK {
+                    crate::mods::create::trains::track::handle_select_curved_track(
+                        player,
+                        payload.data,
+                    );
+                } else if channel_str == crate::mods::create::trains::station::CONFIGURE_STATION {
+                    crate::mods::create::trains::station::handle_configure_station(
+                        player,
+                        payload.data,
+                    );
+                } else if channel_str == crate::mods::create::trains::station::C_CONFIGURE_TRAIN {
+                    crate::mods::create::trains::station::handle_configure_train(
+                        player,
+                        payload.data,
+                    );
+                } else if channel_str == crate::mods::create::trains::graph::TRACK_GRAPH_REQUEST {
+                    crate::mods::create::trains::graph::handle_track_graph_request(
+                        player,
+                        payload.data,
+                    );
+                } else if channel_str == crate::mods::create::trains::train::CONTROLS_INPUT {
+                    crate::mods::create::trains::train::handle_controls_input(
+                        player,
+                        payload.data,
+                    );
+                } else if channel_str == crate::mods::create::trains::train::C_TRAIN_HUD {
+                    crate::mods::create::trains::train::handle_train_hud(player, payload.data);
+                } else if channel_str == crate::mods::create::trains::train::C_TRAIN_HONK {
+                    crate::mods::create::trains::train::handle_train_honk(player, payload.data);
+                } else if channel_str == crate::mods::create::trains::train::TRAIN_COLLISION {
+                    crate::mods::create::trains::train::handle_train_collision(
+                        player,
+                        payload.data,
+                    );
+                } else if channel_str == crate::mods::create::trains::train::RELOCATE_TRAIN {
+                    crate::mods::create::trains::train::handle_relocate_train(
+                        player,
+                        payload.data,
+                    );
+                } else if channel_str == crate::mods::create::trains::train::CONFIGURE_SCHEDULE {
+                    crate::mods::create::trains::train::handle_configure_schedule(
+                        player,
+                        payload.data,
+                    );
+                } else if channel_str == crate::mods::create::trains::train::TRAIN_MAP_REQUEST {
+                    crate::mods::create::trains::on_player_join(player);
                 } else if channel_str == crate::mods::create::CONTRAPTION_INTERACT {
                     crate::mods::create::contraption::entity::handle_interact(player, payload.data);
                 } else if channel_str

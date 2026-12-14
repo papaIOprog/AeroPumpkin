@@ -413,6 +413,7 @@ impl World {
             crate::mods::create::logistics::stock_link::load_saved_data(
                 &level.level_folder.root_folder,
             );
+            crate::mods::create::trains::load_saved_data(&level.level_folder.root_folder);
         }
 
         // Sub-levels park their blocks in the plotyard, where no terrain is
@@ -630,6 +631,7 @@ impl World {
             crate::mods::create::logistics::stock_link::save_saved_data(
                 &self.level.level_folder.root_folder,
             );
+            crate::mods::create::trains::save_saved_data(&self.level.level_folder.root_folder);
         }
 
         // Save portal POI to disk
@@ -4826,6 +4828,7 @@ impl World {
         self.entity_tracker
             .add_entity(&(player.clone() as Arc<dyn EntityBase>), self);
         self.send_staff_data(player);
+        crate::mods::create::trains::on_player_join(player);
         Ok(())
     }
 
@@ -7192,6 +7195,7 @@ impl World {
             crate::mods::create::logistics::stock_link::save_saved_data(
                 &self.level.level_folder.root_folder,
             );
+            crate::mods::create::trains::save_saved_data(&self.level.level_folder.root_folder);
         }
 
         if let Ok(mut portal_poi) = self.portal_poi.try_lock() {

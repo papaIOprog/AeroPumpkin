@@ -64,6 +64,8 @@ pub struct Modded {
     pub data_component_types: DataComponentTypes,
     /// `minecraft:menu` numeric ids by menu name (`create:package_port`, etc.).
     pub menu_types: HashMap<&'static str, u16>,
+    /// `neoforge:entity_data_serializers` numeric ids by name (`create:carriage_data`, etc.).
+    pub entity_data_serializers: HashMap<&'static str, u16>,
 }
 
 /// The item data component types a mod added to the client's registry.
@@ -624,6 +626,17 @@ pub fn data_component_type_id(name: &str) -> Option<u16> {
 #[must_use]
 pub fn menu_type_id(name: &str) -> Option<u16> {
     MODDED.get()?.menu_types.get(name).copied()
+}
+
+/// The NeoForge wire serializer id (`256 + registry_id`) for a modded
+/// `neoforge:entity_data_serializers` entry (`create:carriage_data`, etc.).
+#[must_use]
+pub fn entity_data_serializer_wire_id(name: &str) -> Option<i32> {
+    MODDED
+        .get()?
+        .entity_data_serializers
+        .get(name)
+        .map(|&id| 256 + i32::from(id))
 }
 
 /// Whether the installed profile puts the entity type in the tag `tag`.

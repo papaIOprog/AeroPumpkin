@@ -135,6 +135,7 @@ pub fn create_block_entity(kind: &str, position: BlockPos) -> Option<Arc<dyn Blo
                         crate::mods::create::rails_bells::create_block_entity(kind, position)
                     })
                     .or_else(|| crate::mods::create::equipment::create_block_entity(kind, position))
+                    .or_else(|| crate::mods::create::trains::create_block_entity(kind, position))
             {
                 return Some(entity);
             }
@@ -287,6 +288,9 @@ pub fn block_entity_from_nbt(
                     })
                     .or_else(|| {
                         crate::mods::create::equipment::block_entity_from_nbt(kind, nbt, position)
+                    })
+                    .or_else(|| {
+                        crate::mods::create::trains::block_entity_from_nbt(kind, nbt, position)
                     })
             {
                 return Some(entity);

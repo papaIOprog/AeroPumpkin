@@ -269,6 +269,7 @@ pub(crate) fn load(path: &Path) -> Result<Profile, String> {
         recipe_serializers: recipe_serializers(&dump),
         data_component_types: data_component_types(&dump),
         menu_types: menu_types(&dump),
+        entity_data_serializers: entity_data_serializers(&dump),
         entities: entities(&dump)?,
         block_tags: tags(&dump, "block", BlockId::new_or_air, BlockId::COUNT)?,
         entity_tags: tags(&dump, "entity_type", |id| id, EntityType::ALL.len() as u16)?,
@@ -591,7 +592,9 @@ fn state_entity_type(state: &DumpState, default_kind: u16, blaze_heater: u16) ->
             .is_some_and(|level| level != "none")
     {
         blaze_heater
-    } else if state.props.get("entity").is_some_and(|v| v == "false") {
+    } else if state.props.get("entity").is_some_and(|v| v == "false")
+        || state.props.get("turn").is_some_and(|v| v == "false")
+    {
         u16::MAX
     } else {
         default_kind
@@ -1447,6 +1450,24 @@ fn menu_types(dump: &Dump) -> HashMap<&'static str, u16> {
         if name.starts_with("minecraft:") {
             continue;
         }
+        if let Ok(id) = u16::try_from(*id) {
+            types.insert(leaked(name), id);
+        }
+    }
+    types
+}
+
+/// Serializer ids from `neoforge:entity_data_serializers` (`create:carriage_data`, etc.).
+fn entity_data_serializers(dump: &Dump) -> HashMap<&'static str, u16> {
+    let mut types = HashMap::new();
+    let Some(entries) = dump
+        .registries
+        .get("neoforge:entity_data_serializers")
+        .map(|registry| &registry.entries)
+    else {
+        return types;
+    };
+    for (id, name) in entries {
         if let Ok(id) = u16::try_from(*id) {
             types.insert(leaked(name), id);
         }

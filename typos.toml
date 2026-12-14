@@ -9,6 +9,8 @@ fo = "fo"
 undescore = "undescore"
 replaceables = "replaceables"
 convertable = "convertable"
+# Create TrackShape.ND ("nd" = negative diagonal)
+nd = "nd"
 
 [default.extend-identifiers]
 # Vanilla method names

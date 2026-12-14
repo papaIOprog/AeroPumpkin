@@ -3550,6 +3550,10 @@ pub fn handle_interact(player: &Arc<Player>, data: &[u8]) {
         return;
     };
 
+    if crate::mods::create::trains::train::try_handle_carriage_interact(player, target, local_pos) {
+        return;
+    }
+
     let world = player.world();
     let Some(entity) = world.get_entity_by_id(target) else {
         return;

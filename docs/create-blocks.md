@@ -26,12 +26,12 @@ Ports live in `crates/pumpkin-core/src/mods/create/` (kinetics in `kinetics/`, c
 | Redstone and displays | 35 | 35 | 0 | 0 | 0 |
 | Processing | 3 | 3 | 0 | 0 | 0 |
 | Utility blocks | 33 | 33 | 0 | 0 | 0 |
-| Trains | 8 | 0 | 0 | 8 | 0 |
+| Trains | 8 | 8 | 0 | 0 | 0 |
 | Sails | 17 | 17 | 0 | 0 | 0 |
 | Decoration and materials | 374 | 245 | 0 | 0 | 129 |
-| **All** | **643** | **504** | **2** | **8** | **129** |
+| **All** | **643** | **512** | **2** | **0** | **129** |
 
-So 504 blocks do something, 2 do part of it (`mechanical_bearing` and `portable_fluid_interface` without mounted fluid storage), 8 are waiting (trains), and 129 are pure static full blocks.
+So 512 blocks do something, 2 do part of it (`mechanical_bearing` and `portable_fluid_interface` without mounted fluid storage), **0 are inert**, and 129 are pure static full blocks.
 
 ## Rotational networks
 
@@ -177,9 +177,9 @@ Aeronautics' propellers are not `create:` blocks and are not counted above; they
 
 | Blocks | What it does | Status | Needs |
 |:--|:--|:--|:--|
-| `track`, `fake_track` | the rails | inert | trains |
-| `track_station`, `track_signal`, `track_observer` | the track graph | inert | trains |
-| `small_bogey`, `large_bogey`, `controls` | what a train is built from | inert | trains |
+| `track`, `fake_track` | all 19 `TrackShape`s (straight, diagonal, slope, overlay crossings) and curved `BezierConnection` endpoints (`turn=true` lazy BE, `create:remove_te` on clear); two-click `TrackBlockItem` placement (`create:track_connecting_from`/`track_extend_curve`), `create:place_curved_track`/`destroy_curved_track`/`select_curved_track`, `TrackGraph` propagation synced via `create:sync_rail_graph`/`track_graph_roll_call`/`track_graph_request` and persisted in `data/create_tracks.dat`; `fake_track` marks curved cells with `keepAlive` decay | ported | |
+| `track_station`, `track_signal`, `track_observer` | `TrackTargetingBlockItem` two-click track binding (`TargetTrack`/`Ortho`/`TargetDirection`/`Bezier` NBT); `track_station` registers `GlobalStation`, toggles `assembling` (`create:configure_station`, `create:c_configure_train`/`s_configure_train`), places/cycles bogeys with `railway_casing`, assembles/disassembles `create:carriage_contraption` trains (`create:add_train`/`remove_train`, NeoForge `create:carriage_data` slot 12), outputs comparator signal and tracks linked postboxes; `track_signal` registers `SignalBoundary` + `create:sync_edge_group`, toggles entry/cross with wrench, forced-red redstone input and comparator output; `track_observer` registers `TrackObserver` with filter slot and emits redstone 15 when a train passes | ported | automated schedule navigation & station mail transfer |
+| `small_bogey`, `large_bogey`, `controls` | `small_bogey`/`large_bogey` (`create:bogey` BE, `BogeyData` NBT, wrench size cycle); `controls` interactive on `create:carriage_contraption` (`create:contraption_interact`, `create:controls_input`/`controls_abort`, `create:c_train_hud`/`s_train_hud`, `create:c_train_honk`/`s_train_honk`, `create:relocate_train`, `create:configure_schedule`, `create:train_map_request`) | ported | |
 
 ## Sails
 
