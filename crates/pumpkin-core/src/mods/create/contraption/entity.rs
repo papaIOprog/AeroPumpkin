@@ -53,6 +53,7 @@ use crate::block::entities::block_entity_from_nbt;
 use crate::entity::living::LivingEntity;
 use crate::entity::player::Player;
 use crate::entity::{Entity, EntityBase};
+use crate::mods::create::fluids;
 use crate::mods::create::kinetics::machines::deployer;
 use crate::mods::create::kinetics::{self, breaking, processing, saw};
 use crate::mods::create::logistics::inventory;
@@ -104,6 +105,7 @@ enum ActorKind {
     Harvester,
     Plough,
     Psi,
+    FluidPsi,
     Roller,
     Deployer,
 }
@@ -116,6 +118,7 @@ impl ActorKind {
             "create:mechanical_harvester" => Some(Self::Harvester),
             "create:mechanical_plough" => Some(Self::Plough),
             "create:portable_storage_interface" => Some(Self::Psi),
+            "create:portable_fluid_interface" => Some(Self::FluidPsi),
             "create:mechanical_roller" => Some(Self::Roller),
             "create:deployer" => Some(Self::Deployer),
             _ => None,
@@ -129,6 +132,7 @@ impl ActorKind {
             Self::Harvester => "create:mechanical_harvester",
             Self::Plough => "create:mechanical_plough",
             Self::Psi => "create:portable_storage_interface",
+            Self::FluidPsi => "create:portable_fluid_interface",
             Self::Roller => "create:mechanical_roller",
             Self::Deployer => "create:deployer",
         }
@@ -144,7 +148,7 @@ impl ActorKind {
         match self {
             Self::Drill | Self::Saw => dir * 0.65,
             Self::Harvester | Self::Plough => dir * 0.45,
-            Self::Psi => dir * 1.85,
+            Self::Psi | Self::FluidPsi => dir * 1.85,
             Self::Roller => dir * 0.45 + Vector3::new(0.0, -2.0, 0.0),
             Self::Deployer => dir * 2.0,
         }
@@ -3737,7 +3741,7 @@ fn cancel_one_actor(world: &Arc<World>, actor: &mut ActorState) {
     {
         world.set_block_destroy_stage(actor.breaker_id, pos, -1);
     }
-    if actor.kind == ActorKind::Psi {
+    if matches!(actor.kind, ActorKind::Psi | ActorKind::FluidPsi) {
         psi::cancel_actor(world, &mut actor.working_pos);
     }
     actor.progress = 0;
@@ -3787,6 +3791,7 @@ fn tick_one_actor(
 
     // Short-circuit when stalled, matching `AbstractContraptionEntity.tickActors`:
     // `motion` and `relative_motion` keep their pre-stall values while breaking.
+    let psi_like = matches!(actor.kind, ActorKind::Psi | ActorKind::FluidPsi);
     let new_pos_visited = !actor.stall
         && (should_actor_trigger(
             actor,
@@ -3797,38 +3802,27 @@ fn tick_one_actor(
             axis,
             bearing_facing,
             active_offset,
-        ) || (actor.kind == ActorKind::Psi && actor.first_movement));
+        ) || (psi_like && actor.first_movement));
     actor.position = Some(actor_pos);
 
-    if actor.kind == ActorKind::Psi {
+    if psi_like {
         let world_facing = rotated_facing(facing, angle, axis);
-        if new_pos_visited && actor.working_pos.is_none() {
-            actor.working_pos = psi::find_interface(
-                world,
-                grid_pos,
-                actor_pos,
-                world_facing,
-                entity_id,
-                storages,
-            );
-            actor.first_movement = false;
-        }
-        psi::tick_actor(
+        tick_psi_actor(
             world,
             entity_id,
-            actor_pos,
-            actor.motion,
-            world_facing,
+            actor,
             storages,
-            &mut actor.working_pos,
-            &mut actor.stall,
+            actor_pos,
+            grid_pos,
+            world_facing,
+            new_pos_visited,
         );
         return;
     }
 
     // Saws, harvesters, ploughs and rollers do not act while moving backwards.
     let active = match actor.kind {
-        ActorKind::Drill | ActorKind::Deployer | ActorKind::Psi => true,
+        ActorKind::Drill | ActorKind::Deployer | ActorKind::Psi | ActorKind::FluidPsi => true,
         ActorKind::Saw | ActorKind::Harvester | ActorKind::Plough => {
             !is_vec_pointing_towards(actor.relative_motion, facing.opposite())
         }
@@ -3869,6 +3863,62 @@ fn tick_one_actor(
     if actor.kind != ActorKind::Harvester {
         tick_breaker(world, actor, storages, block_pos_containing(actor_pos));
     }
+}
+
+/// `PortableStorageInterfaceMovement`: the item (PSI) and fluid (PFI) actors
+/// find a stationary interface in front and stall the contraption beside it.
+#[expect(clippy::too_many_arguments)]
+fn tick_psi_actor(
+    world: &Arc<World>,
+    entity_id: i32,
+    actor: &mut ActorState,
+    storages: &[Arc<MountedInventory>],
+    actor_pos: Vector3<f64>,
+    grid_pos: BlockPos,
+    world_facing: BlockDirection,
+    new_pos_visited: bool,
+) {
+    if actor.kind == ActorKind::Psi {
+        if new_pos_visited && actor.working_pos.is_none() {
+            actor.working_pos = psi::find_interface(
+                world,
+                grid_pos,
+                actor_pos,
+                world_facing,
+                entity_id,
+                storages,
+            );
+            actor.first_movement = false;
+        }
+        psi::tick_actor(
+            world,
+            entity_id,
+            actor_pos,
+            actor.motion,
+            world_facing,
+            storages,
+            &mut actor.working_pos,
+            &mut actor.stall,
+        );
+        return;
+    }
+    // Portable fluid interface: bridges to contraption-mounted fluid tanks.
+    let tanks: Vec<Arc<fluids::FluidTank>> = Vec::new();
+    if new_pos_visited && actor.working_pos.is_none() {
+        actor.working_pos =
+            psi::find_fluid_interface(world, grid_pos, actor_pos, world_facing, entity_id, &tanks);
+        actor.first_movement = false;
+    }
+    psi::tick_fluid_actor(
+        world,
+        entity_id,
+        actor_pos,
+        actor.motion,
+        world_facing,
+        &tanks,
+        &mut actor.working_pos,
+        &mut actor.stall,
+    );
 }
 
 /// `RollerMovementBehaviour`: clears a 3-block tunnel in `TunnelPave` mode and
@@ -4394,7 +4444,7 @@ fn can_break_actor(world: &Arc<World>, pos: &BlockPos, kind: ActorKind) -> Optio
                 return None;
             }
         }
-        ActorKind::Harvester | ActorKind::Psi => return None,
+        ActorKind::Harvester | ActorKind::Psi | ActorKind::FluidPsi => return None,
         ActorKind::Deployer => {
             state.get_block_collision_shapes().next()?;
         }
@@ -5032,7 +5082,7 @@ fn is_colliding_with_world(
                     }
                     continue;
                 }
-                ActorKind::Psi | ActorKind::Deployer => {}
+                ActorKind::Psi | ActorKind::FluidPsi | ActorKind::Deployer => {}
             }
         }
         if allow_pulley_magnet_at_zero

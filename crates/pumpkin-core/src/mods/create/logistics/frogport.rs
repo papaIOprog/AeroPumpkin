@@ -88,7 +88,7 @@ pub enum PackagePortTarget {
 }
 
 impl PackagePortTarget {
-    fn write_nbt(&self) -> NbtCompound {
+    pub(super) fn write_nbt(&self) -> NbtCompound {
         let mut tag = NbtCompound::new();
         match *self {
             Self::ChainConveyor {
@@ -113,7 +113,7 @@ impl PackagePortTarget {
         tag
     }
 
-    fn read_nbt(tag: &NbtCompound) -> Option<Self> {
+    pub(super) fn read_nbt(tag: &NbtCompound) -> Option<Self> {
         let kind = tag.get_string("type")?;
         let relative_pos = read_block_pos(tag, "relative_pos")?;
         match kind {
@@ -808,15 +808,26 @@ impl FrogportBlockEntity {
     }
 
     fn open_menu(&self, player: &Player) {
-        let Some(menu_id) = mods::menu_type_id(PACKAGE_PORT_MENU) else {
-            return;
-        };
-        let factory = PackagePortScreenFactory {
-            inventory: Arc::clone(&self.inventory) as Arc<dyn Inventory>,
-        };
-        let extra = self.position.as_long().to_be_bytes();
-        let _ = player.open_modded_screen(&factory, menu_id, &extra, Some(self.position));
+        open_package_port_menu(
+            player,
+            Arc::clone(&self.inventory) as Arc<dyn Inventory>,
+            self.position,
+        );
     }
+}
+
+/// Opens the shared 18-slot `create:package_port` menu for a frogport or postbox.
+pub(super) fn open_package_port_menu(
+    player: &Player,
+    inventory: Arc<dyn Inventory>,
+    position: BlockPos,
+) {
+    let Some(menu_id) = mods::menu_type_id(PACKAGE_PORT_MENU) else {
+        return;
+    };
+    let factory = PackagePortScreenFactory { inventory };
+    let extra = position.as_long().to_be_bytes();
+    let _ = player.open_modded_screen(&factory, menu_id, &extra, Some(position));
 }
 
 /// `PackagePortAutomationInventoryWrapper`: funnels, chutes, and arms insert
@@ -1109,6 +1120,13 @@ pub fn handle_place_port(player: &Arc<Player>, data: &[u8]) {
     {
         return;
     }
+    if let Some(postbox) = super::postbox::postbox_at(&world, &pos) {
+        if matches!(target, PackagePortTarget::TrainStation { .. }) {
+            postbox.set_target(&world, target);
+            postbox.open_menu(player);
+        }
+        return;
+    }
     let Some(port) = frogport_at(&world, &pos) else {
         return;
     };
@@ -1175,6 +1193,10 @@ pub fn handle_config_packet(player: &Arc<Player>, data: &[u8]) {
     if !world.level.is_chunk_loaded(&pos.chunk_position())
         || !world.block_within_reach(player, &pos, 20.0)
     {
+        return;
+    }
+    if let Some(postbox) = super::postbox::postbox_at(&world, &pos) {
+        postbox.configure(&world, new_filter, accept_packages);
         return;
     }
     let Some(port) = frogport_at(&world, &pos) else {

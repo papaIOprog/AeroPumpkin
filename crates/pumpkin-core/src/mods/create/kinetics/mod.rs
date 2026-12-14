@@ -354,6 +354,9 @@ pub fn processor_above(world: &World, position: &BlockPos) -> Option<Arc<dyn Blo
 }
 
 /// The kinetic block entity behind `entity`, if it is one.
+/// What gives a block entity its kinetic behaviour, by its Rust type;
+/// `None` for a block entity that is not kinetic.
+#[expect(clippy::too_many_lines)]
 pub fn of(entity: &Arc<dyn BlockEntity>) -> Option<&dyn KineticEntity> {
     let any = entity.as_any();
     if let Some(relay) = any.downcast_ref::<blocks::KineticBlockEntity>() {
@@ -408,6 +411,25 @@ pub fn of(entity: &Arc<dyn BlockEntity>) -> Option<&dyn KineticEntity> {
         any.downcast_ref::<super::contraption::gantry::GantryCarriageBlockEntity>()
     {
         return Some(carriage);
+    }
+    if let Some(ejector) = any.downcast_ref::<super::logistics::ejector::EjectorBlockEntity>() {
+        return Some(ejector);
+    }
+    // Fluid & steam kinetic blocks.
+    if let Some(pump) = any.downcast_ref::<super::fluids::pipe::PumpBlockEntity>() {
+        return Some(pump);
+    }
+    if let Some(valve) = any.downcast_ref::<super::fluids::pipe::FluidValveBlockEntity>() {
+        return Some(valve);
+    }
+    if let Some(hose) = any.downcast_ref::<super::fluids::hose_pulley::HosePulleyBlockEntity>() {
+        return Some(hose);
+    }
+    if let Some(shaft) = any.downcast_ref::<super::fluids::steam::PoweredShaftBlockEntity>() {
+        return Some(shaft);
+    }
+    if let Some(flywheel) = any.downcast_ref::<super::fluids::steam::FlywheelBlockEntity>() {
+        return Some(flywheel);
     }
     if let Some(arm) = any.downcast_ref::<arm::ArmBlockEntity>() {
         return Some(arm);

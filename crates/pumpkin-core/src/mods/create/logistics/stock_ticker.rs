@@ -1108,16 +1108,27 @@ pub fn handle_hide_categories(player: &Arc<Player>, data: &[u8]) {
     ticker.sync(&world);
 }
 
-/// `GhostItemSubmitPacket` for the category screen: the filter slot follows
-/// the client's, as far as a filter the ticker knows.
+/// `GhostItemSubmitPacket` (`create:submit_ghost_item`): dispatches to an open
+/// redstone requester, factory gauge, or stock keeper category ghost menu.
 pub fn handle_ghost_item(player: &Arc<Player>, data: &[u8]) {
-    let Some(mut rest) = data.get(..data.len().saturating_sub(4)) else {
+    if data.len() < 4 {
+        return;
+    }
+    let split = data.len() - 4;
+    let Ok(slot_bytes): Result<[u8; 4], _> = data[split..].try_into() else {
         return;
     };
+    let slot = i32::from_be_bytes(slot_bytes);
+    let mut rest = &data[..split];
     let Ok(item) = ItemStackSerializer::read(&mut rest) else {
         return;
     };
     let item = item.to_stack();
+    if super::redstone_requester::try_handle_ghost_item(player, &item, slot)
+        || super::factory_panel::try_handle_ghost_item(player, &item, slot)
+    {
+        return;
+    }
     let Some(open) = open_category_screen(player) else {
         return;
     };

@@ -1649,10 +1649,41 @@ impl BeltBlockEntity {
         } else {
             f64::from(segment + 1) >= f64::from(next_offset)
         } {
-            let funnel_pos =
-                position_for_offset(controller, direction, slope, length, segment).up();
+            let seg_pos = position_for_offset(controller, direction, slope, length, segment);
+            let funnel_pos = seg_pos.up();
             let funnel_state = world.get_block_state_id(&funnel_pos);
             if !funnel::is_belt_funnel(funnel_state) {
+                if matches!(
+                    Block::from_state_id(funnel_state).name,
+                    crate::mods::create::logistics::tunnel::ANDESITE_TUNNEL
+                        | crate::mods::create::logistics::tunnel::BRASS_TUNNEL
+                ) {
+                    let entry = segment as f32 + 0.5;
+                    let crossed =
+                        (next_offset > entry && positive) || (next_offset < entry && !positive);
+                    let prev_crossed = (current.belt_position > entry && positive)
+                        || (current.belt_position < entry && !positive);
+                    if crossed && !prev_crossed {
+                        let before_count = current.stack.item_count;
+                        if crate::mods::create::logistics::tunnel::handle_belt_tunnel(
+                            world,
+                            seg_pos,
+                            movement_facing,
+                            current,
+                        ) {
+                            if current.stack.is_empty() {
+                                current.removed = true;
+                                *notify = true;
+                            } else {
+                                current.belt_position = entry;
+                            }
+                            return true;
+                        }
+                        if current.stack.item_count != before_count {
+                            *notify = true;
+                        }
+                    }
+                }
                 segment += step;
                 continue;
             }
@@ -2426,6 +2457,14 @@ pub fn direct_input_at(world: &Arc<World>, position: &BlockPos) -> Option<Arc<dy
             super::machines::basin::basin_at(world, position)
                 .map(|basin| basin as Arc<dyn BlockEntity>)
         })
+        .or_else(|| {
+            crate::mods::create::logistics::ejector::ejector_at(world, position)
+                .map(|ejector| ejector as Arc<dyn BlockEntity>)
+        })
+        .or_else(|| {
+            crate::mods::create::fluids::processing::drain_at(world, position)
+                .map(|drain| drain as Arc<dyn BlockEntity>)
+        })
 }
 
 /// `canInsertFromSide` of the input at `entity`.
@@ -2454,6 +2493,18 @@ pub fn can_insert_from_side(
             .is::<super::machines::basin::BasinBlockEntity>()
     {
         return true;
+    }
+    if let Some(ejector) = entity
+        .as_any()
+        .downcast_ref::<crate::mods::create::logistics::ejector::EjectorBlockEntity>(
+    ) {
+        return ejector.can_accept_item();
+    }
+    if let Some(drain) = entity
+        .as_any()
+        .downcast_ref::<crate::mods::create::fluids::processing::ItemDrainBlockEntity>(
+    ) {
+        return drain.can_accept_item();
     }
     let Some(belt) = as_belt(entity) else {
         return false;
@@ -2511,6 +2562,18 @@ fn handle_insertion(
     {
         return inventory::insert_stacked(basin, &transported.stack, simulate);
     }
+    if let Some(ejector) = entity
+        .as_any()
+        .downcast_ref::<crate::mods::create::logistics::ejector::EjectorBlockEntity>(
+    ) {
+        return ejector.insert_direct(world, &transported.stack, simulate);
+    }
+    if let Some(drain) = entity
+        .as_any()
+        .downcast_ref::<crate::mods::create::fluids::processing::ItemDrainBlockEntity>(
+    ) {
+        return drain.insert_direct(world, &transported.stack, side.opposite(), simulate);
+    }
     match as_belt(entity) {
         Some(belt) => belt.try_inserting_from_side(world, transported, side, simulate),
         None => transported.stack.clone(),
@@ -2555,6 +2618,27 @@ pub fn same_controller(from: &Arc<dyn BlockEntity>, to: &Arc<dyn BlockEntity>) -
     from.is_some() && from == to
 }
 
+/// Applies an andesite or brass casing to the belt segment at `position` if uncased.
+pub(in crate::mods::create) fn set_casing_at(world: &Arc<World>, position: &BlockPos, brass: bool) {
+    let Some(entity) = belt_at(world, position) else {
+        return;
+    };
+    let Some(belt) = as_belt(&entity) else {
+        return;
+    };
+    let current = *belt.lock_casing();
+    if current == Casing::None {
+        belt.set_casing_type(
+            world,
+            if brass {
+                Casing::Brass
+            } else {
+                Casing::Andesite
+            },
+        );
+    }
+}
+
 /// Create's `BeltBlock`.
 pub struct BeltBlock;
 
@@ -2570,8 +2654,9 @@ impl BlockBehaviour for BeltBlock {
     }
 
     /// `updateShape` with the block above: a belt in a casing is covered
-    /// by what stands on it.
+    /// by what stands on it, and side belts refresh any tunnel sitting above.
     fn on_neighbor_update(&self, args: OnNeighborUpdateArgs<'_>) {
+        crate::mods::create::logistics::tunnel::refresh_at(args.world, &args.position.up());
         let state = args.world.get_block_state_id(args.position);
         if mods::state_prop(state, "casing") != Some("true") || slope(state) != Slope::Horizontal {
             return;

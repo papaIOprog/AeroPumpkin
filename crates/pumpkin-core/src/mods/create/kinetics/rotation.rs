@@ -44,6 +44,8 @@ pub enum Shafts {
     Down,
     /// The face above: a smart propeller hanging from the ceiling.
     Up,
+    /// Only the clockwise horizontal face (`facing.clockwise_around(Y)`): a hose pulley.
+    Clockwise,
     /// Along the axis, where the state's `top_shaft` and `bottom_shaft` say
     /// so: an encased cogwheel.
     EncasedCog,
@@ -74,6 +76,7 @@ impl Rotation {
             }
             Shafts::Down => face == BlockDirection::Down,
             Shafts::Up => face == BlockDirection::Up,
+            Shafts::Clockwise => facing(state).map(|f| f.clockwise_around(Axis::Y)) == Some(face),
             Shafts::EncasedCog => {
                 face.to_axis() == self.axis
                     && pumpkin_data::mods::state_prop(
@@ -98,6 +101,8 @@ pub fn rotation(block: &Block, state: BlockStateId) -> Option<Rotation> {
     }
     let (shafts, cog) = match block.name {
         "create:shaft"
+        | "create:powered_shaft"
+        | "create:flywheel"
         | "create:andesite_encased_shaft"
         | "create:brass_encased_shaft"
         | "create:metal_girder_encased_shaft"
@@ -142,11 +147,12 @@ fn rotation_of_state(block: &Block, state: BlockStateId) -> Option<Rotation> {
     };
     Some(match name {
         "create:creative_motor" => plain(facing?.to_axis(), Shafts::Towards),
-        // `WaterWheelBlock`, `MechanicalPressBlock` and `GantryShaftBlock`:
-        // shafts on both faces of the way they face.
-        "create:water_wheel" | "create:mechanical_press" | "create:gantry_shaft" => {
-            plain(facing?.to_axis(), Shafts::AlongAxis)
-        }
+        // `WaterWheelBlock`, `MechanicalPressBlock`, `GantryShaftBlock` and
+        // `FlapDisplayBlock`: shafts on both faces of the way they face.
+        "create:water_wheel"
+        | "create:mechanical_press"
+        | "create:gantry_shaft"
+        | "create:display_board" => plain(facing?.to_axis(), Shafts::AlongAxis),
         // The drill, the hand crank and the valve handles, and `BearingBlock`:
         // a shaft on the face they look away from.
         "create:mechanical_drill"
@@ -160,12 +166,19 @@ fn rotation_of_state(block: &Block, state: BlockStateId) -> Option<Rotation> {
         | "aeronautics:propeller_bearing"
         | "aeronautics:gyroscopic_propeller_bearing" => plain(facing?.to_axis(), Shafts::Behind),
         "create:mechanical_saw" => return saw_rotation(state),
-        // `ElevatorPulleyBlock`: it turns about the axis across its facing,
-        // with shafts both ways.
-        "create:elevator_pulley" => plain(
+        // `ElevatorPulleyBlock` and `EjectorBlock`: turn about the axis across
+        // their horizontal facing, with shafts both ways.
+        "create:elevator_pulley" | "create:weighted_ejector" => plain(
             facing?.clockwise_around(Axis::Y).to_axis(),
             Shafts::AlongAxis,
         ),
+        // `HosePulleyBlock`: shaft only on the clockwise face; pipe on the opposite side.
+        "create:hose_pulley" => plain(
+            facing?.clockwise_around(Axis::Y).to_axis(),
+            Shafts::Clockwise,
+        ),
+        // `BacktankBlock`: about Y, turned from above.
+        "create:copper_backtank" | "create:netherite_backtank" => plain(Axis::Y, Shafts::Up),
         // `BasePropellerBlock`: turned about the way it faces, from behind it.
         "aeronautics:wooden_propeller" | "aeronautics:andesite_propeller" => {
             plain(facing?.to_axis(), Shafts::Behind)
@@ -207,21 +220,23 @@ fn rotation_of_state(block: &Block, state: BlockStateId) -> Option<Rotation> {
             },
             Shafts::AlongAxis,
         ),
-        // `MechanicalCrafterBlock`: driven through its small cogwheel along facing.
-        "create:mechanical_crafter" => Rotation {
+        // `MechanicalCrafterBlock` and `PumpBlock`: driven through their small
+        // cogwheel along facing (no shaft on the facing ends).
+        "create:mechanical_crafter" | "create:mechanical_pump" => Rotation {
             axis: facing?.to_axis(),
             shafts: Shafts::None,
             cog: Cog::Small,
         },
-        // `GaugeBlock`, `DeployerBlock`, `MechanicalPistonBlock` and
-        // `GantryCarriageBlock`: `DirectionalAxisKineticBlock`, about the axis
-        // across the way they face.
+        // `GaugeBlock`, `DeployerBlock`, `MechanicalPistonBlock`,
+        // `GantryCarriageBlock` and `FluidValveBlock`:
+        // `DirectionalAxisKineticBlock`, about the axis across the way they face.
         "create:speedometer"
         | "create:stressometer"
         | "create:deployer"
         | "create:mechanical_piston"
         | "create:sticky_mechanical_piston"
-        | "create:gantry_carriage" => {
+        | "create:gantry_carriage"
+        | "create:fluid_valve" => {
             plain(axis_across(facing?, along_first(state)), Shafts::AlongAxis)
         }
         _ => return None,

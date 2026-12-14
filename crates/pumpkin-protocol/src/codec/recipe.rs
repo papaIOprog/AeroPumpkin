@@ -818,11 +818,13 @@ mod update_recipes_tests {
             id: "create:crushing/gravel",
             kind: "create:crushing",
             ingredients: vec![vec![&Item::GRAVEL].into_boxed_slice()].into_boxed_slice(),
+            fluid_ingredients: Vec::new().into_boxed_slice(),
             results: vec![
                 (ItemStack::new(1, &Item::SAND), 1.0),
                 (ItemStack::new(1, &Item::FLINT), 0.1),
             ]
             .into_boxed_slice(),
+            fluid_results: Vec::new().into_boxed_slice(),
             time: 250,
             heat: pumpkin_data::mods::HeatCondition::None,
             has_fluids: false,

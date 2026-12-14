@@ -1049,13 +1049,28 @@ fn assign_frequency(stack: &mut ItemStack, freq: Uuid, block_entity: &'static st
     stack.set_data_component(BlockEntityDataImpl { nbt });
 }
 
-/// Create's `LogisticallyLinkedBlockItem`: a stock link or ticker in hand
-/// takes a network from the one it is used on, and starts one otherwise.
+/// Reads a tuned network UUID from an item stack's `BlockEntityData` `Freq` tag.
+#[must_use]
+pub(super) fn read_tuned_freq(stack: &ItemStack) -> Option<Uuid> {
+    network_from_stack(stack)
+}
+
+/// Create's `LogisticallyLinkedBlockItem`: a stock link, ticker, redstone
+/// requester or factory gauge in hand takes a network from the one it is used
+/// on, and starts one otherwise.
 pub struct LogisticallyLinkedItem;
 
 impl ItemMetadata for LogisticallyLinkedItem {
     fn ids() -> Box<[u16]> {
-        crate::mods::ported_items("create", &[STOCK_LINK, stock_ticker::STOCK_TICKER])
+        crate::mods::ported_items(
+            "create",
+            &[
+                STOCK_LINK,
+                stock_ticker::STOCK_TICKER,
+                super::redstone_requester::REDSTONE_REQUESTER,
+                super::factory_panel::FACTORY_GAUGE,
+            ],
+        )
     }
 }
 

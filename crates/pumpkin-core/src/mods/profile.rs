@@ -18,10 +18,11 @@ use pumpkin_data::entity::{EntityType, MobCategory, SpawnLocation, SpawnRestrict
 use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::mods::{
-    BlockEntityTypes, Blocks, DataComponentTypes, Entities, HeatCondition, Items,
-    MechanicalCraftingRecipe, Modded, ProcessingRecipe,
+    BlockEntityTypes, Blocks, DataComponentTypes, Entities, FluidIngredient, FluidResult,
+    HeatCondition, Items, MechanicalCraftingRecipe, Modded, ProcessingRecipe,
 };
 use pumpkin_data::{Block, BlockId, BlockState, BlockStateId, Flammable};
+use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_util::HeightMap;
 use pumpkin_util::math::boundingbox::BoundingBox;
 use pumpkin_util::math::vector3::Vector3;
@@ -590,6 +591,8 @@ fn state_entity_type(state: &DumpState, default_kind: u16, blaze_heater: u16) ->
             .is_some_and(|level| level != "none")
     {
         blaze_heater
+    } else if state.props.get("entity").is_some_and(|v| v == "false") {
+        u16::MAX
     } else {
         default_kind
     }
@@ -828,8 +831,9 @@ fn items(dump: &Dump) -> Result<Items, String> {
     Ok(Items { by_id, by_name })
 }
 
-/// The dump's processing recipes, their items resolved against vanilla's
-/// and the modded ones.
+/// The dump's processing recipes, their items and fluids resolved against
+/// vanilla's and the modded ones (including `create:filling` and
+/// `create:emptying` decoded directly from raw recipe bytes).
 fn processing(dump: &Dump, items: &Items) -> Result<Vec<ProcessingRecipe>, String> {
     let item_of = |recipe: &DumpRecipe, name: &str| {
         items
@@ -839,7 +843,8 @@ fn processing(dump: &Dump, items: &Items) -> Result<Vec<ProcessingRecipe>, Strin
             .or_else(|| Item::from_registry_key(name))
             .ok_or_else(|| format!("recipe {} names item {name} the dump has no", recipe.id))
     };
-    let mut recipes = Vec::with_capacity(dump.processing.len());
+    let fluid_names = fluid_registry_names(dump);
+    let mut recipes = Vec::with_capacity(dump.processing.len() + 16);
     for dumped in &dump.processing {
         let mut ingredients = Vec::with_capacity(dumped.ingredients.len());
         for slot in &dumped.ingredients {
@@ -856,20 +861,82 @@ fn processing(dump: &Dump, items: &Items) -> Result<Vec<ProcessingRecipe>, Strin
                 result.chance,
             ));
         }
-        let (raw_heat, has_fluids, keep_held_item) =
-            processing_extras(dump, &dumped.kind, &dumped.id, results.is_empty());
+        let extras = processing_extras(
+            dump,
+            &dumped.kind,
+            &dumped.id,
+            results.is_empty(),
+            &fluid_names,
+        );
         recipes.push(ProcessingRecipe {
             id: leaked(&dumped.id),
             kind: leaked(&dumped.kind),
             ingredients: ingredients.into_boxed_slice(),
+            fluid_ingredients: extras.fluid_ingredients.into_boxed_slice(),
             results: results.into_boxed_slice(),
+            fluid_results: extras.fluid_results.into_boxed_slice(),
             time: dumped.time,
-            heat: dumped.heat.map_or(raw_heat, heat_condition),
-            has_fluids,
-            keep_held_item,
+            heat: dumped.heat.map_or(extras.heat, heat_condition),
+            has_fluids: extras.has_fluids,
+            keep_held_item: extras.keep_held_item,
         });
     }
+    // Also decode `create:filling` and `create:emptying` directly from raw bytes.
+    let item_by_id = |id: u32| -> Option<&'static Item> {
+        let id = u16::try_from(id).ok()?;
+        if id < Item::COUNT {
+            Item::from_id(id)
+        } else {
+            items
+                .by_id
+                .get(usize::from(id - Item::COUNT))
+                .copied()
+                .flatten()
+        }
+    };
+    for entry in &dump.recipes {
+        if !matches!(
+            entry.serializer.as_str(),
+            "create:filling" | "create:emptying"
+        ) {
+            continue;
+        }
+        let Some(raw) = entry.bytes.as_deref().and_then(|b64| {
+            base64::Engine::decode(&base64::engine::general_purpose::STANDARD, b64.as_bytes()).ok()
+        }) else {
+            continue;
+        };
+        if let Some(decoded) = decode_full_processing(
+            &entry.id,
+            &entry.serializer,
+            &raw,
+            &item_by_id,
+            &fluid_names,
+        ) {
+            recipes.push(decoded);
+        }
+    }
     Ok(recipes)
+}
+
+fn fluid_registry_names(dump: &Dump) -> HashMap<u32, &'static str> {
+    dump.registries
+        .get("minecraft:fluid")
+        .map(|reg| {
+            reg.entries
+                .iter()
+                .map(|(id, name)| (*id, leaked(name)))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+struct ProcessingExtras {
+    heat: HeatCondition,
+    has_fluids: bool,
+    keep_held_item: bool,
+    fluid_ingredients: Vec<FluidIngredient>,
+    fluid_results: Vec<FluidResult>,
 }
 
 const fn heat_condition(heat: u8) -> HeatCondition {
@@ -881,15 +948,15 @@ const fn heat_condition(heat: u8) -> HeatCondition {
 }
 
 /// Reads the fields a format-4 dump's typed processing entry leaves out:
-/// `HeatCondition` and fluid flags for basin recipes, and `keep_held_item`
-/// (the last byte of `ItemApplicationRecipeParams.encode`) for deploying /
-/// item application recipes.
+/// `HeatCondition`, fluid ingredients/results for basin recipes, and
+/// `keep_held_item` for deploying / item application recipes.
 fn processing_extras(
     dump: &Dump,
     kind: &str,
     id: &str,
     empty_item_results: bool,
-) -> (HeatCondition, bool, bool) {
+    fluid_names: &HashMap<u32, &'static str>,
+) -> ProcessingExtras {
     let raw_bytes = |id: &str| {
         dump.recipes
             .iter()
@@ -902,17 +969,314 @@ fn processing_extras(
     };
     if matches!(kind, "create:deploying" | "create:item_application") {
         let keep = raw_bytes(id).and_then(|bytes| bytes.last().copied()) == Some(1);
-        return (HeatCondition::None, false, keep);
+        return ProcessingExtras {
+            heat: HeatCondition::None,
+            has_fluids: false,
+            keep_held_item: keep,
+            fluid_ingredients: Vec::new(),
+            fluid_results: Vec::new(),
+        };
     }
     if !matches!(kind, "create:mixing" | "create:compacting") {
-        return (HeatCondition::None, false, false);
+        return ProcessingExtras {
+            heat: HeatCondition::None,
+            has_fluids: false,
+            keep_held_item: false,
+            fluid_ingredients: Vec::new(),
+            fluid_results: Vec::new(),
+        };
     }
     let Some(bytes) = raw_bytes(id) else {
-        return (HeatCondition::None, empty_item_results, false);
+        return ProcessingExtras {
+            heat: HeatCondition::None,
+            has_fluids: empty_item_results,
+            keep_held_item: false,
+            fluid_ingredients: Vec::new(),
+            fluid_results: Vec::new(),
+        };
     };
     let heat = heat_condition(bytes.last().copied().unwrap_or(0));
-    let has_fluid_inputs = raw_has_fluid_ingredients(&bytes).unwrap_or(false);
-    (heat, has_fluid_inputs || empty_item_results, false)
+    let (fluid_ingredients, fluid_results) =
+        decode_processing_fluids(&bytes, fluid_names).unwrap_or_default();
+    let has_fluids =
+        !fluid_ingredients.is_empty() || !fluid_results.is_empty() || empty_item_results;
+    ProcessingExtras {
+        heat,
+        has_fluids,
+        keep_held_item: false,
+        fluid_ingredients,
+        fluid_results,
+    }
+}
+
+/// The most entries a recipe list may hold: Create's widest recipe is far below.
+const MAX_RECIPE_LIST: u32 = 64;
+
+/// `FluidIngredient.decode`: a non-negative count of `FluidStack`s, or `-1`
+/// followed by the `neoforge:fluid_ingredient_type` dispatch (`type` varint,
+/// then the type's NBT). Returns the fluid names the ingredient accepts.
+fn read_fluid_ingredient(
+    bytes: &[u8],
+    at: &mut usize,
+    fluid_names: &HashMap<u32, &'static str>,
+) -> Option<Vec<&'static str>> {
+    let size = read_varint(bytes, at)?;
+    if size == u32::MAX {
+        // `ByteBufCodecs.registry`: the ingredient type's registry id.
+        let kind = read_varint(bytes, at)?;
+        let nbt = read_nbt_blob(bytes, at)?;
+        return match kind {
+            // `neoforge:single` / `neoforge:components`: `{ fluid: "id", ... }`.
+            0 | 4 => {
+                let name = nbt.get_string("fluid")?;
+                fluid_names
+                    .values()
+                    .copied()
+                    .find(|f| *f == name)
+                    .map(|f| vec![f])
+            }
+            // `neoforge:tag`: `{ tag: "ns:path" }`. The dump carries no fluid
+            // tags, so Create's three `c:` fluid tags are listed here.
+            1 => {
+                let tag = nbt.get_string("tag")?;
+                let members: &[&str] = match tag {
+                    "c:honey" => &["create:honey", "create:flowing_honey"],
+                    "c:chocolate" => &["create:chocolate", "create:flowing_chocolate"],
+                    "c:milk" => &["minecraft:milk", "minecraft:flowing_milk"],
+                    _ => &[],
+                };
+                Some(
+                    members
+                        .iter()
+                        .filter_map(|m| fluid_names.values().copied().find(|f| *f == *m))
+                        .collect(),
+                )
+            }
+            _ => Some(Vec::new()),
+        };
+    }
+    if size > MAX_RECIPE_LIST {
+        return None;
+    }
+    let mut fluids = Vec::with_capacity(size as usize);
+    for _ in 0..size {
+        // `FluidStack.OPTIONAL_STREAM_CODEC`: amount, then the fluid holder.
+        let amount = read_varint(bytes, at)?;
+        let fluid_id = read_varint(bytes, at)?;
+        let added = read_varint(bytes, at)?;
+        let removed = read_varint(bytes, at)?;
+        if added != 0 || removed != 0 || amount == 0 {
+            continue;
+        }
+        if let Some(&name) = fluid_names.get(&fluid_id) {
+            fluids.push(name);
+        }
+    }
+    Some(fluids)
+}
+
+/// `ByteBufCodecs.COMPOUND_TAG`: a varint byte length, then raw unnamed NBT.
+fn read_nbt_blob(bytes: &[u8], at: &mut usize) -> Option<NbtCompound> {
+    let len = usize::try_from(read_varint(bytes, at)?).ok()?;
+    if len > 64 * 1024 {
+        return None;
+    }
+    let end = at.checked_add(len)?;
+    let blob = bytes.get(*at..end)?;
+    let mut cursor = std::io::Cursor::new(blob);
+    let mut reader = pumpkin_nbt::deserializer::NbtReadHelperJava::new(&mut cursor);
+    let doc = pumpkin_nbt::Nbt::read_unnamed(&mut reader).ok()?;
+    *at = end;
+    Some(doc.root_tag)
+}
+
+/// Decodes fluid ingredients and fluid results from `ProcessingRecipeParams` bytes.
+fn decode_processing_fluids(
+    bytes: &[u8],
+    fluid_names: &HashMap<u32, &'static str>,
+) -> Option<(Vec<FluidIngredient>, Vec<FluidResult>)> {
+    let mut at = 0;
+    // Skip NonNullList<Ingredient>.
+    let item_ings = read_varint(bytes, &mut at)?;
+    if item_ings > MAX_RECIPE_LIST {
+        return None;
+    }
+    for _ in 0..item_ings {
+        let stacks = read_varint(bytes, &mut at)?;
+        if stacks > MAX_RECIPE_LIST {
+            return None;
+        }
+        for _ in 0..stacks {
+            let _count = read_varint(bytes, &mut at)?;
+            let _item = read_varint(bytes, &mut at)?;
+            let added = read_varint(bytes, &mut at)?;
+            let removed = read_varint(bytes, &mut at)?;
+            if added != 0 || removed != 0 {
+                return None;
+            }
+        }
+    }
+    // Read NonNullList<SizedFluidIngredient>.
+    let fluid_ings_count = read_varint(bytes, &mut at)?;
+    if fluid_ings_count > MAX_RECIPE_LIST {
+        return None;
+    }
+    let mut fluid_ingredients = Vec::with_capacity(fluid_ings_count as usize);
+    for _ in 0..fluid_ings_count {
+        let fluids = read_fluid_ingredient(bytes, &mut at, fluid_names)?;
+        let amount = i32::try_from(read_varint(bytes, &mut at)?).ok()?;
+        fluid_ingredients.push(FluidIngredient {
+            fluids: fluids.into_boxed_slice(),
+            amount,
+        });
+    }
+    // Skip NonNullList<ProcessingOutput>.
+    let item_outs = read_varint(bytes, &mut at)?;
+    if item_outs > MAX_RECIPE_LIST {
+        return None;
+    }
+    for _ in 0..item_outs {
+        let _item = read_varint(bytes, &mut at)?;
+        let added = read_varint(bytes, &mut at)?;
+        let removed = read_varint(bytes, &mut at)?;
+        if added != 0 || removed != 0 {
+            return None;
+        }
+        let _has_compat = *bytes.get(at)?;
+        at += 1;
+        let _count = read_varint(bytes, &mut at)?;
+        let _has_compat2 = *bytes.get(at)?;
+        at += 1;
+        let _has_chance_tag = *bytes.get(at)?;
+        at += 1;
+        at = at.checked_add(4)?; // float chance
+        if at > bytes.len() {
+            return None;
+        }
+    }
+    let fluid_results = read_fluid_results(bytes, &mut at, fluid_names)?;
+    Some((fluid_ingredients, fluid_results))
+}
+
+/// `NonNullList<FluidStack>`: `amount`, then the fluid holder and an empty
+/// component patch (`added`/`removed` counts).
+fn read_fluid_results(
+    bytes: &[u8],
+    at: &mut usize,
+    fluid_names: &HashMap<u32, &'static str>,
+) -> Option<Vec<FluidResult>> {
+    let count = read_varint(bytes, at)?;
+    if count > MAX_RECIPE_LIST {
+        return None;
+    }
+    let mut results = Vec::with_capacity(count as usize);
+    for _ in 0..count {
+        let amount = i32::try_from(read_varint(bytes, at)?).ok()?;
+        if amount == 0 {
+            continue;
+        }
+        let fluid_id = read_varint(bytes, at)?;
+        let added = read_varint(bytes, at)?;
+        let removed = read_varint(bytes, at)?;
+        if added != 0 || removed != 0 {
+            return None;
+        }
+        if let Some(&name) = fluid_names.get(&fluid_id) {
+            results.push(FluidResult { id: name, amount });
+        }
+    }
+    Some(results)
+}
+
+/// Decodes a complete `ProcessingRecipe` (`create:filling` / `create:emptying`)
+/// from raw `ProcessingRecipeParams` network bytes.
+fn decode_full_processing(
+    id: &str,
+    kind: &str,
+    bytes: &[u8],
+    item_by_id: &impl Fn(u32) -> Option<&'static Item>,
+    fluid_names: &HashMap<u32, &'static str>,
+) -> Option<ProcessingRecipe> {
+    let mut at = 0;
+    let item_ings_count = read_varint(bytes, &mut at)?;
+    if item_ings_count > MAX_RECIPE_LIST {
+        return None;
+    }
+    let mut ingredients = Vec::with_capacity(item_ings_count as usize);
+    for _ in 0..item_ings_count {
+        let stacks = read_varint(bytes, &mut at)?;
+        if stacks > MAX_RECIPE_LIST {
+            return None;
+        }
+        let mut choices = Vec::with_capacity(stacks as usize);
+        for _ in 0..stacks {
+            let count = read_varint(bytes, &mut at)?;
+            if count == 0 {
+                continue;
+            }
+            let item_id = read_varint(bytes, &mut at)?;
+            let added = read_varint(bytes, &mut at)?;
+            let removed = read_varint(bytes, &mut at)?;
+            if added != 0 || removed != 0 {
+                return None;
+            }
+            choices.push(item_by_id(item_id)?);
+        }
+        ingredients.push(choices.into_boxed_slice());
+    }
+    let fluid_ings_count = read_varint(bytes, &mut at)?;
+    if fluid_ings_count > MAX_RECIPE_LIST {
+        return None;
+    }
+    let mut fluid_ingredients = Vec::with_capacity(fluid_ings_count as usize);
+    for _ in 0..fluid_ings_count {
+        let fluids = read_fluid_ingredient(bytes, &mut at, fluid_names)?;
+        let amount = i32::try_from(read_varint(bytes, &mut at)?).ok()?;
+        fluid_ingredients.push(FluidIngredient {
+            fluids: fluids.into_boxed_slice(),
+            amount,
+        });
+    }
+    let item_outs_count = read_varint(bytes, &mut at)?;
+    if item_outs_count > MAX_RECIPE_LIST {
+        return None;
+    }
+    let mut results = Vec::with_capacity(item_outs_count as usize);
+    for _ in 0..item_outs_count {
+        let item_id = read_varint(bytes, &mut at)?;
+        let added = read_varint(bytes, &mut at)?;
+        let removed = read_varint(bytes, &mut at)?;
+        if added != 0 || removed != 0 {
+            return None;
+        }
+        let _pad0 = *bytes.get(at)?;
+        at += 1;
+        let count = u8::try_from(read_varint(bytes, &mut at)?).ok()?;
+        let _pad1 = *bytes.get(at)?;
+        at += 1;
+        let _pad2 = *bytes.get(at)?;
+        at += 1;
+        let chance_bytes: [u8; 4] = bytes.get(at..at + 4)?.try_into().ok()?;
+        at += 4;
+        let chance = f32::from_be_bytes(chance_bytes);
+        results.push((ItemStack::new(count, item_by_id(item_id)?), chance));
+    }
+    let fluid_results = read_fluid_results(bytes, &mut at, fluid_names)?;
+    let time = read_varint(bytes, &mut at)?;
+    let heat = heat_condition(u8::try_from(read_varint(bytes, &mut at)?).unwrap_or(0));
+    let has_fluids = !fluid_ingredients.is_empty() || !fluid_results.is_empty();
+    Some(ProcessingRecipe {
+        id: leaked(id),
+        kind: leaked(kind),
+        ingredients: ingredients.into_boxed_slice(),
+        fluid_ingredients: fluid_ingredients.into_boxed_slice(),
+        results: results.into_boxed_slice(),
+        fluid_results: fluid_results.into_boxed_slice(),
+        time,
+        heat,
+        has_fluids,
+        keep_held_item: false,
+    })
 }
 
 /// Decodes Create's `create:mechanical_crafting` recipes from the dump's raw
@@ -1007,26 +1371,6 @@ fn decode_mechanical_crafting(
         result: ItemStack::new(res_count, res_item),
         accept_mirrored,
     })
-}
-
-/// Skips `NonNullList<Ingredient>` in `ProcessingRecipeParams` bytes and
-/// checks whether the following `NonNullList<SizedFluidIngredient>` is non-empty.
-fn raw_has_fluid_ingredients(bytes: &[u8]) -> Option<bool> {
-    let mut at = 0;
-    let ingredients = read_varint(bytes, &mut at)?;
-    for _ in 0..ingredients {
-        let stacks = read_varint(bytes, &mut at)?;
-        for _ in 0..stacks {
-            let _count = read_varint(bytes, &mut at)?;
-            let _item = read_varint(bytes, &mut at)?;
-            let added = read_varint(bytes, &mut at)?;
-            let removed = read_varint(bytes, &mut at)?;
-            if added != 0 || removed != 0 {
-                return None;
-            }
-        }
-    }
-    Some(read_varint(bytes, &mut at)? > 0)
 }
 
 fn read_varint(bytes: &[u8], at: &mut usize) -> Option<u32> {

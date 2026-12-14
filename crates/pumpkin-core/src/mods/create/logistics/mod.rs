@@ -5,15 +5,21 @@
 
 pub mod chute;
 pub mod depot;
+pub mod ejector;
+pub mod factory_panel;
 pub mod filter;
 pub mod frogport;
 pub mod funnel;
 pub mod inventory;
 pub mod package;
 pub mod packager;
+pub mod postbox;
+pub mod redstone_requester;
 pub mod stock_link;
 pub mod stock_ticker;
 pub mod storage;
+pub mod table_cloth;
+pub mod tunnel;
 pub mod vault;
 
 use std::sync::Arc;
@@ -28,6 +34,19 @@ use crate::block::entities::BlockEntity;
 pub(crate) fn create_block_entity(kind: &str, position: BlockPos) -> Option<Arc<dyn BlockEntity>> {
     match kind {
         depot::DEPOT => Some(Arc::new(depot::DepotBlockEntity::new(position))),
+        ejector::WEIGHTED_EJECTOR => Some(Arc::new(ejector::EjectorBlockEntity::new(position))),
+        tunnel::ANDESITE_TUNNEL => Some(Arc::new(tunnel::TunnelBlockEntity::new(position, false))),
+        tunnel::BRASS_TUNNEL => Some(Arc::new(tunnel::TunnelBlockEntity::new(position, true))),
+        table_cloth::TABLE_CLOTH_BE => {
+            Some(Arc::new(table_cloth::TableClothBlockEntity::new(position)))
+        }
+        postbox::PACKAGE_POSTBOX => Some(Arc::new(postbox::PostboxBlockEntity::new(position))),
+        redstone_requester::REDSTONE_REQUESTER => Some(Arc::new(
+            redstone_requester::RedstoneRequesterBlockEntity::new(position),
+        )),
+        factory_panel::FACTORY_PANEL_BE => Some(Arc::new(
+            factory_panel::FactoryPanelBlockEntity::new(position),
+        )),
         chute::CHUTE => Some(Arc::new(chute::ChuteBlockEntity::new(position, false))),
         chute::SMART_CHUTE => Some(Arc::new(chute::ChuteBlockEntity::new(position, true))),
         funnel::FUNNEL_BE => Some(Arc::new(funnel::FunnelBlockEntity::new(position))),
@@ -58,6 +77,27 @@ pub(crate) fn block_entity_from_nbt(
 ) -> Option<Arc<dyn BlockEntity>> {
     match kind {
         depot::DEPOT => Some(Arc::new(depot::DepotBlockEntity::from_nbt(nbt, position))),
+        ejector::WEIGHTED_EJECTOR => {
+            Some(Arc::new(ejector::EjectorBlockEntity::read(nbt, position)))
+        }
+        tunnel::ANDESITE_TUNNEL => Some(Arc::new(tunnel::TunnelBlockEntity::read(
+            nbt, position, false,
+        ))),
+        tunnel::BRASS_TUNNEL => Some(Arc::new(tunnel::TunnelBlockEntity::read(
+            nbt, position, true,
+        ))),
+        table_cloth::TABLE_CLOTH_BE => Some(Arc::new(table_cloth::TableClothBlockEntity::read(
+            nbt, position,
+        ))),
+        postbox::PACKAGE_POSTBOX => {
+            Some(Arc::new(postbox::PostboxBlockEntity::read(nbt, position)))
+        }
+        redstone_requester::REDSTONE_REQUESTER => Some(Arc::new(
+            redstone_requester::RedstoneRequesterBlockEntity::read(nbt, position),
+        )),
+        factory_panel::FACTORY_PANEL_BE => Some(Arc::new(
+            factory_panel::FactoryPanelBlockEntity::read(nbt, position),
+        )),
         chute::CHUTE => Some(Arc::new(chute::ChuteBlockEntity::read(
             nbt, position, false,
         ))),

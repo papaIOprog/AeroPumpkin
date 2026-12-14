@@ -1193,6 +1193,53 @@ impl JavaClient {
                         player,
                         payload.data,
                     );
+                } else if channel_str
+                    == crate::mods::create::logistics::redstone_requester::CLEAR_CONTAINER
+                {
+                    crate::mods::create::logistics::redstone_requester::handle_clear_container(
+                        player,
+                    );
+                } else if channel_str == crate::mods::create::logistics::ejector::PLACE_EJECTOR {
+                    crate::mods::create::logistics::ejector::handle_place_ejector(
+                        player,
+                        payload.data,
+                    );
+                } else if channel_str == crate::mods::create::logistics::ejector::TRIGGER_EJECTOR {
+                    crate::mods::create::logistics::ejector::handle_trigger_ejector(
+                        player,
+                        payload.data,
+                    );
+                } else if channel_str == crate::mods::create::logistics::ejector::EJECTOR_AWARD {
+                    crate::mods::create::logistics::ejector::handle_ejector_award(
+                        player,
+                        payload.data,
+                    );
+                } else if channel_str == crate::mods::create::logistics::ejector::EJECTOR_ELYTRA {
+                    crate::mods::create::logistics::ejector::handle_ejector_elytra(
+                        player,
+                        payload.data,
+                    );
+                } else if channel_str
+                    == crate::mods::create::logistics::redstone_requester::CONFIGURE_REDSTONE_REQUESTER
+                {
+                    crate::mods::create::logistics::redstone_requester::handle_configure(
+                        player,
+                        payload.data,
+                    );
+                } else if channel_str
+                    == crate::mods::create::logistics::factory_panel::CONFIGURE_FACTORY_PANEL
+                {
+                    crate::mods::create::logistics::factory_panel::handle_configure(
+                        player,
+                        payload.data,
+                    );
+                } else if channel_str
+                    == crate::mods::create::logistics::factory_panel::CONNECT_FACTORY_PANEL
+                {
+                    crate::mods::create::logistics::factory_panel::handle_connect(
+                        player,
+                        payload.data,
+                    );
                 } else if channel_str == crate::mods::create::CONTRAPTION_INTERACT {
                     crate::mods::create::contraption::entity::handle_interact(player, payload.data);
                 } else if channel_str

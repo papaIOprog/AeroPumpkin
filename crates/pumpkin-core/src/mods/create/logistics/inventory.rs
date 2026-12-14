@@ -141,6 +141,59 @@ impl ItemHandler for SlotBuffer {
     }
 }
 
+impl Inventory for SlotBuffer {
+    fn size(&self) -> usize {
+        self.slots()
+    }
+
+    fn is_empty(&self) -> bool {
+        self.stacks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+            .all(ItemStack::is_empty)
+    }
+
+    fn get_stack(&self, slot: usize) -> ItemStack {
+        self.stack_in_slot(slot)
+    }
+
+    fn remove_stack(&self, slot: usize) -> ItemStack {
+        let mut stacks = self
+            .stacks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        stacks.get_mut(slot).map_or_else(
+            || ItemStack::EMPTY.clone(),
+            |entry| std::mem::replace(entry, ItemStack::EMPTY.clone()),
+        )
+    }
+
+    fn remove_stack_specific(&self, slot: usize, amount: u8) -> ItemStack {
+        self.extract(slot, amount, false)
+    }
+
+    fn set_stack(&self, slot: usize, stack: ItemStack) {
+        Self::set_stack(self, slot, stack);
+    }
+
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+}
+
+impl pumpkin_inventory::Clearable for SlotBuffer {
+    fn clear(&self) {
+        let mut stacks = self
+            .stacks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for slot in stacks.iter_mut() {
+            *slot = ItemStack::EMPTY.clone();
+        }
+    }
+}
+
 /// `InvWrapper`: a container's inventory, every slot from every side, as
 /// Pumpkin's hoppers see it too.
 pub struct Container(pub Arc<dyn Inventory>);
@@ -279,6 +332,21 @@ pub fn handler_at(world: &Arc<World>, position: &BlockPos) -> Option<Handler> {
     {
         return Some(psi.item_handler(world));
     }
+    if let Some(ejector) = downcast_block_entity::<super::ejector::EjectorBlockEntity>(&entity) {
+        return Some(ejector);
+    }
+    if let Some(tunnel) = downcast_block_entity::<super::tunnel::TunnelBlockEntity>(&entity) {
+        return Some(tunnel);
+    }
+    if let Some(postbox) = downcast_block_entity::<super::postbox::PostboxBlockEntity>(&entity) {
+        return Some(postbox);
+    }
+    if let Some(drain) = downcast_block_entity::<
+        crate::mods::create::fluids::processing::ItemDrainBlockEntity,
+    >(&entity)
+    {
+        return Some(drain);
+    }
     if let Some(belt_handler) = belt::segment_handler(world, position) {
         return Some(belt_handler);
     }
@@ -305,6 +373,10 @@ pub fn has_handler_at(world: &World, position: &BlockPos) -> bool {
         || downcast_block_entity::<crate::mods::create::kinetics::machines::deployer::DeployerBlockEntity>(&entity).is_some()
         || downcast_block_entity::<crate::mods::create::kinetics::machines::crafter::CrafterBlockEntity>(&entity).is_some()
         || downcast_block_entity::<crate::mods::create::contraption::psi::PortableItemInterfaceBlockEntity>(&entity).is_some()
+        || downcast_block_entity::<super::ejector::EjectorBlockEntity>(&entity).is_some()
+        || downcast_block_entity::<super::tunnel::TunnelBlockEntity>(&entity).is_some()
+        || downcast_block_entity::<super::postbox::PostboxBlockEntity>(&entity).is_some()
+        || downcast_block_entity::<crate::mods::create::fluids::processing::ItemDrainBlockEntity>(&entity).is_some()
         || entity.get_inventory().is_some()
 }
 

@@ -125,6 +125,7 @@ pub fn create_block_entity(kind: &str, position: BlockPos) -> Option<Arc<dyn Blo
                         crate::mods::create::decoration::create_block_entity(kind, position)
                     })
                     .or_else(|| crate::mods::create::redstone::create_block_entity(kind, position))
+                    .or_else(|| crate::mods::create::fluids::create_block_entity(kind, position))
             {
                 return Some(entity);
             }
@@ -256,6 +257,9 @@ pub fn block_entity_from_nbt(
                     })
                     .or_else(|| {
                         crate::mods::create::redstone::block_entity_from_nbt(kind, nbt, position)
+                    })
+                    .or_else(|| {
+                        crate::mods::create::fluids::block_entity_from_nbt(kind, nbt, position)
                     })
             {
                 return Some(entity);

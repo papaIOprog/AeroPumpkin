@@ -2,8 +2,7 @@
 //! the mixer above a basin run on what it holds, ported from Create 6.0.10
 //! (MIT).
 //!
-//! `C:` is `com.simibubi.create.content.processing.basin`. The basin's tanks
-//! and the fluid halves of its recipes are not ported.
+//! `C:` is `com.simibubi.create.content.processing.basin`.
 
 use std::any::Any;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
@@ -37,6 +36,10 @@ use crate::entity::EntityBase;
 use crate::entity::item::ItemEntity;
 use crate::entity::player::Player;
 use crate::mods::create::decoration::set_props;
+use crate::mods::create::fluids::{
+    FluidHandler, FluidStack, FluidTank, fill_item_with_fluid, fluid_from_item, read_tank_list,
+    write_tank_list,
+};
 use crate::mods::create::kinetics::machines::BasinMachine;
 use crate::mods::create::kinetics::processing::roll_results;
 use crate::mods::create::logistics::filter::FilteringBehaviour;
@@ -107,11 +110,16 @@ impl Default for BasinState {
     }
 }
 
-/// Create's `BasinBlockEntity`: nine slots in, nine out, a spoutput face
-/// its results leave by, and the filter the machines above it respect.
+/// Create's `BasinBlockEntity`.
+///
+/// Nine item slots in, nine out, two 1000 mB input fluid tanks, two 1000 mB
+/// output fluid tanks, a spoutput face its results leave by, and the filter
+/// the machines above it respect.
 pub struct BasinBlockEntity {
     position: BlockPos,
     state: Mutex<BasinState>,
+    input_tanks: [FluidTank; 2],
+    output_tanks: [FluidTank; 2],
     filtering: FilteringBehaviour,
     changed: AtomicBool,
     lazy_counter: AtomicI32,
@@ -123,6 +131,8 @@ impl BasinBlockEntity {
         Self {
             position,
             state: Mutex::new(BasinState::default()),
+            input_tanks: [FluidTank::new(1000), FluidTank::new(1000)],
+            output_tanks: [FluidTank::new(1000), FluidTank::new(1000)],
             filtering: FilteringBehaviour::new(),
             changed: AtomicBool::new(false),
             lazy_counter: AtomicI32::new(0),
@@ -159,8 +169,28 @@ impl BasinBlockEntity {
                 .collect();
         }
         drop(state);
+        read_tank_list(nbt, "InputTanks", &basin.input_tanks);
+        read_tank_list(nbt, "OutputTanks", &basin.output_tanks);
         basin.filtering.read_nbt(nbt);
         basin
+    }
+
+    /// Exposes this basin's fluid tanks as an `IFluidHandler`.
+    #[must_use]
+    pub fn fluid_handler(self: &Arc<Self>, world: &Arc<World>) -> Arc<dyn FluidHandler> {
+        Arc::new(BasinFluidHandler {
+            basin: Arc::clone(self),
+            world: Arc::clone(world),
+        })
+    }
+
+    fn all_fluids(&self) -> Vec<FluidStack> {
+        self.input_tanks
+            .iter()
+            .chain(&self.output_tanks)
+            .map(FluidTank::fluid)
+            .filter(|f| !f.is_empty())
+            .collect()
     }
 
     fn sync(&self, world: &Arc<World>) {
@@ -174,7 +204,7 @@ impl BasinBlockEntity {
         facing(world.get_block_state_id(&self.position)).unwrap_or(BlockDirection::Down)
     }
 
-    /// `isEmpty`, without the tanks.
+    /// `isEmpty`: both items and fluids empty.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         let state = self
@@ -186,6 +216,11 @@ impl BasinBlockEntity {
             .iter()
             .chain(&state.output)
             .all(ItemStack::is_empty)
+            && self
+                .input_tanks
+                .iter()
+                .chain(&self.output_tanks)
+                .all(|t| t.fluid().is_empty())
     }
 
     /// `canContinueProcessing`: nothing is waiting to leave the spoutput.
@@ -238,14 +273,18 @@ impl BasinBlockEntity {
             .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let outputs = match recipe {
+        let (outputs, fluid_inputs, fluid_outputs) = match recipe {
             OperatingRecipe::Processing(recipe) => {
                 if !recipe.heat.test_blaze_burner(heat) {
                     return false;
                 }
-                roll_results(recipe)
+                (
+                    roll_results(recipe),
+                    &recipe.fluid_ingredients[..],
+                    &recipe.fluid_results[..],
+                )
             }
-            OperatingRecipe::Crafting(recipe) => vec![recipe.result.clone()],
+            OperatingRecipe::Crafting(recipe) => (vec![recipe.result.clone()], &[][..], &[][..]),
         };
         for simulate in [true, false] {
             if !simulate && test {
@@ -276,7 +315,38 @@ impl BasinBlockEntity {
                     return false;
                 }
             }
+            // Match & consume fluid ingredients from output then input tanks.
+            let mut fluid_taken = [0i32; 4];
+            for fluid_ing in fluid_inputs {
+                let mut found = false;
+                for (idx, taken) in fluid_taken.iter_mut().enumerate() {
+                    let tank = if idx < 2 {
+                        &self.output_tanks[idx]
+                    } else {
+                        &self.input_tanks[idx - 2]
+                    };
+                    let cur = tank.fluid();
+                    let avail = cur.amount - *taken;
+                    if !cur.is_empty()
+                        && avail >= fluid_ing.amount
+                        && fluid_ing.fluids.iter().any(|&f| cur.matches_id(f))
+                    {
+                        if !simulate {
+                            let _ = tank.drain(fluid_ing.amount, false);
+                        }
+                        *taken += fluid_ing.amount;
+                        found = true;
+                        break;
+                    }
+                }
+                if !found {
+                    return false;
+                }
+            }
             if !accept_outputs(&mut state, self.position, facing, world, &outputs, simulate) {
+                return false;
+            }
+            if !accept_fluid_outputs(&self.output_tanks, fluid_outputs, simulate) {
                 return false;
             }
         }
@@ -508,6 +578,128 @@ fn accept_outputs(
         }
     }
     true
+}
+
+/// Inserts fluid results into the basin's 2 output tanks (enforcing variety).
+fn accept_fluid_outputs(
+    output_tanks: &[FluidTank; 2],
+    results: &[mods::FluidResult],
+    simulate: bool,
+) -> bool {
+    let mut sim_filled = [0i32; 2];
+    for res in results {
+        let stack = FluidStack::new(res.id, res.amount);
+        // Prefer tank already holding same fluid, else first empty tank.
+        let target = output_tanks
+            .iter()
+            .position(|t| t.fluid().same_fluid(&stack))
+            .or_else(|| output_tanks.iter().position(|t| t.fluid().is_empty()));
+        let Some(idx) = target else {
+            return false;
+        };
+        let tank = &output_tanks[idx];
+        let space = tank.capacity() - tank.fluid().amount - sim_filled[idx];
+        if space < res.amount {
+            return false;
+        }
+        sim_filled[idx] += res.amount;
+        if !simulate {
+            let _ = tank.fill(&stack, false);
+        }
+    }
+    true
+}
+
+/// `CombinedTankWrapper(outputTank, inputTank)`: inserts into `input_tanks`
+/// (enforcing variety), extracts from `output_tanks` then `input_tanks`.
+struct BasinFluidHandler {
+    basin: Arc<BasinBlockEntity>,
+    world: Arc<World>,
+}
+
+impl FluidHandler for BasinFluidHandler {
+    fn tanks(&self) -> usize {
+        4
+    }
+
+    fn fluid_in_tank(&self, tank: usize) -> FluidStack {
+        match tank {
+            0..=1 => self.basin.output_tanks[tank].fluid(),
+            2..=3 => self.basin.input_tanks[tank - 2].fluid(),
+            _ => FluidStack::EMPTY,
+        }
+    }
+
+    fn tank_capacity(&self, tank: usize) -> i32 {
+        if tank < 4 { 1000 } else { 0 }
+    }
+
+    fn fill(&self, resource: &FluidStack, simulate: bool) -> i32 {
+        if resource.is_empty() {
+            return 0;
+        }
+        let target = self
+            .basin
+            .input_tanks
+            .iter()
+            .position(|t| t.fluid().same_fluid(resource))
+            .or_else(|| {
+                self.basin
+                    .input_tanks
+                    .iter()
+                    .position(|t| t.fluid().is_empty())
+            });
+        let Some(idx) = target else {
+            return 0;
+        };
+        let filled = self.basin.input_tanks[idx].fill(resource, simulate);
+        if !simulate && filled > 0 {
+            self.basin.contents_changed();
+            self.basin.changed.store(true, Ordering::Relaxed);
+            self.basin.sync(&self.world);
+        }
+        filled
+    }
+
+    fn drain(&self, max_drain: i32, simulate: bool) -> FluidStack {
+        for tank in self
+            .basin
+            .output_tanks
+            .iter()
+            .chain(&self.basin.input_tanks)
+        {
+            let out = tank.drain(max_drain, simulate);
+            if !out.is_empty() {
+                if !simulate {
+                    self.basin.contents_changed();
+                    self.basin.changed.store(true, Ordering::Relaxed);
+                    self.basin.sync(&self.world);
+                }
+                return out;
+            }
+        }
+        FluidStack::EMPTY
+    }
+
+    fn drain_matching(&self, resource: &FluidStack, simulate: bool) -> FluidStack {
+        for tank in self
+            .basin
+            .output_tanks
+            .iter()
+            .chain(&self.basin.input_tanks)
+        {
+            let out = tank.drain_matching(resource, simulate);
+            if !out.is_empty() {
+                if !simulate {
+                    self.basin.contents_changed();
+                    self.basin.changed.store(true, Ordering::Relaxed);
+                    self.basin.sync(&self.world);
+                }
+                return out;
+            }
+        }
+        FluidStack::EMPTY
+    }
 }
 
 /// `BasinInventory.insertItem`: a stack only goes into the first empty slot,
@@ -808,6 +1000,8 @@ impl BlockEntity for BasinBlockEntity {
                 .collect(),
         );
         drop(state);
+        write_tank_list(nbt, "InputTanks", &self.input_tanks);
+        write_tank_list(nbt, "OutputTanks", &self.output_tanks);
         self.filtering.write_nbt(nbt);
     }
 
@@ -934,29 +1128,61 @@ impl BlockBehaviour for BasinBlock {
         BlockActionResult::Success
     }
 
-    /// `IWrenchable.onWrenched`: the wrench on a face sets where the
-    /// results go; sneaking, the wrench takes the basin off.
+    /// `IWrenchable.onWrenched` and bucket/bottle fluid interaction.
     fn use_with_item(&self, args: UseWithItemArgs<'_>) -> BlockActionResult {
-        if !wrench::is_wrench(args.item_stack) {
-            return BlockActionResult::PassToDefaultBlockAction;
-        }
-        if !args.player.may_build() {
-            return BlockActionResult::PassToDefaultBlockAction;
-        }
-        if args.player.get_entity().is_sneaking() {
-            return wrench::sneaked(
-                args.world,
-                args.player,
-                args.block,
-                args.position,
-                args.item_stack,
-            );
+        if wrench::is_wrench(args.item_stack) {
+            if !args.player.may_build() {
+                return BlockActionResult::PassToDefaultBlockAction;
+            }
+            if args.player.get_entity().is_sneaking() {
+                return wrench::sneaked(
+                    args.world,
+                    args.player,
+                    args.block,
+                    args.position,
+                    args.item_stack,
+                );
+            }
+            let Some(basin) = basin_at(args.world, args.position) else {
+                return BlockActionResult::PassToDefaultBlockAction;
+            };
+            basin.wrenched(args.world, *args.hit.face);
+            return BlockActionResult::Success;
         }
         let Some(basin) = basin_at(args.world, args.position) else {
             return BlockActionResult::PassToDefaultBlockAction;
         };
-        basin.wrenched(args.world, *args.hit.face);
-        BlockActionResult::Success
+        let handler = basin.fluid_handler(args.world);
+        if let Some((fluid, empty_container)) = fluid_from_item(args.item_stack)
+            && handler.fill(&fluid, true) >= fluid.amount
+        {
+            let _ = handler.fill(&fluid, false);
+            if args.player.gamemode.load() != pumpkin_util::GameMode::Creative {
+                if args.item_stack.item_count == 1 {
+                    *args.item_stack = empty_container;
+                } else {
+                    args.item_stack.decrement(1);
+                    offer_or_drop_stack(args.player.as_ref(), empty_container);
+                }
+            }
+            return BlockActionResult::Success;
+        }
+        for i in 0..handler.tanks() {
+            let stored = handler.fluid_in_tank(i);
+            if let Some((filled_item, cost)) = fill_item_with_fluid(args.item_stack, &stored) {
+                let _ = handler.drain_matching(&FluidStack::new(&stored.id, cost), false);
+                if args.player.gamemode.load() != pumpkin_util::GameMode::Creative {
+                    if args.item_stack.item_count == 1 {
+                        *args.item_stack = filled_item;
+                    } else {
+                        args.item_stack.decrement(1);
+                        offer_or_drop_stack(args.player.as_ref(), filled_item);
+                    }
+                }
+                return BlockActionResult::Success;
+            }
+        }
+        BlockActionResult::PassToDefaultBlockAction
     }
 
     /// The filter slot on the basin's side, tapped through the client's
@@ -1099,11 +1325,13 @@ pub(super) fn matching_recipes(
     machine: BasinMachine,
 ) -> Vec<OperatingRecipe> {
     let items = basin.contents();
+    let fluids = basin.all_fluids();
     let has_item = |takes: &dyn Fn(&Item) -> bool| {
         items
             .iter()
             .any(|stack| !stack.is_empty() && takes(stack.item))
     };
+    let has_fluid = |ing: &mods::FluidIngredient| fluids.iter().any(|f| f.matches_ingredient(ing));
     let mut list = Vec::new();
     let kind = match machine {
         BasinMachine::Press => "create:compacting",
@@ -1111,13 +1339,13 @@ pub(super) fn matching_recipes(
     };
     for recipe in pumpkin_data::mods::all_processing_recipes() {
         if recipe.kind == kind
-            && !recipe.has_fluids
-            && !recipe.ingredients.is_empty()
-            && !recipe.results.is_empty()
+            && (!recipe.ingredients.is_empty() || !recipe.fluid_ingredients.is_empty())
+            && (!recipe.results.is_empty() || !recipe.fluid_results.is_empty())
             && recipe
                 .ingredients
                 .iter()
                 .all(|slot| !slot.is_empty() && has_item(&|item| slot.contains(&item)))
+            && recipe.fluid_ingredients.iter().all(has_fluid)
         {
             list.push(OperatingRecipe::Processing(recipe));
         }

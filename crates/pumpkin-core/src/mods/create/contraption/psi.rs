@@ -33,6 +33,8 @@ use crate::world::World;
 
 /// `AllBlocks.PORTABLE_STORAGE_INTERFACE` / `AllBlockEntityTypes.PORTABLE_STORAGE_INTERFACE`.
 pub const PORTABLE_STORAGE_INTERFACE: &str = "create:portable_storage_interface";
+/// `AllBlocks.PORTABLE_FLUID_INTERFACE` / `AllBlockEntityTypes.PORTABLE_FLUID_INTERFACE`.
+pub const PORTABLE_FLUID_INTERFACE: &str = "create:portable_fluid_interface";
 
 /// `PortableStorageInterfaceBlockEntity.ANIMATION`.
 pub(super) const ANIMATION: i32 = 4;
@@ -631,9 +633,500 @@ pub(super) fn tick_actor(
 
 /// Disconnects any active stationary PSI referenced by `working_pos`.
 pub(super) fn cancel_actor(world: &Arc<World>, working_pos: &mut Option<BlockPos>) {
-    if let Some(pos) = working_pos.take()
-        && let Some(psi) = psi_at(world, &pos)
+    if let Some(pos) = working_pos.take() {
+        if let Some(psi) = psi_at(world, &pos) {
+            psi.stop_transferring(world);
+        } else if let Some(pfi) = pfi_at(world, &pos) {
+            pfi.stop_transferring(world);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Portable Fluid Interface (`create:portable_fluid_interface`)
+// ---------------------------------------------------------------------------
+
+use crate::mods::create::fluids::{FluidHandler, FluidStack, FluidTank};
+
+struct PfiState {
+    transfer_timer: i32,
+    distance: f32,
+    powered: bool,
+    keep_alive: i32,
+    connected_entity_id: Option<i32>,
+    connected_tanks: Vec<Arc<FluidTank>>,
+}
+
+impl Default for PfiState {
+    fn default() -> Self {
+        Self {
+            transfer_timer: 0,
+            distance: 0.0,
+            powered: false,
+            keep_alive: 0,
+            connected_entity_id: None,
+            connected_tanks: Vec::new(),
+        }
+    }
+}
+
+/// Create's `PortableFluidInterfaceBlockEntity`.
+pub struct PortableFluidInterfaceBlockEntity {
+    position: BlockPos,
+    state: Mutex<PfiState>,
+}
+
+impl PortableFluidInterfaceBlockEntity {
+    #[must_use]
+    pub fn new(position: BlockPos) -> Self {
+        Self {
+            position,
+            state: Mutex::new(PfiState::default()),
+        }
+    }
+
+    #[must_use]
+    pub fn read(nbt: &NbtCompound, position: BlockPos) -> Self {
+        let be = Self::new(position);
+        let mut s = be
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        s.transfer_timer = nbt.get_int("Timer").unwrap_or(0);
+        s.distance = nbt.get_float("Distance").unwrap_or(0.0);
+        s.powered = nbt.get_bool("Powered").unwrap_or(false);
+        drop(s);
+        be
+    }
+
+    #[must_use]
+    pub fn is_connected(&self) -> bool {
+        let timer = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .transfer_timer;
+        (ANIMATION..=PSI_TIMEOUT + ANIMATION).contains(&timer)
+    }
+
+    #[must_use]
+    pub fn is_powered(&self) -> bool {
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .powered
+    }
+
+    pub(super) fn start_transferring_to(
+        &self,
+        world: &Arc<World>,
+        entity_id: i32,
+        tanks: Vec<Arc<FluidTank>>,
+        distance: f32,
+    ) {
+        let mut s = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if s.connected_entity_id == Some(entity_id) {
+            return;
+        }
+        s.connected_entity_id = Some(entity_id);
+        s.connected_tanks = tanks;
+        s.distance = distance.min(2.0);
+        s.transfer_timer = 6 + ANIMATION * 2;
+        s.keep_alive = 2;
+        drop(s);
+        self.sync(world);
+        world.update_neighbors(&self.position, None);
+    }
+
+    pub(super) fn stop_transferring(&self, world: &Arc<World>) {
+        let mut s = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let was = s.connected_entity_id.is_some() || s.transfer_timer > 0;
+        s.connected_entity_id = None;
+        s.connected_tanks.clear();
+        s.transfer_timer = 0;
+        drop(s);
+        if was {
+            self.sync(world);
+            world.update_neighbors(&self.position, None);
+        }
+    }
+
+    pub(super) fn keep_alive(&self) {
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .keep_alive = 2;
+    }
+
+    pub(super) fn transfer_timer(&self) -> i32 {
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .transfer_timer
+    }
+
+    fn on_content_transferred(&self, world: &Arc<World>) {
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .transfer_timer = PSI_TIMEOUT + ANIMATION;
+        self.sync(world);
+    }
+
+    fn update_powered(&self, world: &Arc<World>) {
+        let powered = block_receives_redstone_power(world, &self.position);
+        let prev = {
+            let mut s = self
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let p = s.powered;
+            s.powered = powered;
+            p
+        };
+        if powered {
+            self.stop_transferring(world);
+        } else if prev {
+            self.sync(world);
+            notify_contraptions(world, self.position);
+        }
+    }
+
+    fn sync(&self, world: &Arc<World>) {
+        if let Some(be) = world.get_block_entity(&self.position) {
+            world.update_block_entity(&be);
+        }
+    }
+
+    #[must_use]
+    pub fn fluid_handler(self: &Arc<Self>, world: &Arc<World>) -> Arc<dyn FluidHandler> {
+        Arc::new(PfiFluidHandler {
+            pfi: Arc::clone(self),
+            world: Arc::clone(world),
+        })
+    }
+}
+
+struct PfiFluidHandler {
+    pfi: Arc<PortableFluidInterfaceBlockEntity>,
+    world: Arc<World>,
+}
+
+impl PfiFluidHandler {
+    fn live_tanks(&self) -> Option<Vec<Arc<FluidTank>>> {
+        let s = self
+            .pfi
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let id = s.connected_entity_id?;
+        let connected = (ANIMATION..=PSI_TIMEOUT + ANIMATION).contains(&s.transfer_timer);
+        let tanks = s.connected_tanks.clone();
+        drop(s);
+        if self.world.get_entity_by_id(id).is_none() {
+            self.pfi.stop_transferring(&self.world);
+            return None;
+        }
+        connected.then_some(tanks)
+    }
+}
+
+impl FluidHandler for PfiFluidHandler {
+    fn tanks(&self) -> usize {
+        self.live_tanks().map_or(0, |t| t.len())
+    }
+
+    fn fluid_in_tank(&self, tank: usize) -> FluidStack {
+        self.live_tanks()
+            .and_then(|t| t.get(tank).map(|tk| tk.fluid()))
+            .unwrap_or(FluidStack::EMPTY)
+    }
+
+    fn tank_capacity(&self, tank: usize) -> i32 {
+        self.live_tanks()
+            .and_then(|t| t.get(tank).map(|tk| tk.capacity()))
+            .unwrap_or(0)
+    }
+
+    fn fill(&self, resource: &FluidStack, simulate: bool) -> i32 {
+        let Some(tanks) = self.live_tanks() else {
+            return 0;
+        };
+        for tank in tanks {
+            let filled = tank.fill(resource, simulate);
+            if filled > 0 {
+                if !simulate {
+                    self.pfi.on_content_transferred(&self.world);
+                }
+                return filled;
+            }
+        }
+        0
+    }
+
+    fn drain(&self, max_drain: i32, simulate: bool) -> FluidStack {
+        let Some(tanks) = self.live_tanks() else {
+            return FluidStack::EMPTY;
+        };
+        for tank in tanks {
+            let out = tank.drain(max_drain, simulate);
+            if !out.is_empty() {
+                if !simulate {
+                    self.pfi.on_content_transferred(&self.world);
+                }
+                return out;
+            }
+        }
+        FluidStack::EMPTY
+    }
+
+    fn drain_matching(&self, resource: &FluidStack, simulate: bool) -> FluidStack {
+        let Some(tanks) = self.live_tanks() else {
+            return FluidStack::EMPTY;
+        };
+        for tank in tanks {
+            let out = tank.drain_matching(resource, simulate);
+            if !out.is_empty() {
+                if !simulate {
+                    self.pfi.on_content_transferred(&self.world);
+                }
+                return out;
+            }
+        }
+        FluidStack::EMPTY
+    }
+}
+
+impl BlockEntity for PortableFluidInterfaceBlockEntity {
+    fn resource_location(&self) -> &'static str {
+        PORTABLE_FLUID_INTERFACE
+    }
+
+    fn get_position(&self) -> BlockPos {
+        self.position
+    }
+
+    fn tick(&self, world: &Arc<World>) {
+        let action = {
+            let mut s = self
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut action = TickAction::None;
+            if s.keep_alive > 0 {
+                s.keep_alive -= 1;
+                if s.keep_alive == 0 {
+                    s.connected_entity_id = None;
+                    s.connected_tanks.clear();
+                    s.transfer_timer = ANIMATION - 1;
+                    action = TickAction::SyncAndNotify;
+                }
+            }
+            if matches!(action, TickAction::None) {
+                s.transfer_timer = s.transfer_timer.min(ANIMATION * 2 + PSI_TIMEOUT);
+                if s.transfer_timer > ANIMATION || (s.transfer_timer > 0 && s.keep_alive == 0) {
+                    s.transfer_timer -= 1;
+                    if s.transfer_timer == ANIMATION - 1 {
+                        action = TickAction::Sync;
+                    }
+                }
+                if (s.transfer_timer <= 0 || s.powered)
+                    && (s.connected_entity_id.is_some() || s.transfer_timer > 0)
+                {
+                    s.connected_entity_id = None;
+                    s.connected_tanks.clear();
+                    s.transfer_timer = 0;
+                    action = TickAction::SyncAndNotify;
+                }
+            }
+            action
+        };
+        match action {
+            TickAction::None => {}
+            TickAction::Sync => self.sync(world),
+            TickAction::Notify => world.update_neighbors(&self.position, None),
+            TickAction::SyncAndNotify => {
+                self.sync(world);
+                world.update_neighbors(&self.position, None);
+            }
+        }
+    }
+
+    fn write_nbt(&self, nbt: &mut NbtCompound) {
+        let s = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        nbt.put_int("Timer", s.transfer_timer);
+        nbt.put_float("Distance", s.distance);
+        nbt.put_bool("Powered", s.powered);
+    }
+
+    fn from_nbt(nbt: &NbtCompound, position: BlockPos) -> Self
+    where
+        Self: Sized,
     {
-        psi.stop_transferring(world);
+        Self::read(nbt, position)
+    }
+
+    fn chunk_data_nbt(&self) -> Option<NbtCompound> {
+        let mut nbt = NbtCompound::new();
+        self.write_nbt(&mut nbt);
+        Some(nbt)
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+}
+
+#[must_use]
+pub fn pfi_at(world: &World, pos: &BlockPos) -> Option<Arc<PortableFluidInterfaceBlockEntity>> {
+    crate::mods::create::logistics::inventory::downcast_block_entity(&world.get_block_entity(pos)?)
+}
+
+/// Create's `PortableStorageInterfaceBlock.forFluids` (`create:portable_fluid_interface`).
+pub struct PortableFluidInterfaceBlock;
+
+impl BlockMetadata for PortableFluidInterfaceBlock {
+    fn ids() -> Box<[BlockId]> {
+        crate::mods::ported_blocks("create", &[PORTABLE_FLUID_INTERFACE])
+    }
+}
+
+impl BlockBehaviour for PortableFluidInterfaceBlock {
+    fn on_place(&self, args: OnPlaceArgs<'_>) -> BlockStateId {
+        let mut dir = args.player.get_entity().get_facing().to_block_direction();
+        if args.player.get_entity().is_sneaking() {
+            dir = dir.opposite();
+        }
+        set_props(
+            args.block,
+            args.block.default_state.id,
+            &[("facing", direction_name(dir.opposite()))],
+        )
+    }
+
+    fn placed(&self, args: PlacedArgs<'_>) {
+        if args.world.get_block_entity(args.position).is_none() {
+            args.world
+                .add_block_entity(Arc::new(PortableFluidInterfaceBlockEntity::new(
+                    *args.position,
+                )));
+        }
+        if let Some(pfi) = pfi_at(args.world, args.position) {
+            pfi.update_powered(args.world);
+        }
+    }
+
+    fn on_neighbor_update(&self, args: OnNeighborUpdateArgs<'_>) {
+        if let Some(pfi) = pfi_at(args.world, args.position) {
+            pfi.update_powered(args.world);
+        }
+    }
+
+    fn on_state_replaced(&self, args: OnStateReplacedArgs<'_>) {
+        let new_block =
+            pumpkin_data::Block::from_state_id(args.world.get_block_state_id(args.position));
+        if new_block.id != args.block.id
+            && let Some(pfi) = pfi_at(args.world, args.position)
+        {
+            pfi.stop_transferring(args.world);
+        }
+    }
+
+    fn use_with_item(&self, args: UseWithItemArgs<'_>) -> BlockActionResult {
+        if wrench::is_wrench(args.item_stack) {
+            return wrench::use_on(&args);
+        }
+        BlockActionResult::PassToDefaultBlockAction
+    }
+
+    fn get_comparator_output(&self, args: GetComparatorOutputArgs<'_>) -> Option<u8> {
+        let connected = pfi_at(args.world, args.position).is_some_and(|p| p.is_connected());
+        Some(if connected { 15 } else { 0 })
+    }
+}
+
+pub(super) fn find_fluid_interface(
+    world: &Arc<World>,
+    pos: BlockPos,
+    actor_pos: pumpkin_util::math::vector3::Vector3<f64>,
+    facing: BlockDirection,
+    entity_id: i32,
+    tanks: &[Arc<FluidTank>],
+) -> Option<BlockPos> {
+    for dist in 0..=1 {
+        let check = pos.offset(facing.to_offset() * dist);
+        let (block, state) = world.get_block_and_state(&check);
+        if block.name != PORTABLE_FLUID_INTERFACE
+            || super::facing_of(state.id) != Some(facing.opposite())
+        {
+            continue;
+        }
+        let Some(pfi) = pfi_at(world, &check) else {
+            continue;
+        };
+        if pfi.is_powered() {
+            continue;
+        }
+        let center = check.to_centered_f64();
+        let diff = center - actor_pos;
+        let axis_vec = facing.to_offset().to_f64();
+        let proj = (diff.x * axis_vec.x + diff.y * axis_vec.y + diff.z * axis_vec.z).abs();
+        pfi.start_transferring_to(world, entity_id, tanks.to_vec(), (proj + 0.85) as f32);
+        return Some(check);
+    }
+    None
+}
+
+#[expect(clippy::too_many_arguments)]
+pub(super) fn tick_fluid_actor(
+    world: &Arc<World>,
+    entity_id: i32,
+    actor_pos: pumpkin_util::math::vector3::Vector3<f64>,
+    motion: pumpkin_util::math::vector3::Vector3<f64>,
+    facing: BlockDirection,
+    tanks: &[Arc<FluidTank>],
+    working_pos: &mut Option<BlockPos>,
+    stall: &mut bool,
+) {
+    let Some(target_pos) = *working_pos else {
+        *stall = false;
+        return;
+    };
+    let (block, state) = world.get_block_and_state(&target_pos);
+    let Some(pfi) = (block.name == PORTABLE_FLUID_INTERFACE
+        && super::facing_of(state.id) == Some(facing.opposite()))
+    .then(|| pfi_at(world, &target_pos))
+    .flatten() else {
+        *working_pos = None;
+        *stall = false;
+        return;
+    };
+    if pfi.is_powered() {
+        *working_pos = None;
+        *stall = false;
+        return;
+    }
+    if !*stall {
+        let target = target_pos.to_centered_f64();
+        let dist_now = actor_pos.squared_distance_to_vec(&target);
+        let dist_next = (actor_pos + motion).squared_distance_to_vec(&target);
+        if dist_now <= dist_next {
+            *stall = true;
+        }
+    }
+    let _ = (entity_id, tanks);
+    pfi.keep_alive();
+    if pfi.transfer_timer() <= ANIMATION {
+        *stall = false;
+        *working_pos = None;
     }
 }

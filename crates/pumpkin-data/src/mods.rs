@@ -152,6 +152,29 @@ impl HeatCondition {
 /// A mod's processing recipe, Create's crushing, milling and cutting: what
 /// one input turns into, and how long that takes.
 #[cfg(feature = "item")]
+/// One `SizedFluidIngredient` of a Create processing recipe (`create:filling`,
+/// `create:mixing`, `create:compacting`).
+#[cfg(feature = "item")]
+#[derive(Debug, Clone)]
+pub struct FluidIngredient {
+    /// Accepted fluid registry names (e.g. `["create:honey", "create:flowing_honey"]`).
+    pub fluids: Box<[&'static str]>,
+    /// Required volume in millibuckets (mB).
+    pub amount: i32,
+}
+
+/// One `FluidStack` output of a Create processing recipe (`create:emptying`,
+/// `create:mixing`, `create:compacting`).
+#[cfg(feature = "item")]
+#[derive(Debug, Clone, Copy)]
+pub struct FluidResult {
+    /// Output fluid registry name (e.g. `"create:chocolate"`).
+    pub id: &'static str,
+    /// Output volume in millibuckets (mB).
+    pub amount: i32,
+}
+
+#[cfg(feature = "item")]
 pub struct ProcessingRecipe {
     /// The recipe's key (`RecipeHolder#id`), e.g. `create:crushing/iron_ore`.
     pub id: &'static str,
@@ -159,9 +182,13 @@ pub struct ProcessingRecipe {
     pub kind: &'static str,
     /// Per slot, the items it takes; the machines read the first.
     pub ingredients: Box<[Box<[&'static Item]>]>,
+    /// Fluid ingredients (`create:filling`, `create:mixing`, `create:compacting`).
+    pub fluid_ingredients: Box<[FluidIngredient]>,
     /// What one input turns into, before the rolls: each stack, and the
     /// chance that each of its items comes out.
     pub results: Box<[(ItemStack, f32)]>,
+    /// Fluid results (`create:emptying`, `create:mixing`, `create:compacting`).
+    pub fluid_results: Box<[FluidResult]>,
     /// The ticks one input takes.
     pub time: u32,
     /// `getRequiredHeat`, which a mixing recipe is tested against under its

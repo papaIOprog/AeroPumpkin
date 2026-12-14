@@ -4,6 +4,7 @@
 
 pub mod contraption;
 pub mod decoration;
+pub mod fluids;
 pub mod kinetics;
 pub mod logistics;
 pub mod palette;
@@ -82,11 +83,14 @@ pub fn register_items(items: &mut ItemRegistry) {
     items.register(logistics::vault::ItemVaultItem);
     items.register(logistics::package::PackageItem);
     items.register(logistics::frogport::FrogportItem);
+    items.register(logistics::postbox::PostboxItem);
+    items.register(logistics::ejector::WeightedEjectorItem);
     items.register(logistics::stock_link::LogisticallyLinkedItem);
     items.register(kinetics::arm::ArmItem);
     items.register(kinetics::machines::burner::EmptyBlazeBurnerItem);
     items.register(contraption::cart::CartAssemblerBlockItem);
     decoration::register_items(items);
+    fluids::register_items(items);
 }
 
 /// Registers the behaviours of Create's blocks.
@@ -150,12 +154,20 @@ pub fn register_blocks(blocks: &mut crate::block::registry::BlockRegistry) {
     blocks.register(contraption::gantry::GantryCarriageBlock);
     blocks.register(contraption::controls::ContraptionControlsBlock);
     blocks.register(contraption::psi::PortableStorageInterfaceBlock);
+    blocks.register(contraption::psi::PortableFluidInterfaceBlock);
     blocks.register(contraption::roller::RollerBlock);
     blocks.register(contraption::cart::CartAssemblerBlock);
     blocks.register(contraption::cart::MinecartAnchorBlock);
     blocks.register(contraption::actors::AttachedActorBlock);
     blocks.register(contraption::seat::SeatBlock);
     blocks.register(logistics::depot::DepotBlock);
+    blocks.register(logistics::ejector::WeightedEjectorBlock);
+    blocks.register(logistics::tunnel::TunnelBlock::<false>);
+    blocks.register(logistics::tunnel::TunnelBlock::<true>);
+    blocks.register(logistics::table_cloth::TableClothBlock);
+    blocks.register(logistics::postbox::PostboxBlock);
+    blocks.register(logistics::redstone_requester::RedstoneRequesterBlock);
+    blocks.register(logistics::factory_panel::FactoryPanelBlock);
     blocks.register(logistics::chute::ChuteBlock);
     blocks.register(logistics::chute::SmartChuteBlock);
     blocks.register(logistics::funnel::FunnelBlock);
@@ -171,6 +183,7 @@ pub fn register_blocks(blocks: &mut crate::block::registry::BlockRegistry) {
     decoration::register_blocks(blocks);
     palette::register_blocks(blocks);
     redstone::register_blocks(blocks);
+    fluids::register_blocks(blocks);
 }
 
 /// Create's `AllDamageTypes`.

@@ -11,27 +11,27 @@ Status:
 - **inert**: the block exists and nothing else happens on the server.
 - **static**: nothing to port (decoration, or behaviour the client computes itself).
 
-Ports live in `crates/pumpkin-core/src/mods/create/` (kinetics in `kinetics/`, contraptions in `contraption/`, item logistics in `logistics/`, redstone in `redstone.rs`), `mods/sails.rs` for the sails and `mods/glue.rs` for the glue. When a block is ported, move its status here.
+Ports live in `crates/pumpkin-core/src/mods/create/` (kinetics in `kinetics/`, contraptions in `contraption/`, item logistics in `logistics/`, fluids and steam in `fluids/`, redstone in `redstone.rs`), `mods/sails.rs` for the sails and `mods/glue.rs` for the glue. When a block is ported, move its status here.
 
 ## Summary
 
 | Group | Blocks | Ported | Partial | Inert | Static |
 |:--|--:|--:|--:|--:|--:|
 | Rotational networks | 22 | 22 | 0 | 0 | 0 |
-| Generators | 26 | 21 | 0 | 5 | 0 |
+| Generators | 26 | 26 | 0 | 0 | 0 |
 | Kinetic actors and machines | 17 | 17 | 0 | 0 | 0 |
-| Contraptions | 40 | 38 | 1 | 1 | 0 |
-| Item logistics | 55 | 15 | 0 | 40 | 0 |
-| Fluids | 13 | 0 | 0 | 13 | 0 |
+| Contraptions | 40 | 38 | 2 | 0 | 0 |
+| Item logistics | 55 | 55 | 0 | 0 | 0 |
+| Fluids | 13 | 13 | 0 | 0 | 0 |
 | Redstone and displays | 35 | 9 | 0 | 26 | 0 |
-| Processing | 3 | 2 | 1 | 0 | 0 |
+| Processing | 3 | 3 | 0 | 0 | 0 |
 | Utility blocks | 33 | 12 | 0 | 21 | 0 |
 | Trains | 8 | 0 | 0 | 8 | 0 |
 | Sails | 17 | 17 | 0 | 0 | 0 |
 | Decoration and materials | 374 | 245 | 0 | 0 | 129 |
-| **All** | **643** | **398** | **2** | **114** | **129** |
+| **All** | **643** | **457** | **2** | **55** | **129** |
 
-So 398 blocks do something, 2 do part of it (`mechanical_bearing` without mounted fluid storage, and `basin` without fluids), 114 are waiting, and 129 are pure static full blocks.
+So 457 blocks do something, 2 do part of it (`mechanical_bearing` and `portable_fluid_interface` without mounted fluid storage), 55 are waiting, and 129 are pure static full blocks.
 
 ## Rotational networks
 
@@ -59,8 +59,8 @@ The kinetic network is ported (`mods/create/kinetics/`): every block below keeps
 |:--|:--|:--|:--|
 | `hand_crank`, `*_valve_handle` | sources turned by hand: using the crank turns it at 32 RPM for ten ticks, sneaking turns it backwards, and tires the player a little; a valve handle turns by the angle its value box sets (45° by default) in the ticks that takes, then needs a moment, turns the bearing it drives just that angle (the `Sequence` a sequenced gearshift passes on too), and a dye recolours it | ported | the crank's turning sound |
 | `water_wheel`, `large_water_wheel`, `water_wheel_structure` | turned by fluid flowing against their paddles, read as vanilla's `FlowingFluid.getFlow` has it (a falling column or a slope, a bubble column): 8 RPM for the wheel, 4 for the large one, looked at when placed, when a neighbour changes and every three seconds; a plank block in hand becomes the wheel's material; the large one needs the ring about it free, holds itself with eight structure blocks that go with it, and taking one away takes the wheel | ported | |
-| `steam_engine`, `flywheel`, `powered_shaft` | the engine on a heated blaze burner drives the flywheel above it; the powered shaft is turned by an engine at 16 to 64 RPM by its heat | inert | network, heat level of the burner |
-| `steam_whistle`, `steam_whistle_extension` | a whistle on a fluid tank with an active boiler; extensions lower the note | inert | fluid network, sounds |
+| `steam_engine`, `flywheel`, `powered_shaft` | the engine mounts on a fluid tank boiler, converts an aligned `shaft` two blocks out into a `powered_shaft`, and drives it at 16 to 64 RPM (up to 16,384 SU) by boiler size, active/passive heat and pumped water supply; `flywheel` is a 0-SU kinetic passthrough | ported | |
+| `steam_whistle`, `steam_whistle_extension` | mounts on a fluid tank boiler, registers with `BoilerData`, extends up to 6 blocks (12 half-steps) with right-click, adjusts pitch/size (`small`/`medium`/`large`) with wrench and powers on redstone | ported | client whistle sound tuning |
 
 ## Kinetic actors and machines
 
@@ -99,7 +99,7 @@ A contraption entity is saved in Create's own NBT, with its blocks, their block 
 | `mechanical_harvester`, `mechanical_plough` | only act while on a moving contraption: the harvester reaps mature crops (replanting one seed), sugar cane, kelp, bamboo, flowers, grass and leaves into mounted storage; the plough tills dirt/grass/path beneath its sweep into farmland and breaks non-solid blocks (snow, tracks) | ported | Farmers' Delight mushrooms |
 | `mechanical_roller` | contraption actor with shared lateral `RollingMode` (tunnel pave / straight fill / wide fill) and block material filter: clears 3-block tunnels ahead and paves or fills embankments beneath from mounted storage | ported | curved train track `TrackPaverV2` paving |
 | `portable_storage_interface` | stalls moving contraptions within 1–2 blocks of an unpowered facing stationary PSI and exposes the contraption's mounted item storages as an `ItemHandler` to chutes, funnels, hoppers and arms, with `psiTimeout` and comparator output | ported | |
-| `portable_fluid_interface` | passes fluids between a contraption and the world | inert | fluids |
+| `portable_fluid_interface` | stalls moving contraptions within 1–2 blocks of an unpowered facing stationary PFI and exposes `PfiFluidHandler` to pipes and pumps (`psiTimeout`, comparator output) | partial | mounted fluid storage on contraptions |
 | `*_seat` | a click seats the player, or the mob they lead on a leash, on a `create:seat` entity until they sneak; a mob that can sit lands sitting, a dye recolours the seat; on a moving contraption transfers existing riders onto the contraption, seats clicks via `create:contraption_interact`, syncs `create:contraption_seat_mapping`, auto-dismounts into solid blocks and re-seats on disassembly | ported | |
 
 Aeronautics' propellers are not `create:` blocks and are not counted above; they are tracked here because the propeller bearing is a bearing. They live in `contraption/propeller.rs`, and their physics is handed to the sub-level they stand on by `world/sublevel/propeller.rs`. The physics constants are Aeronautics' server config defaults.
@@ -114,30 +114,30 @@ Aeronautics' propellers are not `create:` blocks and are not counted above; they
 | Blocks | What it does | Status | Needs |
 |:--|:--|:--|:--|
 | `depot` | holds one stack: a belt hands its end to it, an item entity that falls onto it lands on it and belts, funnels and arms take from it; a click from above gives the held stack and the output buffer to the player and puts a stack in the hand on it instead (not a mechanical arm); the stack slides to the middle once it is on, a comparator reads how full the depot is | ported | |
-| `weighted_ejector` | holds items and entities on a scale, throws them when powered | inert | item logistics |
+| `weighted_ejector` | kinetic catapult (2 SU, winds up along the shaft across its facing): targets `(h, v)` up to 32 blocks via `create:s_place_ejector` / `create:place_ejector`, launches held stacks and standing entities along `EntityLauncher`'s parabolic arc into chests/depots/belts (`create:trigger_ejector`, redstone hold, stack-size scroll value, comparator output) | ported | |
 | `chute` | drops items from the inventory above (up to 16 at a time) into the inventory or chute below, or out into the world; lifts or pulls items when driven by a vertical encased fan; chains diagonally when placed on another chute's side, accepts belt and landed-item input, encases with an industrial iron block and cycles normal/window with the wrench | ported | |
 | `smart_chute` | full-stack or filtered-amount extraction (up to / exactly), filter slot (plain item and pre-configured `create:filter`), stops when redstone-powered, connects to diagonal chutes, lifts/pulls with a vertical encased fan | ported | filter config GUI (needs modded menu types) |
 | `andesite_funnel`, `brass_funnel`, `andesite_belt_funnel`, `brass_belt_funnel` | move items in and out of inventories, depots and belts (1 at a time for andesite, filtered item/amount/mode for brass), convert between regular and belt funnels preserving filters, swallow item entities, flap animation packet, redstone pause, wrench toggles mode/shape | ported | filter config GUI and attribute filters (needs modded menu types) |
-| `andesite_tunnel`, `brass_tunnel` | take items off a belt or put them on | inert | item logistics |
+| `andesite_tunnel`, `brass_tunnel` | sit over horizontal belts (auto-casing them) and adapt shape (`straight`/`window`/`t_left`/`t_right`/`cross`) with `create:tunnel_flap` packets; andesite tunnels split 1 item off stacks > 1 onto perpendicular side belts; brass tunnels form lateral groups with per-side filters and all 7 `SelectionMode` strategies (`Split`, `ForcedSplit`, `RoundRobin`, `ForcedRoundRobin`, `PreferNearest`, `Randomize`, `Synchronize`) | ported | |
 | `creative_crate`, `item_vault`, `item_hatch` | `item_vault` forms horizontal multiblocks up to 3x3x9 sharing 20 slots per block (comparator output, slice multi-place, wrench split/rotate, re-forms on break); `creative_crate` supplies infinite stacks of its filter item and voids inserts; `item_hatch` deposits the held stack or (while sneaking) backpack into the inventory behind it with a filter slot and timed flap | ported | |
-| `*_table_cloth` | lay items out for packagers | inert | item logistics |
-| `packager` | packs up to 9 stacks from the attached inventory into cardboard packages on redstone pulse (addressed from adjacent signs) or from stock-network orders (carrying `create:package_order_data` fragments and `order_context`), switches into stock-linked mode (`linked=true`) when a stock link mounts on it, wakes a frogport above when done, unpacks incoming packages back into the inventory, and outputs comparator signal | ported | factory gauge restock |
+| `*_table_cloth` | 16 dyed + andesite/brass/copper covers: lazily create `create:table_cloth` BE (`entity=true`, `create:remove_te` on empty) to display up to 4 items (`Items`/`Facing` NBT, `create:shop_update`) and carry stock-keeper shop price tags (`RequestData`/`OwnerUUID`) | ported | |
+| `packager` | packs up to 9 stacks from the attached inventory into cardboard packages on redstone pulse (addressed from adjacent signs) or from stock-network orders (carrying `create:package_order_data` fragments and `order_context`), switches into stock-linked mode (`linked=true`) when a stock link mounts on it, wakes a frogport above when done, unpacks incoming packages back into the inventory, and outputs comparator signal | ported | |
 | `repackager` | passes incoming packages unopened into the inventory behind it, collects fragmented packages of a stock order across links until every fragment is present, merges and splits them (by `ordered_stacks` or recipe patterns) into consolidated 9-slot packages on activation, and forwards plain packages | ported | |
 | `package_frogport` | attaches to chain conveyors (`create:s_place_package_port` / `create:place_package_port`), opens its 18-slot `PackagePortMenu` via `neoforge:advanced_open_screen`, configures address filter / accept toggle (`create:package_port_configuration`), launches outgoing packages onto chains and catches matching glob-addressed packages, pushes/pulls with inventories and packagers below, goggles and comparator output | ported | |
 | `stock_link` | tunes in hand to another stock link or stock ticker (`BlockEntityData` `Freq`), clears tuning on air right-click, binds its packager into a stock network (deduplicating links on the same container or item vault, sorted by redstone priority, disabled at power 15), persists network ownership/locks in `data/create_logistics.dat`, broadcasts Wi-Fi pulse packets (`create:packager_link_effect`) | ported | |
-| `stock_ticker` | joins a stock network, detects a living stock keeper seated on an adjacent Create seat (same level or one below) or a blaze burner behind it, opens `create:stock_keeper_category` on block click (filter proxy slot, ghost submit, category edit/refund) and `create:stock_keeper_request` on right-clicking the seated keeper mob or blaze burner, responds with chunked stock snapshots (`create:logistics_stock_response`), broadcasts player orders (`create:logistics_package_request`), locks/unlocks networks (`create:lock_stock_keeper`) and stores per-player hidden categories (`create:stock_keeper_hide_category`) | ported | shopping lists, redstone requester encoding |
-| `*_postbox`, `redstone_requester`, `factory_gauge` | the remaining package and stock network | inert | item logistics |
+| `stock_ticker` | joins a stock network, detects a living stock keeper seated on an adjacent Create seat (same level or one below) or a blaze burner behind it, opens `create:stock_keeper_category` on block click (filter proxy slot, ghost submit, category edit/refund) and `create:stock_keeper_request` on right-clicking the seated keeper mob or blaze burner, responds with chunked stock snapshots (`create:logistics_stock_response`), broadcasts player orders (`create:logistics_package_request`), locks/unlocks networks (`create:lock_stock_keeper`) and stores per-player hidden categories (`create:stock_keeper_hide_category`) | ported | shopping lists |
+| `*_postbox`, `redstone_requester`, `factory_gauge` | 16 dyed postboxes open the shared 18-slot `PackagePortMenu`, toggle `open` while viewed, accept outgoing / supply matching incoming packages, and link to train stations; `redstone_requester` opens its 9-slot ghost requester menu (`create:configure_redstone_requester`, `create:clear_container`), broadcasts stock orders on redstone rising edge (`create:redstone_requester_effect`) and outputs comparator signal; `factory_gauge` holds 4 quadrant panels (`create:configure_factory_panel`, `create:connect_factory_panel`, `create:factory_panel_effect`), monitors stock levels, restocks packagers, dispatches recipe requests and powers redstone when satisfied | ported | train station mail handoff (needs trains) |
 
 ## Fluids
 
 | Blocks | What it does | Status | Needs |
 |:--|:--|:--|:--|
-| `fluid_pipe`, `encased_fluid_pipe`, `glass_fluid_pipe` | carry fluids | inert | fluid network |
-| `mechanical_pump`, `smart_fluid_pipe`, `fluid_valve` | push, filter and stop the flow | inert | fluid network, network |
-| `fluid_tank`, `creative_fluid_tank` | store fluids | inert | fluid network |
-| `hose_pulley` | fills or drains a body of fluid | inert | fluid network |
-| `item_drain`, `spout` | fill and empty containers | inert | fluid network, item logistics |
-| `honey`, `chocolate` | the fluid blocks | inert | fluid network |
+| `fluid_pipe`, `encased_fluid_pipe`, `glass_fluid_pipe` | auto-connect to adjacent pipes and fluid handlers, carry visual `Pressure`/`Flow` NBT for client rendering, copper-casing encasing and wrench glass/copper/encased conversion | ported | |
+| `mechanical_pump`, `smart_fluid_pipe`, `fluid_valve` | `mechanical_pump` (4 SU, small cogwheel about pipe axis) moves fluid at `max(1, floor(speed / 2))` mB/t across up to 16 pipe blocks with even target splitting and open-ended pipe draining/filling (world sources, cauldrons, infinite 2x2 water, lava-fluid stone reactions); `smart_fluid_pipe` filters traversed pipes by fluid/bucket filter; `fluid_valve` (`DirectionalAxisKineticBlock`) opens/closes `enabled` kinetically via `Pointer` | ported | |
+| `fluid_tank`, `creative_fluid_tank` | form 1x1, 2x2 and 3x3 vertical multiblocks up to 32 high (8,000 mB/block), toggle windows with wrench, run `BoilerData` (sliding-window water supply, active/passive heat from blaze burners and passive heaters, engine/whistle counts and efficiency); creative tank supplies infinite fluid and voids fills | ported | |
+| `hose_pulley` | kinetic pulley (4 SU, shaft clockwise, pipe counter-clockwise) lowers a hose up to 128 blocks, drains highest/farthest fluid blocks (10,000-block infinite threshold for water/lava) and deposits into lowest/closest basin spaces | ported | |
+| `item_drain`, `spout` | `item_drain` (1,500 mB extract-only tank) accepts buckets, bottles and `create:emptying` items from hand, belts or handlers and ejects empty containers; `spout` (1,000 mB tank, `BeltProcessor`) fills items on belts/depots via `create:filling` recipes (decoded with NeoForge `FluidIngredient` tags/stacks) or bucket/bottle fallbacks and spouts world blocks (dirt→mud, cauldrons) | ported | |
+| `honey`, `chocolate` | fluid blocks (`create:honey`, `create:chocolate`) with lava-contact limestone/scoria reactions and `create:honey_bucket` / `create:chocolate_bucket` item placement | ported | |
 
 ## Redstone and displays
 
@@ -158,7 +158,7 @@ Aeronautics' propellers are not `create:` blocks and are not counted above; they
 
 | Blocks | What it does | Status | Needs |
 |:--|:--|:--|:--|
-| `basin` | 9 input + 9 output slots (`BasinInventory` unique-slot rules), recipe filter slot, comparator output, direct belt/drop input, wrenchable horizontal spoutput onto adjacent-below inventories/depots/belts, and heat reading from below | partial | fluid tanks and fluid recipes |
+| `basin` | 9 input + 9 output slots (`BasinInventory` unique-slot rules), 2 input + 2 output 1,000 mB fluid tanks (`InputTanks`/`OutputTanks`, bucket/bottle hand use, fluid recipe matching & outputs), recipe filter slot, comparator output, direct belt/drop input, wrenchable horizontal spoutput onto adjacent-below inventories/depots/belts, and heat reading from below | ported | |
 | `blaze_burner`, `lit_blaze_burner` | `empty_blaze_burner` places `blaze=none` (lit by flint and steel into `lit_blaze_burner`, extinguished by shovel, soul sand/soil switches flame to soul) or captures blazes/blaze spawners into `blaze_burner` (`blaze=smouldering`); accepts furnace fuels (kindled/fading), `blaze_cake` (seething) and `creative_blaze_cake`, goggles, comparator output, mechanical arm feeding, and serves as a stock ticker keeper | ported | |
 
 ## Utility blocks

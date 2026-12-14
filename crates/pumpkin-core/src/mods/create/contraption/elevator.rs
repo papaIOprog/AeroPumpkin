@@ -117,7 +117,7 @@ impl ColumnCoords {
 }
 
 /// `NBTHelper.writeEnum`: the enum constant's own name.
-pub(super) const fn enum_name(direction: BlockDirection) -> &'static str {
+pub(in crate::mods::create) const fn enum_name(direction: BlockDirection) -> &'static str {
     match direction {
         BlockDirection::Down => "DOWN",
         BlockDirection::Up => "UP",
@@ -129,7 +129,7 @@ pub(super) const fn enum_name(direction: BlockDirection) -> &'static str {
 }
 
 /// `NBTHelper.readEnum(..., Direction.class)`.
-pub(super) fn direction_enum(name: &str) -> Option<BlockDirection> {
+pub(in crate::mods::create) fn direction_enum(name: &str) -> Option<BlockDirection> {
     Some(match name {
         "DOWN" => BlockDirection::Down,
         "UP" => BlockDirection::Up,

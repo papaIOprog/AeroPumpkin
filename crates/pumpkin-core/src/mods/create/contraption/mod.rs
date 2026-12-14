@@ -88,6 +88,9 @@ pub(crate) fn create_block_entity(kind: &str, position: BlockPos) -> Option<Arc<
         psi::PORTABLE_STORAGE_INTERFACE => Some(Arc::new(
             psi::PortableItemInterfaceBlockEntity::new(position),
         )),
+        psi::PORTABLE_FLUID_INTERFACE => Some(Arc::new(
+            psi::PortableFluidInterfaceBlockEntity::new(position),
+        )),
         roller::MECHANICAL_ROLLER => Some(Arc::new(roller::RollerBlockEntity::new(position))),
         cart::CART_ASSEMBLER => Some(Arc::new(cart::CartAssemblerBlockEntity::new(position))),
         _ => None,
@@ -118,6 +121,9 @@ pub(crate) fn block_entity_from_nbt(
         )),
         psi::PORTABLE_STORAGE_INTERFACE => Some(Arc::new(
             psi::PortableItemInterfaceBlockEntity::read(nbt, position),
+        )),
+        psi::PORTABLE_FLUID_INTERFACE => Some(Arc::new(
+            psi::PortableFluidInterfaceBlockEntity::read(nbt, position),
         )),
         roller::MECHANICAL_ROLLER => Some(Arc::new(roller::RollerBlockEntity::read(nbt, position))),
         cart::CART_ASSEMBLER => Some(Arc::new(cart::CartAssemblerBlockEntity::read(
