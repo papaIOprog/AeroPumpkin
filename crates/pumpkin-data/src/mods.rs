@@ -778,7 +778,11 @@ mod tests {
                 by_name: HashMap::from([("test:slab", slab)]),
                 by_item: HashMap::from([(1400, slab)]),
                 shapes: Vec::new(),
-                props: vec![&[], &[("half", "bottom")]],
+                // One waterloggable block's two states: dry and waterlogged.
+                props: vec![
+                    &[("half", "bottom"), ("waterlogged", "false")],
+                    &[("half", "bottom"), ("waterlogged", "true")],
+                ],
             },
             block_tags: HashMap::from([("test:sticky".into(), vec![id].into_boxed_slice())]),
             item_tags: HashMap::from([("test:brush".into(), vec![1400].into_boxed_slice())]),
@@ -822,17 +826,36 @@ mod tests {
         );
 
         // Properties and tags of the mods' states.
-        assert_eq!(state_prop(BlockStateId::from_raw(first), "half"), None);
         assert_eq!(
-            state_prop(BlockStateId::from_raw(first + 1), "half"),
+            state_prop(BlockStateId::from_raw(first), "half"),
             Some("bottom")
         );
         assert_eq!(
-            state_with(slab, &[("half", "bottom")]).map(|state| state.id),
+            state_prop(BlockStateId::from_raw(first), "waterlogged"),
+            Some("false")
+        );
+        assert_eq!(
+            state_with(slab, &[("half", "bottom"), ("waterlogged", "true")]).map(|state| state.id),
             Some(BlockStateId::from_raw(first + 1))
         );
         assert!(state_with(slab, &[("half", "top")]).is_none());
         assert!(block_has_tag(slab, "test:sticky"));
+
+        // A mod's waterloggable block waterlogs through the dump's properties,
+        // as vanilla's do through their generated ones.
+        let dry = BlockStateId::from_raw(first);
+        let wet = BlockStateId::from_raw(first + 1);
+        assert!(slab.is_waterloggable());
+        assert!(!Block::STONE.is_waterloggable());
+        assert!(!slab.is_waterlogged(dry));
+        assert!(slab.is_waterlogged(wet));
+        assert_eq!(slab.set_waterlogged(dry, true), Some(wet));
+        assert_eq!(slab.set_waterlogged(wet, false), Some(dry));
+        // Already in that state: nothing to change, as for vanilla blocks.
+        assert_eq!(slab.set_waterlogged(dry, false), None);
+        assert_eq!(slab.set_waterlogged(wet, true), None);
+        assert!(!dry.is_waterlogged());
+        assert!(wet.is_waterlogged());
         assert!(!block_has_tag(slab, "test:none"));
         assert!(!block_has_tag(&Block::STONE, "test:sticky"));
         let sheet = &Item {

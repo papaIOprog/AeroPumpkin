@@ -237,51 +237,63 @@ fn try_place_powder_snow(world: &Arc<World>, pos: BlockPos, direction: BlockDire
     true
 }
 
+/// `SimpleWaterloggedBlock.placeLiquid`: waterlogs `pos` when it is not
+/// already; `false` then, so the bucket stays full as in vanilla.
+fn place_liquid(world: &Arc<World>, pos: BlockPos) -> bool {
+    let (block, state) = world.get_block_and_state(&pos);
+    let Some(state_id) = block.set_waterlogged(state.id, true) else {
+        return false;
+    };
+    world.set_block_state(&pos, state_id, BlockFlags::NOTIFY_ALL);
+    world.schedule_fluid_tick(&Fluid::WATER, pos, 5, TickPriority::Normal);
+    true
+}
+
+/// `BucketItem.emptyContents`: into a replaceable, air or waterloggable block
+/// at `pos`, else into the block beyond the clicked face.
+fn empty_contents(
+    world: &Arc<World>,
+    item: &Item,
+    pos: BlockPos,
+    beyond: Option<BlockPos>,
+) -> bool {
+    let (block, state) = world.get_block_and_state(&pos);
+    let waterloggable = item.id == Item::WATER_BUCKET.id && block.is_waterloggable();
+    if !state.is_air() && !state.replaceable() && !waterloggable {
+        return beyond.is_some_and(|beyond| empty_contents(world, item, beyond, None));
+    }
+    if should_evaporate_in_nether(item, world) {
+        return true;
+    }
+    if waterloggable {
+        return place_liquid(world, pos);
+    }
+    let fluid_block = if item.id == Item::LAVA_BUCKET.id {
+        &Block::LAVA
+    } else {
+        &Block::WATER
+    };
+    world.set_block_state(&pos, fluid_block.default_state.id, BlockFlags::NOTIFY_ALL);
+    true
+}
+
 pub(crate) fn try_place_filled_bucket(
     world: &Arc<World>,
     item: &Item,
     pos: BlockPos,
     direction: BlockDirection,
 ) -> bool {
-    let (block, state) = world.get_block_and_state(&pos);
     if item.id == Item::POWDER_SNOW_BUCKET.id {
         return try_place_powder_snow(world, pos, direction);
     }
-
-    if item.id == Item::WATER_BUCKET.id && block.is_waterlogged(state.id) {
-        let state_id = block.set_waterlogged(state.id, true).unwrap_or(state.id);
-        world.set_block_state(&pos, state_id, BlockFlags::NOTIFY_ALL);
-        world.schedule_fluid_tick(&Fluid::WATER, pos, 5, TickPriority::Normal);
-        return true;
-    }
-
-    let target_pos = pos.offset(direction.to_offset());
-    let (block, state) = world.get_block_and_state(&target_pos);
-
-    if block.is_waterloggable() {
-        if item.id == Item::LAVA_BUCKET.id {
-            return false;
-        }
-        let state_id = block.set_waterlogged(state.id, true).unwrap_or(state.id);
-        world.set_block_state(&target_pos, state_id, BlockFlags::NOTIFY_ALL);
-        world.schedule_fluid_tick(&Fluid::WATER, target_pos, 5, TickPriority::Normal);
-        return true;
-    }
-
-    if state.id == Block::AIR.default_state.id || state.is_liquid() {
-        world.set_block_state(
-            &target_pos,
-            if item.id == Item::LAVA_BUCKET.id {
-                Block::LAVA.default_state.id
-            } else {
-                Block::WATER.default_state.id
-            },
-            BlockFlags::NOTIFY_ALL,
-        );
-        return true;
-    }
-
-    false
+    // A waterloggable clicked block takes the water itself (`LiquidBlockContainer`).
+    let (block, _) = world.get_block_and_state(&pos);
+    let target = if item.id == Item::WATER_BUCKET.id && block.is_waterloggable() {
+        pos
+    } else {
+        pos.offset(direction.to_offset())
+    };
+    empty_contents(world, item, target, Some(pos.offset(direction.to_offset())))
 }
 
 impl ItemBehaviour for EmptyBucketItem {

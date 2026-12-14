@@ -1163,8 +1163,9 @@ impl BlockRegistry {
         use_item_on: &SUseItemOn,
     ) -> BlockStateId {
         let pumpkin_block = self.get_pumpkin_block(block.id);
-        if let Some(pumpkin_block) = pumpkin_block {
-            return pumpkin_block.on_place(OnPlaceArgs {
+        let water_source = replacing.water_source();
+        let state = pumpkin_block.map_or(block.default_state.id, |pumpkin_block| {
+            pumpkin_block.on_place(OnPlaceArgs {
                 server,
                 world,
                 block,
@@ -1173,9 +1174,20 @@ impl BlockRegistry {
                 player,
                 replacing,
                 use_item_on,
-            });
+            })
+        });
+        Self::with_water(block, state, water_source)
+    }
+
+    /// `BlockItem.getStateForPlacement` / Create's `ProperWaterloggedBlock.withWater`:
+    /// a waterloggable block placed into a water source is waterlogged. A
+    /// block's own `on_place` may have decided this already; nothing changes then.
+    #[must_use]
+    pub fn with_water(block: &Block, state: BlockStateId, water_source: bool) -> BlockStateId {
+        if !water_source {
+            return state;
         }
-        block.default_state.id
+        block.set_waterlogged(state, true).unwrap_or(state)
     }
 
     pub fn player_placed(
@@ -1375,6 +1387,16 @@ impl BlockRegistry {
         neighbor_location: &BlockPos,
         neighbor_state_id: BlockStateId,
     ) -> BlockStateId {
+        // `SimpleWaterloggedBlock.updateShape`: a waterlogged block keeps its
+        // water tick alive whenever a neighbour changes.
+        if block.is_waterlogged(state_id) {
+            world.schedule_fluid_tick(
+                &pumpkin_data::fluid::Fluid::WATER,
+                *position,
+                crate::block::fluid::water::WATER_FLOW_SPEED,
+                pumpkin_world::tick::TickPriority::Normal,
+            );
+        }
         let pumpkin_block = self.get_pumpkin_block(block.id);
         if let Some(pumpkin_block) = pumpkin_block {
             return pumpkin_block.get_state_for_neighbor_update(GetStateForNeighborUpdateArgs {

@@ -148,6 +148,11 @@ impl Block {
         self.velocity_multiplier
     }
 
+    /// `"true"` or `"false"`, the dump's spelling of a boolean property.
+    const fn bool_str(value: bool) -> &'static str {
+        if value { "true" } else { "false" }
+    }
+
     #[must_use]
     pub const fn get_jump_velocity_multiplier(&self) -> f32 {
         self.jump_velocity_multiplier
@@ -184,18 +189,28 @@ impl Block {
 
     #[must_use]
     pub fn is_waterlogged(&self, id: BlockStateId) -> bool {
-        self.properties(id).is_some_and(|properties| {
-            properties
-                .to_props()
-                .into_iter()
-                .any(|(key, value)| key == "waterlogged" && value == "true")
-        })
+        let props = self.properties(id);
+        let owned;
+        let props: &[(&str, &str)] = match props.as_deref() {
+            Some(properties) => {
+                owned = properties.to_props();
+                &owned
+            }
+            // A mod's block: the dump's `(name, value)` pairs of the state.
+            None => crate::mods::state_props(id),
+        };
+        props
+            .iter()
+            .any(|(key, value)| *key == "waterlogged" && *value == "true")
     }
 
     #[must_use]
     pub fn is_waterloggable(&self) -> bool {
         self.properties(self.default_state.id)
             .is_some_and(|props| props.to_props().iter().any(|p| p.0 == "waterlogged"))
+            || crate::mods::state_props(self.default_state.id)
+                .iter()
+                .any(|p| p.0 == "waterlogged")
     }
 
     /// Returns a new [`BlockStateId`] for the given [`BlockStateId`] with the
@@ -204,7 +219,7 @@ impl Block {
     /// property then `None` is returned.
     #[must_use]
     pub fn set_waterlogged(&self, id: BlockStateId, value: bool) -> Option<BlockStateId> {
-        self.properties(id).and_then(|props| {
+        if let Some(props) = self.properties(id) {
             let mut props = props.to_props();
             let waterlogged = &mut props.iter_mut().find(|p| p.0 == "waterlogged")?.1;
             let new_waterlogged = value.to_string();
@@ -213,8 +228,24 @@ impl Block {
             }
 
             *waterlogged = &new_waterlogged;
-            Some(self.from_properties(&props).to_state_id(self))
-        })
+            return Some(self.from_properties(&props).to_state_id(self));
+        }
+        // A mod's block: the same over the dump's `(name, value)` pairs.
+        let waterlogged = crate::mods::state_prop(id, "waterlogged")?;
+        if waterlogged == Self::bool_str(value) {
+            return None;
+        }
+        let props: Vec<(&str, &str)> = crate::mods::state_props(id)
+            .iter()
+            .map(|(key, val)| {
+                if *key == "waterlogged" {
+                    (*key, Self::bool_str(value))
+                } else {
+                    (*key, *val)
+                }
+            })
+            .collect();
+        crate::mods::state_with(self, &props).map(|next| next.id)
     }
 
     #[must_use]
