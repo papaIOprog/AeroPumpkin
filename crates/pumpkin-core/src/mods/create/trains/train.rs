@@ -37,7 +37,10 @@ use super::station::{self, StationBlockEntity};
 use super::track;
 use crate::entity::player::Player;
 use crate::entity::{Entity, EntityBase};
-use crate::mods::create::contraption::entity::{block_state_to_nbt, nbt_to_block_state};
+use crate::mods::create::contraption::entity::{
+    block_state_to_nbt, default_actor_nbt, has_client_interaction_behaviour,
+    has_client_movement_behaviour, nbt_to_block_state,
+};
 use crate::mods::create::contraption::gather;
 use crate::mods::create::logistics::inventory;
 use crate::net::ClientPlatform;
@@ -556,15 +559,19 @@ fn build_carriage_spawn_nbt(
     blocks_comp.put("Palette", NbtTag::List(palette));
     blocks_comp.put("BlockList", NbtTag::List(block_list));
 
-    let interactors: Vec<NbtTag> = carriage
-        .controls_locals
-        .iter()
-        .map(|&p| {
+    let mut actors: Vec<NbtTag> = Vec::new();
+    let mut interactors: Vec<NbtTag> = Vec::new();
+    for (local, state, _) in &carriage.blocks {
+        let block = Block::from_state_id(*state);
+        if has_client_movement_behaviour(block) {
+            actors.push(default_actor_nbt(*local));
+        }
+        if has_client_interaction_behaviour(block) {
             let mut c = NbtCompound::new();
-            inventory::write_block_pos(&mut c, "Pos", p);
-            NbtTag::Compound(c)
-        })
-        .collect();
+            inventory::write_block_pos(&mut c, "Pos", *local);
+            interactors.push(NbtTag::Compound(c));
+        }
+    }
     let seats: Vec<NbtTag> = carriage
         .seats
         .iter()
@@ -591,7 +598,7 @@ fn build_carriage_spawn_nbt(
     sq.put("Sources", NbtTag::List(Vec::new()));
     contraption.put_compound("SoundQueue", sq);
     contraption.put_compound("Blocks", blocks_comp);
-    contraption.put("Actors", NbtTag::List(Vec::new()));
+    contraption.put("Actors", NbtTag::List(actors));
     contraption.put("CapturedMultiblocks", NbtTag::List(Vec::new()));
     contraption.put("DisabledActors", NbtTag::List(Vec::new()));
     contraption.put("Interactors", NbtTag::List(interactors));

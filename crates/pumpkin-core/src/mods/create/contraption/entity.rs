@@ -2758,7 +2758,7 @@ impl ControlledContraptionEntity {
             NbtTag::List(data.bounds.iter().map(|&v| NbtTag::Float(v)).collect()),
         );
         contraption.put_compound("Blocks", write_blocks_compound(&data.blocks, spawn));
-        contraption.put("Actors", write_actors_list(&data.actors));
+        contraption.put("Actors", write_actors_list(&data.actors, &data.blocks));
         write_kept(&mut contraption, &data, spawn);
         root.put_compound("Contraption", contraption);
     }
@@ -3036,20 +3036,12 @@ fn write_kept(contraption: &mut NbtCompound, data: &ContraptionData, spawn: bool
         .collect();
     contraption.put("DisabledActors", NbtTag::List(disabled));
     let mut interactors = Vec::new();
-    for ctrl in &data.controls {
-        let mut c = NbtCompound::new();
-        inventory::write_block_pos(&mut c, "Pos", ctrl.local_pos);
-        interactors.push(NbtTag::Compound(c));
-    }
-    for &seat_pos in &data.seats {
-        let mut c = NbtCompound::new();
-        inventory::write_block_pos(&mut c, "Pos", seat_pos);
-        interactors.push(NbtTag::Compound(c));
-    }
-    for actor in &data.actors {
-        if actor.kind == ActorKind::Deployer {
+    let mut interactor_seen = FxHashSet::default();
+    for entry in &data.blocks {
+        let block = Block::from_state_id(entry.state_id);
+        if has_client_interaction_behaviour(block) && interactor_seen.insert(entry.local_pos) {
             let mut c = NbtCompound::new();
-            inventory::write_block_pos(&mut c, "Pos", actor.local_pos);
+            inventory::write_block_pos(&mut c, "Pos", entry.local_pos);
             interactors.push(NbtTag::Compound(c));
         }
     }
@@ -4897,47 +4889,136 @@ fn apply_actor_nbt(actor: &mut ActorState, comp: &NbtCompound) {
     }
 }
 
+/// Whether Create registers a `MovementBehaviour` for `block` (`AllBlocks` +
+/// `AllMovementBehaviours`), so Create's client expects a `MovementContext` in
+/// `Contraption.Actors` (e.g. `ElevatorControlsHandler.onScroll` dereferences
+/// `ctx.temporaryData` on `create:contraption_controls`).
+#[must_use]
+pub(in crate::mods::create) fn has_client_movement_behaviour(block: &Block) -> bool {
+    matches!(
+        block.name,
+        "create:mechanical_drill"
+            | "create:mechanical_saw"
+            | "create:mechanical_harvester"
+            | "create:mechanical_plough"
+            | "create:portable_storage_interface"
+            | "create:portable_fluid_interface"
+            | "create:mechanical_roller"
+            | "create:deployer"
+            | "create:contraption_controls"
+            | "create:controls"
+            | "create:redstone_contact"
+            | "create:basin"
+            | "create:blaze_burner"
+            | "create:fluid_tank"
+            | "create:creative_fluid_tank"
+            | "create:mechanical_bearing"
+            | "create:andesite_funnel"
+            | "create:brass_funnel"
+            | "create:andesite_belt_funnel"
+            | "create:brass_belt_funnel"
+            | "create:peculiar_bell"
+            | "create:haunted_bell"
+            | "create:desk_bell"
+    ) || block.name.ends_with("_seat")
+        || matches!(
+            block.id,
+            id if id == Block::BELL.id
+                || id == Block::CAMPFIRE.id
+                || id == Block::SOUL_CAMPFIRE.id
+                || id == Block::DISPENSER.id
+                || id == Block::DROPPER.id
+        )
+}
+
+/// Whether Create registers a `MovingInteractionBehaviour` for `block`
+/// (`AllBlocks` + `AllInteractionBehaviours` + `BuilderTransformers`).
+#[must_use]
+pub(in crate::mods::create) fn has_client_interaction_behaviour(block: &Block) -> bool {
+    matches!(
+        block.name,
+        "create:contraption_controls"
+            | "create:controls"
+            | "create:deployer"
+            | "create:depot"
+            | "create:blaze_burner"
+    ) || block.name.ends_with("_seat")
+        || block.name.ends_with("_door")
+        || block.name.ends_with("_trapdoor")
+        || block.name.ends_with("_fence_gate")
+        || block.id == Block::LEVER.id
+}
+
+/// Default `MovementContext.writeToNBT` entry for a client-side `MovementBehaviour`
+/// block that has no server-side `ActorState`.
+#[must_use]
+pub(in crate::mods::create) fn default_actor_nbt(local_pos: BlockPos) -> NbtTag {
+    let mut comp = NbtCompound::new();
+    comp.put(
+        "Pos",
+        NbtTag::IntArray(vec![local_pos.0.x, local_pos.0.y, local_pos.0.z]),
+    );
+    comp.put("Motion", vec3_nbt(Vector3::default()));
+    comp.put("RelativeMotion", vec3_nbt(Vector3::default()));
+    comp.put_bool("Stall", false);
+    comp.put_bool("FirstMovement", true);
+    comp.put_compound("Data", NbtCompound::new());
+    NbtTag::Compound(comp)
+}
+
 /// `Contraption.writeNBT`'s `Actors` list (`MovementContext.writeToNBT`).
-fn write_actors_list(actors: &[ActorState]) -> NbtTag {
-    NbtTag::List(
-        actors
-            .iter()
-            .map(|actor| {
-                let mut comp = NbtCompound::new();
-                comp.put(
-                    "Pos",
-                    NbtTag::IntArray(vec![
-                        actor.local_pos.0.x,
-                        actor.local_pos.0.y,
-                        actor.local_pos.0.z,
-                    ]),
-                );
-                comp.put("Motion", vec3_nbt(actor.motion));
-                comp.put("RelativeMotion", vec3_nbt(actor.relative_motion));
-                if let Some(pos) = actor.position {
-                    comp.put("Position", vec3_nbt(pos));
-                }
-                comp.put_bool("Stall", actor.stall);
-                comp.put_bool("FirstMovement", actor.first_movement);
-                let mut data = NbtCompound::new();
-                data.put_int("BreakerId", actor.breaker_id);
-                if let Some(breaking_pos) = actor.breaking_pos {
-                    inventory::write_block_pos(&mut data, "BreakingPos", breaking_pos);
-                }
-                if actor.progress != 0 {
-                    data.put_int("Progress", actor.progress);
-                }
-                if actor.ticks_until_next_progress != 0 {
-                    data.put_int("TicksUntilNextProgress", actor.ticks_until_next_progress);
-                }
-                if actor.stationary_timer != 0 {
-                    data.put_int("StationaryTimer", actor.stationary_timer);
-                }
-                comp.put_compound("Data", data);
-                NbtTag::Compound(comp)
-            })
-            .collect(),
-    )
+///
+/// Emits every server-ticked `ActorState` plus a default `MovementContext` for
+/// every block in `blocks` that has a client-side `MovementBehaviour` in Create
+/// (such as `create:contraption_controls`, `create:redstone_contact`, seats,
+/// bells, and funnels).
+fn write_actors_list(actors: &[ActorState], blocks: &[ContraptionBlock]) -> NbtTag {
+    let mut written: FxHashSet<BlockPos> = FxHashSet::default();
+    let mut list: Vec<NbtTag> = actors
+        .iter()
+        .map(|actor| {
+            written.insert(actor.local_pos);
+            let mut comp = NbtCompound::new();
+            comp.put(
+                "Pos",
+                NbtTag::IntArray(vec![
+                    actor.local_pos.0.x,
+                    actor.local_pos.0.y,
+                    actor.local_pos.0.z,
+                ]),
+            );
+            comp.put("Motion", vec3_nbt(actor.motion));
+            comp.put("RelativeMotion", vec3_nbt(actor.relative_motion));
+            if let Some(pos) = actor.position {
+                comp.put("Position", vec3_nbt(pos));
+            }
+            comp.put_bool("Stall", actor.stall);
+            comp.put_bool("FirstMovement", actor.first_movement);
+            let mut data = NbtCompound::new();
+            data.put_int("BreakerId", actor.breaker_id);
+            if let Some(breaking_pos) = actor.breaking_pos {
+                inventory::write_block_pos(&mut data, "BreakingPos", breaking_pos);
+            }
+            if actor.progress != 0 {
+                data.put_int("Progress", actor.progress);
+            }
+            if actor.ticks_until_next_progress != 0 {
+                data.put_int("TicksUntilNextProgress", actor.ticks_until_next_progress);
+            }
+            if actor.stationary_timer != 0 {
+                data.put_int("StationaryTimer", actor.stationary_timer);
+            }
+            comp.put_compound("Data", data);
+            NbtTag::Compound(comp)
+        })
+        .collect();
+    for entry in blocks {
+        let block = Block::from_state_id(entry.state_id);
+        if has_client_movement_behaviour(block) && written.insert(entry.local_pos) {
+            list.push(default_actor_nbt(entry.local_pos));
+        }
+    }
+    NbtTag::List(list)
 }
 
 fn vec3_nbt(v: Vector3<f64>) -> NbtTag {
@@ -5643,8 +5724,18 @@ mod tests {
         actor.stationary_timer = 15;
 
         let mut saved = NbtCompound::new();
-        saved.put("Actors", write_actors_list(&[actor]));
+        let extra_blocks = vec![ContraptionBlock {
+            local_pos: BlockPos::new(0, 1, 0),
+            state_id: Block::BELL.default_state.id,
+            nbt: None,
+            update_tag: None,
+        }];
+        saved.put("Actors", write_actors_list(&[actor], &extra_blocks));
         let actors_map = read_actors_map(&saved);
+        assert!(
+            actors_map.contains_key(&BlockPos::new(0, 1, 0)),
+            "client-side MovementBehaviour blocks (e.g. bells, contraption_controls) must appear in Actors"
+        );
         let mut restored = ActorState::new(
             BlockPos::new(1, 0, -2),
             Block::STONE.default_state.id,
