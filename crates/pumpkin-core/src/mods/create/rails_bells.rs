@@ -108,6 +108,13 @@ pub fn acceleration_direction(state: BlockStateId) -> BlockDirection {
     }
 }
 
+/// The same as the vector a furnace cart is pushed with
+/// (`Vec3.atLowerCornerOf` of it).
+#[must_use]
+pub fn controller_rail_push(state: BlockStateId) -> Vector3<f64> {
+    acceleration_direction(state).to_offset().to_f64()
+}
+
 fn rail_power_prop(state: BlockStateId) -> u8 {
     mods::state_prop(state, "power")
         .and_then(|s| s.parse::<u8>().ok())

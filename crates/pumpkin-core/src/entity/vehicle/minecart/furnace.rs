@@ -55,42 +55,53 @@ impl FurnaceMinecart {
         }
     }
 
-    pub(super) fn velocity(&self, entity: &Entity, velocity: Vector3<f64>) -> Vector3<f64> {
-        let mut push = self.push.load();
-        let push_length_squared = push.x.mul_add(push.x, push.z * push.z);
-        let velocity_length_squared = velocity.x.mul_add(velocity.x, velocity.z * velocity.z);
-
-        let mut next = if push_length_squared > 1.0e-7 {
-            if push_length_squared > 1.0e-4 && velocity_length_squared > 0.001 {
-                let velocity_direction = Vector3::new(velocity.x, 0.0, velocity.z).normalize();
-                let push_length = push.length();
-                let push_scale = if velocity_direction.dot(&push) < 0.0 {
-                    -push_length
-                } else {
-                    push_length
-                };
-                push = velocity_direction.multiply(push_scale, 0.0, push_scale);
-                self.push.store(push);
-            }
-            velocity.multiply(0.8, 0.0, 0.8).add(&push)
+    /// `MinecartFurnace.applyNaturalSlowdown`: the push carries the cart, on
+    /// top of `AbstractMinecart.applyNaturalSlowdown`.
+    pub(super) fn slow_down(
+        &self,
+        in_water: bool,
+        ridden: bool,
+        velocity: Vector3<f64>,
+    ) -> Vector3<f64> {
+        let push = self.push.load();
+        let push_squared = push.x.mul_add(push.x, push.z * push.z);
+        let mut velocity = if push_squared > 1.0e-7 {
+            let push_length = push_squared.sqrt();
+            let push = Vector3::new(push.x / push_length, 0.0, push.z / push_length);
+            self.push.store(push);
+            let velocity = velocity.multiply(0.8, 0.0, 0.8).add(&push);
+            if in_water { velocity * 0.1 } else { velocity }
         } else {
             velocity.multiply(0.98, 0.0, 0.98)
         };
 
-        let in_water = entity.touching_water.load(Ordering::Relaxed);
+        let friction = if ridden { 0.997 } else { 0.96 };
+        velocity = velocity.multiply(friction, 0.0, friction);
         if in_water {
-            next = next.multiply(0.1, 0.0, 0.1);
+            velocity = velocity * 0.95;
         }
-        let slowdown = 0.96 * if in_water { 0.95 } else { 1.0 };
-        next = next.multiply(slowdown, 0.0, slowdown);
+        velocity
+    }
 
-        let max_speed = if in_water { 0.3 } else { 0.2 };
-        let speed = next.x.hypot(next.z);
-        if speed > max_speed {
-            next.x = next.x / speed * max_speed;
-            next.z = next.z / speed * max_speed;
+    /// `MinecartFurnace.moveAlongTrack`: the push turns the way the cart goes.
+    pub(super) fn redirect_push(&self, velocity: Vector3<f64>) {
+        let push = self.push.load();
+        let push_squared = push.x.mul_add(push.x, push.z * push.z);
+        let speed_squared = velocity.x.mul_add(velocity.x, velocity.z * velocity.z);
+        if push_squared > 1.0e-4 && speed_squared > 0.001 {
+            let speed = speed_squared.sqrt();
+            let push_length = push_squared.sqrt();
+            self.push.store(Vector3::new(
+                velocity.x / speed * push_length,
+                0.0,
+                velocity.z / speed * push_length,
+            ));
         }
-        next
+    }
+
+    /// `ControllerRailBlock.onMinecartPass` sends a furnace cart its way.
+    pub(super) fn set_push(&self, push: Vector3<f64>) {
+        self.push.store(push);
     }
 
     pub(super) fn interact(

@@ -3,13 +3,10 @@ use std::sync::Arc;
 use crate::block::registry::BlockActionResult;
 use crate::entity::Entity;
 use crate::entity::player::Player;
-use crate::entity::vehicle::minecart::MinecartEntity;
+use crate::entity::vehicle::minecart::{MinecartEntity, rail};
 use crate::item::{ItemBehaviour, ItemMetadata};
 use crate::server::Server;
 use pumpkin_data::BlockDirection;
-use pumpkin_data::block_properties::{
-    BlockProperties, PoweredRailLikeProperties, RailLikeProperties,
-};
 use pumpkin_data::entity::EntityType;
 use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
@@ -68,21 +65,15 @@ impl ItemBehaviour for MinecartItem {
             return BlockActionResult::Fail;
         }
         let state_id = world.get_block_state_id(&location);
-        let is_ascending = if PoweredRailLikeProperties::handles_block_id(block.id) {
-            PoweredRailLikeProperties::from_state_id(state_id)
-                .shape
-                .is_ascending()
-        } else {
-            RailLikeProperties::from_state_id(state_id)
-                .shape
-                .is_ascending()
-        };
+        // A rail without a shape property counts as straight and flat.
+        let is_ascending = rail::shape(block, state_id).is_some_and(|shape| shape.is_ascending());
         let height = if is_ascending { 0.5 } else { 0.0 };
         let entity_type = Self::item_to_entity(item.item);
+        // The middle of the rail, `0.0625` above its block.
         let pos = location.to_f64();
         let entity = Entity::new(
             world.clone(),
-            Vector3::new(pos.x + 0.5, pos.y + 0.0625 + height, pos.z + 0.5),
+            Vector3::new(pos.x, pos.y + 0.0625 + height, pos.z),
             entity_type,
         );
         let minecart_entity = Arc::new(MinecartEntity::new(entity));

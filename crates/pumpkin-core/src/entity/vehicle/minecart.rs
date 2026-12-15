@@ -2,11 +2,12 @@ mod chest;
 mod container;
 mod furnace;
 mod hopper;
+pub(crate) mod rail;
 mod rideable;
 mod tnt;
 
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use rand::RngExt;
 
@@ -15,7 +16,8 @@ use crate::{
     server::Server,
 };
 use pumpkin_data::Block;
-use pumpkin_data::block_properties::PoweredRailLikeProperties;
+use pumpkin_data::BlockStateId;
+use pumpkin_data::block_properties::{PoweredRailLikeProperties, RailShape};
 use pumpkin_data::damage::DamageType;
 use pumpkin_data::entity::EntityType;
 use pumpkin_data::item::Item;
@@ -26,8 +28,12 @@ use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_util::GameMode;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
+use pumpkin_util::math::wrap_degrees;
 
 use crate::entity::vehicle::vehicle::VehicleEntity;
+use crate::mods::create::contraption::cart::{self, CART_ASSEMBLER};
+use crate::mods::create::rails_bells::{self, CONTROLLER_RAIL};
+use crate::world::World;
 use chest::ChestMinecart;
 use container::MinecartInventory;
 use furnace::FurnaceMinecart;
@@ -35,10 +41,8 @@ use hopper::HopperMinecart;
 use rideable::RideableMinecart;
 use tnt::TntMinecart;
 
-const fn get_exits(
-    shape: pumpkin_data::block_properties::RailShape,
-) -> (Vector3<f64>, Vector3<f64>) {
-    use pumpkin_data::block_properties::RailShape;
+/// `AbstractMinecart.EXITS`: the two sides a rail shape leaves its block by.
+const fn exits(shape: RailShape) -> (Vector3<f64>, Vector3<f64>) {
     match shape {
         RailShape::NorthSouth => (Vector3::new(0.0, 0.0, -1.0), Vector3::new(0.0, 0.0, 1.0)),
         RailShape::EastWest => (Vector3::new(-1.0, 0.0, 0.0), Vector3::new(1.0, 0.0, 0.0)),
@@ -53,12 +57,23 @@ const fn get_exits(
     }
 }
 
-const GRAVITY: f64 = 0.04;
-const RAIL_HEIGHT_OFFSET: f64 = 0.0625;
+/// `AbstractMinecart.getDefaultGravity`, on land and in water.
+const LAND_GRAVITY: f64 = 0.04;
+const WATER_GRAVITY: f64 = 0.005;
+/// `AbstractMinecart.getSlopeAdjustment`.
+const SLOPE_ADJUSTMENT: f64 = 0.0078125;
+/// `AbstractMinecart.getPos`: how far above its block a cart rides a rail.
+const RAIL_HEIGHT: f64 = 0.0625;
+/// `AbstractMinecart` dimensions (`EntityDimensions.scalable(0.98F, 0.7F)`): where a rider sits.
+const RIDER_HEIGHT: f64 = 0.7;
+/// `AbstractMinecart.LOWERED_PASSENGER_ATTACHMENT`, for villagers and traders.
+const LOWERED_RIDER_HEIGHT: f64 = 0.5;
 
 pub struct MinecartEntity {
     pub vehicle: VehicleEntity,
     kind: MinecartKind,
+    /// `AbstractMinecart.flipped`: whether the cart is drawn turned around.
+    flipped: AtomicBool,
 }
 
 enum MinecartKind {
@@ -87,7 +102,56 @@ impl MinecartEntity {
         Self {
             vehicle: VehicleEntity::new(entity),
             kind,
+            flipped: AtomicBool::new(false),
         }
+    }
+
+    /// `AbstractMinecart.getMaxSpeed`, with `MinecartFurnace`'s.
+    fn max_speed(&self, in_water: bool) -> f64 {
+        match &self.kind {
+            MinecartKind::Furnace(_) => {
+                if in_water {
+                    3.0 / 20.0
+                } else {
+                    4.0 / 20.0
+                }
+            }
+            _ => {
+                if in_water {
+                    4.0 / 20.0
+                } else {
+                    8.0 / 20.0
+                }
+            }
+        }
+    }
+
+    /// `AbstractMinecart.applyNaturalSlowdown`, with the container and furnace
+    /// carts' own.
+    fn apply_natural_slowdown(&self) {
+        let entity = &self.vehicle.entity;
+        let in_water = entity.is_in_water();
+        let velocity = entity.velocity.load();
+        let slowed = match &self.kind {
+            MinecartKind::Furnace(minecart) => {
+                minecart.slow_down(in_water, self.is_vehicle(), velocity)
+            }
+            MinecartKind::Chest(minecart) => {
+                container::velocity(entity, minecart.inventory(), velocity)
+            }
+            MinecartKind::Hopper(minecart) => {
+                container::velocity(entity, minecart.inventory(), velocity)
+            }
+            _ => {
+                let friction = if self.is_vehicle() { 0.997 } else { 0.96 };
+                let mut velocity = velocity.multiply(friction, 0.0, friction);
+                if in_water {
+                    velocity = velocity * 0.95;
+                }
+                velocity
+            }
+        };
+        entity.velocity.store(slowed);
     }
 
     const fn container(&self) -> Option<&Arc<MinecartInventory>> {
@@ -106,6 +170,418 @@ impl MinecartEntity {
             MinecartKind::Tnt(_) => Some(&Item::TNT_MINECART),
             _ => None,
         }
+    }
+}
+
+impl MinecartEntity {
+    /// `AbstractMinecart.moveAlongTrack`.
+    #[expect(clippy::too_many_lines)]
+    fn move_along_track(
+        &self,
+        caller: &dyn EntityBase,
+        world: &Arc<World>,
+        rail_pos: BlockPos,
+        block: &Block,
+        state_id: BlockStateId,
+    ) {
+        let entity = &self.vehicle.entity;
+        let in_water = entity.is_in_water();
+        let Some(shape) = rail::shape(block, state_id) else {
+            return;
+        };
+        let start = Self::get_pos(world, entity.pos.load());
+        let mut track_y = f64::from(rail_pos.0.y);
+
+        // A powered rail boosts when powered and brakes otherwise.
+        let (boosts, mut brakes) = if block.id == Block::POWERED_RAIL.id {
+            let powered = PoweredRailLikeProperties::from_state_id(state_id).powered;
+            (powered, !powered)
+        } else {
+            (false, false)
+        };
+
+        // A slope pulls the cart down its low end.
+        let slope = SLOPE_ADJUSTMENT * if in_water { 0.2 } else { 1.0 };
+        let velocity = entity.velocity.load();
+        let (velocity, raised) = match shape {
+            RailShape::AscendingEast => (
+                Vector3::new(velocity.x - slope, velocity.y, velocity.z),
+                true,
+            ),
+            RailShape::AscendingWest => (
+                Vector3::new(velocity.x + slope, velocity.y, velocity.z),
+                true,
+            ),
+            RailShape::AscendingNorth => (
+                Vector3::new(velocity.x, velocity.y, velocity.z + slope),
+                true,
+            ),
+            RailShape::AscendingSouth => (
+                Vector3::new(velocity.x, velocity.y, velocity.z - slope),
+                true,
+            ),
+            _ => (velocity, false),
+        };
+        entity.velocity.store(velocity);
+        if raised {
+            track_y += 1.0;
+        }
+
+        // The motion is kept along the rail, the way the cart is heading.
+        let (first, second) = exits(shape);
+        let mut along_x = second.x - first.x;
+        let mut along_z = second.z - first.z;
+        let along_length = along_x.mul_add(along_x, along_z * along_z).sqrt();
+        let velocity = entity.velocity.load();
+        if velocity.x * along_x + velocity.z * along_z < 0.0 {
+            along_x = -along_x;
+            along_z = -along_z;
+        }
+        let speed = 2.0f64.min(velocity.x.hypot(velocity.z));
+        entity.velocity.store(Vector3::new(
+            speed * along_x / along_length,
+            velocity.y,
+            speed * along_z / along_length,
+        ));
+
+        // A player walking inside a stopped cart gets it moving.
+        let rider = self
+            .vehicle
+            .entity
+            .passengers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .first()
+            .cloned();
+        let rider = rider.as_ref().and_then(|passenger| passenger.get_player());
+        if let Some(player) = rider {
+            let rider_velocity = player.get_entity().velocity.load();
+            let velocity = entity.velocity.load();
+            if rider_velocity
+                .x
+                .mul_add(rider_velocity.x, rider_velocity.z * rider_velocity.z)
+                > 1.0e-4
+                && velocity.x.mul_add(velocity.x, velocity.z * velocity.z) < 0.01
+            {
+                entity.velocity.store(Vector3::new(
+                    velocity.x + rider_velocity.x * 0.1,
+                    velocity.y,
+                    velocity.z + rider_velocity.z * 0.1,
+                ));
+                brakes = false;
+            }
+        }
+
+        if brakes {
+            let velocity = entity.velocity.load();
+            let speed = velocity.x.hypot(velocity.z);
+            if speed < 0.03 {
+                entity.velocity.store(Vector3::default());
+            } else {
+                entity.velocity.store(velocity.multiply(0.5, 0.0, 0.5));
+            }
+        }
+
+        // Snap onto the rail segment, then roll along it.
+        let pos = entity.pos.load();
+        let first_x = f64::from(rail_pos.0.x) + 0.5 + first.x * 0.5;
+        let first_z = f64::from(rail_pos.0.z) + 0.5 + first.z * 0.5;
+        let segment_x = f64::from(rail_pos.0.x) + 0.5 + second.x * 0.5 - first_x;
+        let segment_z = f64::from(rail_pos.0.z) + 0.5 + second.z * 0.5 - first_z;
+        let along = if segment_x == 0.0 {
+            pos.z - f64::from(rail_pos.0.z)
+        } else if segment_z == 0.0 {
+            pos.x - f64::from(rail_pos.0.x)
+        } else {
+            ((pos.x - first_x) * segment_x + (pos.z - first_z) * segment_z) * 2.0
+        };
+        entity.set_pos(Vector3::new(
+            first_x + segment_x * along,
+            track_y,
+            first_z + segment_z * along,
+        ));
+
+        // `moveMinecartOnRail`: ridden carts move at three quarters.
+        let multiplier = if self.is_vehicle() { 0.75 } else { 1.0 };
+        let max_speed = self.max_speed(in_water);
+        let velocity = entity.velocity.load();
+        self.move_entity(
+            caller,
+            Vector3::new(
+                (multiplier * velocity.x).clamp(-max_speed, max_speed),
+                0.0,
+                (multiplier * velocity.z).clamp(-max_speed, max_speed),
+            ),
+        );
+
+        // Onto the raised end of a slope, rise with it.
+        let pos = entity.pos.load();
+        let (cell_x, cell_z) = (pos.x.floor() as i32, pos.z.floor() as i32);
+        if cell_x == rail_pos.0.x && cell_z == rail_pos.0.z {
+            if first.y != 0.0 {
+                entity.set_pos(Vector3::new(pos.x, pos.y + first.y, pos.z));
+            } else if second.y != 0.0 {
+                entity.set_pos(Vector3::new(pos.x, pos.y + second.y, pos.z));
+            }
+        }
+
+        self.apply_natural_slowdown();
+
+        // A drop since the start of the tick speeds the cart up, a climb slows it.
+        let end = Self::get_pos(world, entity.pos.load());
+        if let (Some(start), Some(end)) = (start, &end) {
+            let height_change = (start.y - end.y) * 0.05;
+            let velocity = entity.velocity.load();
+            let speed = velocity.x.hypot(velocity.z);
+            if speed > 0.0 {
+                entity.velocity.store(velocity.multiply(
+                    (speed + height_change) / speed,
+                    1.0,
+                    (speed + height_change) / speed,
+                ));
+            }
+            let pos = entity.pos.load();
+            entity.set_pos(Vector3::new(pos.x, end.y, pos.z));
+        }
+
+        // In another block now: the motion turns straight towards it.
+        let pos = entity.pos.load();
+        let (cell_x, cell_z) = (pos.x.floor() as i32, pos.z.floor() as i32);
+        if cell_x != rail_pos.0.x || cell_z != rail_pos.0.z {
+            let velocity = entity.velocity.load();
+            let speed = velocity.x.hypot(velocity.z);
+            entity.velocity.store(Vector3::new(
+                speed * f64::from(cell_x - rail_pos.0.x),
+                velocity.y,
+                speed * f64::from(cell_z - rail_pos.0.z),
+            ));
+        }
+
+        // `BaseRailBlock.onMinecartPass` (NeoForge): Create's rails answer here.
+        match block.name {
+            CONTROLLER_RAIL => {
+                if let MinecartKind::Furnace(minecart) = &self.kind {
+                    minecart.set_push(rails_bells::controller_rail_push(state_id));
+                }
+                entity.velocity.store(rails_bells::on_minecart_pass(
+                    world,
+                    &rail_pos,
+                    state_id,
+                    entity.pos.load(),
+                    entity.velocity.load(),
+                    0.4,
+                ));
+            }
+            CART_ASSEMBLER => cart::on_minecart_pass(world, &rail_pos, entity.entity_id),
+            _ => {}
+        }
+
+        // The powered rail's boost; from standing still, only away from a wall.
+        if boosts {
+            let velocity = entity.velocity.load();
+            let speed = velocity.x.hypot(velocity.z);
+            if speed > 0.01 {
+                entity.velocity.store(Vector3::new(
+                    velocity.x + velocity.x / speed * 0.06,
+                    velocity.y,
+                    velocity.z + velocity.z / speed * 0.06,
+                ));
+            } else {
+                let (mut velocity_x, mut velocity_z) = (velocity.x, velocity.z);
+                match shape {
+                    RailShape::EastWest => {
+                        if Self::is_redstone_conductor(world, rail_pos.west()) {
+                            velocity_x = 0.02;
+                        } else if Self::is_redstone_conductor(world, rail_pos.east()) {
+                            velocity_x = -0.02;
+                        }
+                    }
+                    RailShape::NorthSouth => {
+                        if Self::is_redstone_conductor(world, rail_pos.north()) {
+                            velocity_z = 0.02;
+                        } else if Self::is_redstone_conductor(world, rail_pos.south()) {
+                            velocity_z = -0.02;
+                        }
+                    }
+                    _ => {}
+                }
+                entity
+                    .velocity
+                    .store(Vector3::new(velocity_x, velocity.y, velocity_z));
+            }
+        }
+
+        // `MinecartFurnace.moveAlongTrack`: the push turns the way the cart goes.
+        if let MinecartKind::Furnace(minecart) = &self.kind {
+            minecart.redirect_push(entity.velocity.load());
+        }
+    }
+
+    /// `AbstractMinecart.comeOffTrack`: no rail, so gravity and friction.
+    fn come_off_track(&self, caller: &dyn EntityBase) {
+        let entity = &self.vehicle.entity;
+        let max_speed = self.max_speed(entity.is_in_water());
+        let velocity = entity.velocity.load();
+        let velocity = Vector3::new(
+            velocity.x.clamp(-max_speed, max_speed),
+            velocity.y,
+            velocity.z.clamp(-max_speed, max_speed),
+        );
+        let velocity = if entity.on_ground.load(Ordering::Relaxed) {
+            velocity * 0.5
+        } else {
+            velocity
+        };
+        entity.velocity.store(velocity);
+        self.move_entity(caller, velocity);
+        if !entity.on_ground.load(Ordering::Relaxed) {
+            let velocity = entity.velocity.load();
+            entity.velocity.store(velocity * 0.95);
+        }
+    }
+
+    /// `AbstractMinecart.getPos`: where a cart at `pos` sits on the rail there,
+    /// or `None` off the rails.
+    fn get_pos(world: &World, pos: Vector3<f64>) -> Option<Vector3<f64>> {
+        let x = pos.x.floor() as i32;
+        let mut y = pos.y.floor() as i32;
+        let z = pos.z.floor() as i32;
+        if rail::is_rail(world.get_block(&BlockPos::new(x, y - 1, z))) {
+            y -= 1;
+        }
+        let (block, state_id) = world.get_block_and_state_id(&BlockPos::new(x, y, z));
+        let shape = rail::shape(block, state_id)?;
+        let (first, second) = exits(shape);
+        let block_y = f64::from(y);
+        let first_x = f64::from(x) + 0.5 + first.x * 0.5;
+        let first_y = block_y + RAIL_HEIGHT + first.y * 0.5;
+        let first_z = f64::from(z) + 0.5 + first.z * 0.5;
+        let segment_x = f64::from(x) + 0.5 + second.x * 0.5 - first_x;
+        let climb = (block_y + RAIL_HEIGHT + second.y * 0.5 - first_y) * 2.0;
+        let segment_z = f64::from(z) + 0.5 + second.z * 0.5 - first_z;
+        let along = if segment_x == 0.0 {
+            pos.z - f64::from(z)
+        } else if segment_z == 0.0 {
+            pos.x - f64::from(x)
+        } else {
+            ((pos.x - first_x) * segment_x + (pos.z - first_z) * segment_z) * 2.0
+        };
+        let mut cart_y = first_y + climb * along;
+        if climb < 0.0 {
+            cart_y += 1.0;
+        } else if climb > 0.0 {
+            cart_y += 0.5;
+        }
+        Some(Vector3::new(
+            first_x + segment_x * along,
+            cart_y,
+            first_z + segment_z * along,
+        ))
+    }
+
+    /// `AbstractMinecart.activateMinecart` and its overrides: what a powered
+    /// activator rail does to the cart.
+    fn activate_minecart(&self, powered: bool) {
+        let entity = &self.vehicle.entity;
+        match &self.kind {
+            MinecartKind::Tnt(minecart) => {
+                if powered {
+                    minecart.prime(entity, 80);
+                }
+            }
+            MinecartKind::Hopper(minecart) => minecart.set_enabled(powered),
+            MinecartKind::Rideable(_) => {
+                if !powered {
+                    return;
+                }
+                let riders = entity
+                    .passengers
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .clone();
+                for rider in &riders {
+                    entity.remove_passenger_sync(rider.get_entity().entity_id);
+                }
+                if self.vehicle.get_hurt_time() == 0 {
+                    self.vehicle.set_hurt_dir(-self.vehicle.get_hurt_dir());
+                    self.vehicle.set_hurt_time(10);
+                    self.vehicle.set_damage(50.0);
+                    self.vehicle.send_wobble_metadata();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The end of `AbstractMinecart.tick`: a moving rideable cart picks up
+    /// what it touches and shoves the rest, and carts shove each other.
+    fn push_and_pick_up(&self, world: &Arc<World>, caller: &dyn EntityBase) {
+        let entity = &self.vehicle.entity;
+        let around = entity.bounding_box.load().expand(0.2, 0.0, 0.2);
+        let velocity = entity.velocity.load();
+        let moving = velocity.x.mul_add(velocity.x, velocity.z * velocity.z) > 0.01;
+        if !matches!(self.kind, MinecartKind::Rideable(_)) || !moving {
+            for other in world.get_entities_at_box(&around) {
+                if !self.has_passenger(other.as_ref())
+                    && other.is_pushable()
+                    && rail::is_minecart(other.get_entity())
+                {
+                    other.push(caller);
+                }
+            }
+            return;
+        }
+        for other in world.get_entities_at_box(&around) {
+            if other.get_entity().entity_id == entity.entity_id || !other.is_pushable() {
+                continue;
+            }
+            let picked_up = other.get_player().is_none()
+                && other.get_entity().entity_type.id != EntityType::IRON_GOLEM.id
+                && !rail::is_minecart(other.get_entity())
+                && !self.is_vehicle()
+                && !other.is_passenger();
+            if picked_up && let Some(minecart) = world.get_entity_by_id(entity.entity_id) {
+                entity.add_passenger(minecart, other);
+            } else {
+                other.push(caller);
+            }
+        }
+        for player in world.get_players_at_box(&around) {
+            player.push(caller);
+        }
+    }
+
+    /// `AbstractMinecart.positionRider`: riders sit on the cart, villagers and
+    /// traders a little lower.
+    fn position_riders(&self) {
+        let entity = &self.vehicle.entity;
+        let riders = entity
+            .passengers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let pos = entity.pos.load();
+        for rider in riders {
+            let lowered = matches!(
+                rider.get_entity().entity_type.id,
+                id if id == EntityType::VILLAGER.id || id == EntityType::WANDERING_TRADER.id
+            );
+            rider.get_entity().set_pos(Vector3::new(
+                pos.x,
+                pos.y
+                    + if lowered {
+                        LOWERED_RIDER_HEIGHT
+                    } else {
+                        RIDER_HEIGHT
+                    },
+                pos.z,
+            ));
+        }
+    }
+
+    /// `BlockStateBase.isRedstoneConductor`: a full block conducts.
+    fn is_redstone_conductor(world: &World, pos: BlockPos) -> bool {
+        world.get_block_state(&pos).is_full_cube()
     }
 }
 
@@ -130,355 +606,85 @@ impl EntityBase for MinecartEntity {
         }
     }
 
-    #[allow(clippy::too_many_lines)]
+    /// `AbstractMinecart.tick`, server side.
     fn tick(&self, caller: &dyn EntityBase, _server: &Server) {
         self.vehicle.tick();
-        if let MinecartKind::Furnace(minecart) = &self.kind {
-            minecart.tick(&self.vehicle.entity);
+        let entity = &self.vehicle.entity;
+        let world = entity.world.load_full();
+
+        let pos_before = entity.pos.load();
+        let yaw_before = entity.yaw.load();
+
+        // `Entity.applyGravity`
+        let gravity = if entity.is_in_water() {
+            WATER_GRAVITY
+        } else {
+            LAND_GRAVITY
+        };
+        let mut velocity = entity.velocity.load();
+        velocity.y -= gravity;
+        entity.velocity.store(velocity);
+
+        let x = pos_before.x.floor() as i32;
+        let mut y = pos_before.y.floor() as i32;
+        let z = pos_before.z.floor() as i32;
+        if rail::is_rail(world.get_block(&BlockPos::new(x, y - 1, z))) {
+            y -= 1;
         }
-
-        let world = self.vehicle.entity.world.load();
-        let pos = self.vehicle.entity.pos.load();
-        let mut block_pos = BlockPos(Vector3::new(
-            pos.x.floor() as i32,
-            pos.y.floor() as i32,
-            pos.z.floor() as i32,
-        ));
-
-        let (mut block, mut state_id) = world.get_block_and_state_id(&block_pos);
-
-        let mut is_powered_rail = block.id == Block::POWERED_RAIL.id;
-        let mut is_activator_rail = block.id == Block::ACTIVATOR_RAIL.id;
-        let mut cart_assembler_shape =
-            crate::mods::create::contraption::cart::rail_shape_for_cart(block, state_id);
-        let mut controller_rail_shape =
-            crate::mods::create::rails_bells::controller_rail_shape(block, state_id);
-        let mut is_on_rails = is_powered_rail
-            || is_activator_rail
-            || block.id == Block::RAIL.id
-            || block.id == Block::DETECTOR_RAIL.id
-            || cart_assembler_shape.is_some()
-            || controller_rail_shape.is_some();
-
-        // If not on rails at current Y level, check the block directly below
-        if !is_on_rails {
-            let below_block_pos = BlockPos(Vector3::new(
-                block_pos.0.x,
-                block_pos.0.y - 1,
-                block_pos.0.z,
-            ));
-            let (below_block, below_state_id) = world.get_block_and_state_id(&below_block_pos);
-            let below_assembler_shape = crate::mods::create::contraption::cart::rail_shape_for_cart(
-                below_block,
-                below_state_id,
-            );
-            let below_controller_shape = crate::mods::create::rails_bells::controller_rail_shape(
-                below_block,
-                below_state_id,
-            );
-            if below_block.id == Block::RAIL.id
-                || below_block.id == Block::POWERED_RAIL.id
-                || below_block.id == Block::DETECTOR_RAIL.id
-                || below_block.id == Block::ACTIVATOR_RAIL.id
-                || below_assembler_shape.is_some()
-                || below_controller_shape.is_some()
+        let rail_pos = BlockPos::new(x, y, z);
+        let (block, state_id) = world.get_block_and_state_id(&rail_pos);
+        if rail::is_rail(block) {
+            self.move_along_track(caller, &world, rail_pos, block, state_id);
+            if block.id == Block::ACTIVATOR_RAIL.id {
+                self.activate_minecart(PoweredRailLikeProperties::from_state_id(state_id).powered);
+            }
+            if block.id == Block::DETECTOR_RAIL.id
+                && let Some(server) = world.server.upgrade()
             {
-                block_pos = below_block_pos;
-                block = below_block;
-                state_id = below_state_id;
-                is_powered_rail = block.id == Block::POWERED_RAIL.id;
-                is_activator_rail = block.id == Block::ACTIVATOR_RAIL.id;
-                cart_assembler_shape = below_assembler_shape;
-                controller_rail_shape = below_controller_shape;
-                is_on_rails = true;
+                world.block_registry.on_entity_collision(
+                    block,
+                    &world,
+                    self,
+                    &rail_pos,
+                    world.get_block_state(&rail_pos),
+                    &server,
+                );
             }
-        }
-        if cart_assembler_shape.is_some() {
-            let world_arc = self.vehicle.entity.world.load_full();
-            crate::mods::create::contraption::cart::on_minecart_pass(
-                &world_arc,
-                &block_pos,
-                self.vehicle.entity.entity_id,
-            );
+        } else {
+            self.come_off_track(caller);
         }
 
-        if is_powered_rail || is_activator_rail {
-            let props = PoweredRailLikeProperties::from_state_id(state_id);
-            let powered = props.powered;
-
-            if is_activator_rail && let MinecartKind::Hopper(minecart) = &self.kind {
-                minecart.set_enabled(!powered);
-            }
-        } else if block.id == Block::DETECTOR_RAIL.id
-            && let Some(server) = world.server.upgrade()
-        {
-            world.block_registry.on_entity_collision(
-                block,
-                &world,
-                self,
-                &block_pos,
-                world.get_block_state(&block_pos),
-                &server,
-            );
+        // The cart faces the way it went, unless that turns it around: then it
+        // is drawn flipped instead.
+        let pos = entity.pos.load();
+        let dx = pos_before.x - pos.x;
+        let dz = pos_before.z - pos.z;
+        let mut yaw = yaw_before;
+        let mut flipped = self.flipped.load(Ordering::Relaxed);
+        if dx * dx + dz * dz > 0.001 {
+            yaw = (dz.atan2(dx).to_degrees() as f32) + if flipped { 180.0 } else { 0.0 };
         }
-
-        if is_powered_rail || is_activator_rail {
-            let props = PoweredRailLikeProperties::from_state_id(state_id);
-            let powered = props.powered;
-
-            if powered {
-                if is_powered_rail {
-                    let mut velocity = self.vehicle.entity.velocity.load();
-                    let speed = velocity.length();
-                    if speed > 0.01 {
-                        let new_speed = (speed + 0.06).min(0.4);
-                        velocity = velocity
-                            .normalize()
-                            .multiply(new_speed, new_speed, new_speed);
-                        self.vehicle.entity.velocity.store(velocity);
-                    } else {
-                        let yaw = self.vehicle.entity.yaw.load();
-                        let push_dir = Vector3::new(
-                            -f64::from((yaw.to_radians()).sin()),
-                            0.0,
-                            f64::from((yaw.to_radians()).cos()),
-                        );
-                        self.vehicle
-                            .entity
-                            .velocity
-                            .store(push_dir.multiply(0.1, 0.1, 0.1));
-                    }
-                    self.vehicle.entity.send_velocity();
-                } else if is_activator_rail {
-                    match &self.kind {
-                        MinecartKind::Tnt(minecart) => {
-                            minecart.prime(&self.vehicle.entity, 80);
-                        }
-                        MinecartKind::Rideable(_) => {
-                            if let Ok(passengers) = self.vehicle.entity.passengers.try_lock() {
-                                let p_ids: Vec<i32> = passengers
-                                    .iter()
-                                    .map(|p| p.get_entity().entity_id)
-                                    .collect();
-                                if !p_ids.is_empty() {
-                                    let world = self.vehicle.entity.world.load();
-                                    let vid = self.vehicle.entity.entity_id;
-                                    if let Some(v) = world.get_entity_by_id(vid) {
-                                        for pid in p_ids {
-                                            v.get_entity().remove_passenger_sync(pid);
-                                        }
-                                    }
-                                }
-                            }
-                            if self.vehicle.get_hurt_time() == 0 {
-                                self.vehicle.set_hurt_dir(-self.vehicle.get_hurt_dir());
-                                self.vehicle.set_hurt_time(10);
-                                self.vehicle.set_damage(50.0);
-                                self.vehicle.send_wobble_metadata();
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-            } else if is_powered_rail {
-                let mut velocity = self.vehicle.entity.velocity.load();
-                velocity = velocity.multiply(0.5, 0.5, 0.5);
-                if velocity.length() < 0.01 {
-                    velocity = Vector3::new(0.0, 0.0, 0.0);
-                }
-                self.vehicle.entity.velocity.store(velocity);
-                self.vehicle.entity.send_velocity();
-            }
+        let turned = wrap_degrees(yaw - yaw_before);
+        if turned < -170.0 || turned >= 170.0 {
+            yaw += 180.0;
+            flipped = !flipped;
         }
+        self.flipped.store(flipped, Ordering::Relaxed);
+        entity.set_rotation(yaw, 0.0);
 
+        self.push_and_pick_up(&world, caller);
+        self.position_riders();
+
+        if let MinecartKind::Furnace(minecart) = &self.kind {
+            minecart.tick(entity);
+        }
         if let MinecartKind::Tnt(minecart) = &self.kind
-            && minecart.tick(&self.vehicle.entity)
+            && minecart.tick(entity)
         {
             return;
         }
-
-        let _velocity = self.vehicle.entity.velocity.load();
-
-        let mut velocity = self.vehicle.entity.velocity.load();
-
-        if is_on_rails {
-            use pumpkin_data::block_properties::RailLikeProperties;
-            use pumpkin_data::block_properties::{RailShape, RailShapeStraight};
-
-            let shape = cart_assembler_shape
-                .or(controller_rail_shape)
-                .unwrap_or_else(|| {
-                    if block.id == Block::RAIL.id {
-                        let props = RailLikeProperties::from_state_id(state_id);
-                        props.shape
-                    } else {
-                        let props = PoweredRailLikeProperties::from_state_id(state_id);
-                        match props.shape {
-                            RailShapeStraight::NorthSouth => RailShape::NorthSouth,
-                            RailShapeStraight::EastWest => RailShape::EastWest,
-                            RailShapeStraight::AscendingEast => RailShape::AscendingEast,
-                            RailShapeStraight::AscendingWest => RailShape::AscendingWest,
-                            RailShapeStraight::AscendingNorth => RailShape::AscendingNorth,
-                            RailShapeStraight::AscendingSouth => RailShape::AscendingSouth,
-                        }
-                    }
-                });
-
-            let pos = self.vehicle.entity.pos.load();
-            let block_center_bottom = Vector3::new(
-                f64::from(block_pos.0.x) + 0.5,
-                f64::from(block_pos.0.y),
-                f64::from(block_pos.0.z) + 0.5,
-            );
-
-            let (exit0, exit1) = get_exits(shape);
-            let exit0 = exit0.multiply(0.5, 0.5, 0.5);
-            let exit1 = exit1.multiply(0.5, 0.5, 0.5);
-
-            let in_corner = exit0.x != exit1.x && exit0.z != exit1.z;
-            let mut target_position = pos;
-
-            if in_corner {
-                let from0to1 = exit1 - exit0;
-                let from0topos = pos - block_center_bottom - exit0;
-                let dot_num = from0to1.dot(&from0topos);
-                let dot_den = from0to1.dot(&from0to1);
-                if dot_den != 0.0 {
-                    let travel_vector_from0 =
-                        from0to1.multiply(dot_num / dot_den, dot_num / dot_den, dot_num / dot_den);
-                    target_position = block_center_bottom.add(&exit0).add(&travel_vector_from0);
-                }
-            } else {
-                let z_snap = (exit0.x - exit1.x).abs() > 1e-5;
-                let x_snap = (exit0.z - exit1.z).abs() > 1e-5;
-                if x_snap {
-                    target_position.x = block_center_bottom.x;
-                }
-                if z_snap {
-                    target_position.z = block_center_bottom.z;
-                }
-            }
-
-            target_position.y = match shape {
-                RailShape::AscendingEast
-                | RailShape::AscendingWest
-                | RailShape::AscendingNorth
-                | RailShape::AscendingSouth => pos.y,
-                _ => f64::from(block_pos.0.y) + RAIL_HEIGHT_OFFSET,
-            };
-            self.vehicle.entity.pos.store(target_position);
-
-            let horizontal_in_direction = Vector3::new(exit1.x, 0.0, exit1.z);
-            let mut horizontal_out_direction = Vector3::new(exit0.x, 0.0, exit0.z);
-
-            if velocity.dot(&horizontal_out_direction) < velocity.dot(&horizontal_in_direction) {
-                horizontal_out_direction = horizontal_in_direction;
-            }
-
-            let out_position = block_center_bottom.add(&horizontal_out_direction).add(
-                &horizontal_out_direction
-                    .normalize()
-                    .multiply(1e-5, 1e-5, 1e-5),
-            );
-
-            let mut towards_out = out_position - target_position;
-            towards_out.y = 0.0;
-            let towards_length = towards_out.length();
-            if towards_length > 1e-5 {
-                towards_out = towards_out.normalize();
-                let speed = velocity.length();
-                velocity = towards_out.multiply(speed, speed, speed);
-            }
-
-            velocity.y = 0.0;
-            if controller_rail_shape.is_some() {
-                velocity = crate::mods::create::rails_bells::on_minecart_pass(
-                    &world, &block_pos, state_id, pos, velocity, 0.4,
-                );
-            }
-            self.vehicle.entity.velocity.store(velocity);
-        } else if !self.vehicle.entity.on_ground.load(Ordering::Relaxed) {
-            velocity.y -= GRAVITY;
-            self.vehicle.entity.velocity.store(velocity);
-        }
-
-        if velocity.length() > 0.001 {
-            self.move_entity(caller, velocity);
-
-            if let MinecartKind::Tnt(minecart) = &self.kind
-                && self
-                    .vehicle
-                    .entity
-                    .horizontal_collision
-                    .load(Ordering::Relaxed)
-                && velocity.x.mul_add(velocity.x, velocity.z * velocity.z) >= 0.01
-            {
-                minecart.explode(
-                    &self.vehicle.entity,
-                    velocity.x.mul_add(velocity.x, velocity.z * velocity.z),
-                );
-                return;
-            }
-
-            let new_pos = self.vehicle.entity.pos.load();
-
-            if let Ok(passengers) = self.vehicle.entity.passengers.try_lock() {
-                for passenger in passengers.iter() {
-                    passenger.get_entity().set_pos(new_pos);
-                }
-            }
-
-            #[allow(clippy::useless_let_if_seq)]
-            let mut friction = 0.95; // Vanilla minecart air drag
-
-            if is_on_rails {
-                let has_passengers = self
-                    .vehicle
-                    .entity
-                    .passengers
-                    .try_lock()
-                    .is_ok_and(|p| !p.is_empty());
-                friction = if has_passengers { 0.99 } else { 0.96 };
-            } else {
-                let below_block_pos = BlockPos(Vector3::new(
-                    block_pos.0.x,
-                    block_pos.0.y - 1,
-                    block_pos.0.z,
-                ));
-                let below_block = world.get_block(&below_block_pos);
-
-                let is_on_ground = self.vehicle.entity.on_ground.load(Ordering::Relaxed)
-                    || (below_block.id != Block::AIR.id
-                        && below_block.id != Block::WATER.id
-                        && below_block.id != Block::LAVA.id);
-                let is_in_water = self.vehicle.entity.touching_water.load(Ordering::Relaxed)
-                    || below_block.id == Block::WATER.id;
-
-                if is_on_ground {
-                    friction = 0.5;
-                } else if is_in_water {
-                    friction = 0.95;
-                }
-            }
-
-            let mut next_vel = if is_on_rails && let MinecartKind::Furnace(minecart) = &self.kind {
-                minecart.velocity(&self.vehicle.entity, velocity)
-            } else if is_on_rails && let Some(inventory) = self.container() {
-                container::velocity(&self.vehicle.entity, inventory, velocity)
-            } else {
-                velocity.multiply(friction, friction, friction)
-            };
-            if next_vel.length() < 0.005 {
-                next_vel = Vector3::new(0.0, 0.0, 0.0);
-            }
-            self.vehicle.entity.velocity.store(next_vel);
-            if next_vel.length_squared() == 0.0 {
-                self.vehicle.entity.send_velocity();
-            }
-        }
-
         if let MinecartKind::Hopper(minecart) = &self.kind {
-            minecart.tick(&self.vehicle.entity);
+            minecart.tick(entity);
         }
     }
 
@@ -492,6 +698,15 @@ impl EntityBase for MinecartEntity {
 
     fn is_pushable(&self) -> bool {
         true
+    }
+
+    /// `AbstractMinecart.getBlockSpeedFactor`: a rail never slows the cart on it.
+    fn get_block_speed_factor(&self) -> f32 {
+        let entity = self.get_entity();
+        if rail::is_rail(entity.world.load().get_block(&entity.block_pos.load())) {
+            return 1.0;
+        }
+        entity.get_block_speed_factor()
     }
 
     #[allow(clippy::too_many_lines)]
@@ -548,19 +763,11 @@ impl EntityBase for MinecartEntity {
             xa *= 0.5;
             za *= 0.5;
 
-            let is_other_minecart = other_entity.entity_type.id == EntityType::MINECART.id
-                || other_entity.entity_type.id == EntityType::CHEST_MINECART.id
-                || other_entity.entity_type.id == EntityType::COMMAND_BLOCK_MINECART.id
-                || other_entity.entity_type.id == EntityType::FURNACE_MINECART.id
-                || other_entity.entity_type.id == EntityType::HOPPER_MINECART.id
-                || other_entity.entity_type.id == EntityType::SPAWNER_MINECART.id
-                || other_entity.entity_type.id == EntityType::TNT_MINECART.id;
+            let is_other_minecart = rail::is_minecart(other_entity);
 
             if is_other_minecart {
-                let xo = self_entity.velocity.load().x;
-                let zo = self_entity.velocity.load().z;
-
-                let dir = Vector3::new(xo, 0.0, zo).normalize();
+                // Only carts coming from the side the cart faces bounce off it.
+                let dir = Vector3::new(xa, 0.0, za).normalize();
                 let facing = Vector3::new(
                     f64::from(self_entity.yaw.load().to_radians().cos()),
                     0.0,
@@ -752,58 +959,6 @@ impl EntityBase for MinecartEntity {
             }
             MinecartKind::Rideable(_) => RideableMinecart::interact(&self.vehicle.entity, player),
             MinecartKind::Tnt(_) | MinecartKind::Other => false,
-        }
-    }
-
-    fn on_player_collision(&self, player: &Arc<Player>) {
-        if self.vehicle.entity.has_passenger(player.entity_id()) {
-            return;
-        }
-
-        if player.is_spectator() {
-            return;
-        }
-
-        let player_pos = player.get_entity().pos.load();
-        let minecart_pos = self.vehicle.entity.pos.load();
-
-        let mut diff_x = minecart_pos.x - player_pos.x;
-        let mut diff_z = minecart_pos.z - player_pos.z;
-
-        let dist_sq = diff_x * diff_x + diff_z * diff_z;
-        if dist_sq > 0.0001 {
-            let dist = dist_sq.sqrt();
-            diff_x /= dist;
-            diff_z /= dist;
-
-            let push_force = 0.1;
-            let mut vel = self.vehicle.entity.velocity.load();
-            vel.x += diff_x * push_force;
-            vel.z += diff_z * push_force;
-
-            let horizontal_speed = vel.x.hypot(vel.z);
-            if horizontal_speed > 0.4 {
-                vel.x = (vel.x / horizontal_speed) * 0.4;
-                vel.z = (vel.z / horizontal_speed) * 0.4;
-            }
-
-            self.vehicle.entity.velocity.store(vel);
-            self.vehicle.entity.send_velocity();
-        }
-    }
-
-    fn move_entity(&self, caller: &dyn EntityBase, motion: Vector3<f64>) {
-        let to_position = self.vehicle.entity.pos.load().add(&motion);
-        self.vehicle.entity.move_entity(caller, motion);
-        let entity_id = self.vehicle.entity.entity_id;
-        let world = self.vehicle.entity.world.load().clone();
-        if let Some(dyn_self) = world.get_entity_by_id(entity_id) {
-            let should_continue = dyn_self.push_entities(caller);
-            if should_continue {
-                let current_pos = dyn_self.get_entity().pos.load();
-                let back_motion = to_position.sub(&current_pos);
-                dyn_self.get_entity().move_entity(caller, back_motion);
-            }
         }
     }
 
