@@ -1365,8 +1365,8 @@ pub mod overworld_compiled {
         ctx.sample_wrapper(
             155usize,
             WrapperType::Interpolated {
-                cell_size_xz: 8i32,
-                cell_size_y: 4i32,
+                cell_size_xz: 4i32,
+                cell_size_y: 8i32,
             },
             pos,
             &eval_overworld_154,
@@ -1437,8 +1437,8 @@ pub mod overworld_compiled {
         ctx.sample_wrapper(
             162usize,
             WrapperType::Interpolated {
-                cell_size_xz: 8i32,
-                cell_size_y: 4i32,
+                cell_size_xz: 4i32,
+                cell_size_y: 8i32,
             },
             pos,
             &eval_overworld_161,
@@ -1498,8 +1498,8 @@ pub mod overworld_compiled {
         ctx.sample_wrapper(
             168usize,
             WrapperType::Interpolated {
-                cell_size_xz: 8i32,
-                cell_size_y: 4i32,
+                cell_size_xz: 4i32,
+                cell_size_y: 8i32,
             },
             pos,
             &eval_overworld_167,
@@ -1537,8 +1537,8 @@ pub mod overworld_compiled {
         ctx.sample_wrapper(
             171usize,
             WrapperType::Interpolated {
-                cell_size_xz: 8i32,
-                cell_size_y: 4i32,
+                cell_size_xz: 4i32,
+                cell_size_y: 8i32,
             },
             pos,
             &eval_overworld_170,
@@ -1583,8 +1583,8 @@ pub mod overworld_compiled {
         ctx.sample_wrapper(
             175usize,
             WrapperType::Interpolated {
-                cell_size_xz: 8i32,
-                cell_size_y: 4i32,
+                cell_size_xz: 4i32,
+                cell_size_y: 8i32,
             },
             pos,
             &eval_overworld_174,
@@ -1717,8 +1717,8 @@ pub mod overworld_compiled {
         ctx.sample_wrapper(
             188usize,
             WrapperType::Interpolated {
-                cell_size_xz: 8i32,
-                cell_size_y: 4i32,
+                cell_size_xz: 4i32,
+                cell_size_y: 8i32,
             },
             pos,
             &eval_overworld_187,
@@ -1756,8 +1756,8 @@ pub mod overworld_compiled {
         ctx.sample_wrapper(
             191usize,
             WrapperType::Interpolated {
-                cell_size_xz: 8i32,
-                cell_size_y: 4i32,
+                cell_size_xz: 4i32,
+                cell_size_y: 8i32,
             },
             pos,
             &eval_overworld_190,
@@ -1802,8 +1802,8 @@ pub mod overworld_compiled {
         ctx.sample_wrapper(
             195usize,
             WrapperType::Interpolated {
-                cell_size_xz: 8i32,
-                cell_size_y: 4i32,
+                cell_size_xz: 4i32,
+                cell_size_y: 8i32,
             },
             pos,
             &eval_overworld_194,
@@ -3156,8 +3156,8 @@ pub mod amplified_compiled {
         ctx.sample_wrapper(
             155usize,
             WrapperType::Interpolated {
-                cell_size_xz: 8i32,
-                cell_size_y: 4i32,
+                cell_size_xz: 4i32,
+                cell_size_y: 8i32,
             },
             pos,
             &eval_amplified_154,
@@ -3228,8 +3228,8 @@ pub mod amplified_compiled {
         ctx.sample_wrapper(
             162usize,
             WrapperType::Interpolated {
-                cell_size_xz: 8i32,
-                cell_size_y: 4i32,
+                cell_size_xz: 4i32,
+                cell_size_y: 8i32,
             },
             pos,
             &eval_amplified_161,
@@ -3289,8 +3289,8 @@ pub mod amplified_compiled {
         ctx.sample_wrapper(
             168usize,
             WrapperType::Interpolated {
-                cell_size_xz: 8i32,
-                cell_size_y: 4i32,
+                cell_size_xz: 4i32,
+                cell_size_y: 8i32,
             },
             pos,
             &eval_amplified_167,
@@ -3328,8 +3328,8 @@ pub mod amplified_compiled {
         ctx.sample_wrapper(
             171usize,
             WrapperType::Interpolated {
-                cell_size_xz: 8i32,
-                cell_size_y: 4i32,
+                cell_size_xz: 4i32,
+                cell_size_y: 8i32,
             },
             pos,
             &eval_amplified_170,
@@ -3374,8 +3374,8 @@ pub mod amplified_compiled {
         ctx.sample_wrapper(
             175usize,
             WrapperType::Interpolated {
-                cell_size_xz: 8i32,
-                cell_size_y: 4i32,
+                cell_size_xz: 4i32,
+                cell_size_y: 8i32,
             },
             pos,
             &eval_amplified_174,
@@ -3508,8 +3508,8 @@ pub mod amplified_compiled {
         ctx.sample_wrapper(
             188usize,
             WrapperType::Interpolated {
-                cell_size_xz: 8i32,
-                cell_size_y: 4i32,
+                cell_size_xz: 4i32,
+                cell_size_y: 8i32,
             },
             pos,
             &eval_amplified_187,
@@ -3547,8 +3547,8 @@ pub mod amplified_compiled {
         ctx.sample_wrapper(
             191usize,
             WrapperType::Interpolated {
-                cell_size_xz: 8i32,
-                cell_size_y: 4i32,
+                cell_size_xz: 4i32,
+                cell_size_y: 8i32,
             },
             pos,
             &eval_amplified_190,
@@ -3593,8 +3593,8 @@ pub mod amplified_compiled {
         ctx.sample_wrapper(
             195usize,
             WrapperType::Interpolated {
-                cell_size_xz: 8i32,
-                cell_size_y: 4i32,
+                cell_size_xz: 4i32,
+                cell_size_y: 8i32,
             },
             pos,
             &eval_amplified_194,
@@ -4947,8 +4947,8 @@ pub mod large_biomes_compiled {
         ctx.sample_wrapper(
             155usize,
             WrapperType::Interpolated {
-                cell_size_xz: 8i32,
-                cell_size_y: 4i32,
+                cell_size_xz: 4i32,
+                cell_size_y: 8i32,
             },
             pos,
             &eval_large_biomes_154,
@@ -5019,8 +5019,8 @@ pub mod large_biomes_compiled {
         ctx.sample_wrapper(
             162usize,
             WrapperType::Interpolated {
-                cell_size_xz: 8i32,
-                cell_size_y: 4i32,
+                cell_size_xz: 4i32,
+                cell_size_y: 8i32,
             },
             pos,
             &eval_large_biomes_161,
@@ -5080,8 +5080,8 @@ pub mod large_biomes_compiled {
         ctx.sample_wrapper(
             168usize,
             WrapperType::Interpolated {
-                cell_size_xz: 8i32,
-                cell_size_y: 4i32,
+                cell_size_xz: 4i32,
+                cell_size_y: 8i32,
             },
             pos,
             &eval_large_biomes_167,
@@ -5119,8 +5119,8 @@ pub mod large_biomes_compiled {
         ctx.sample_wrapper(
             171usize,
             WrapperType::Interpolated {
-                cell_size_xz: 8i32,
-                cell_size_y: 4i32,
+                cell_size_xz: 4i32,
+                cell_size_y: 8i32,
             },
             pos,
             &eval_large_biomes_170,
@@ -5165,8 +5165,8 @@ pub mod large_biomes_compiled {
         ctx.sample_wrapper(
             175usize,
             WrapperType::Interpolated {
-                cell_size_xz: 8i32,
-                cell_size_y: 4i32,
+                cell_size_xz: 4i32,
+                cell_size_y: 8i32,
             },
             pos,
             &eval_large_biomes_174,
@@ -5299,8 +5299,8 @@ pub mod large_biomes_compiled {
         ctx.sample_wrapper(
             188usize,
             WrapperType::Interpolated {
-                cell_size_xz: 8i32,
-                cell_size_y: 4i32,
+                cell_size_xz: 4i32,
+                cell_size_y: 8i32,
             },
             pos,
             &eval_large_biomes_187,
@@ -5338,8 +5338,8 @@ pub mod large_biomes_compiled {
         ctx.sample_wrapper(
             191usize,
             WrapperType::Interpolated {
-                cell_size_xz: 8i32,
-                cell_size_y: 4i32,
+                cell_size_xz: 4i32,
+                cell_size_y: 8i32,
             },
             pos,
             &eval_large_biomes_190,
@@ -5384,8 +5384,8 @@ pub mod large_biomes_compiled {
         ctx.sample_wrapper(
             195usize,
             WrapperType::Interpolated {
-                cell_size_xz: 8i32,
-                cell_size_y: 4i32,
+                cell_size_xz: 4i32,
+                cell_size_y: 8i32,
             },
             pos,
             &eval_large_biomes_194,
@@ -5520,8 +5520,8 @@ pub mod nether_compiled {
         ctx.sample_wrapper(
             10usize,
             WrapperType::Interpolated {
-                cell_size_xz: 8i32,
-                cell_size_y: 4i32,
+                cell_size_xz: 4i32,
+                cell_size_y: 8i32,
             },
             pos,
             &eval_nether_9,
@@ -9876,8 +9876,8 @@ pub const OVERWORLD_BASE_NOISE_ROUTER: BaseNoiseRouters = BaseNoiseRouters {
             BaseNoiseFunctionComponent::Wrapper {
                 input_index: 154usize,
                 wrapper: WrapperType::Interpolated {
-                    cell_size_xz: 8i32,
-                    cell_size_y: 4i32,
+                    cell_size_xz: 4i32,
+                    cell_size_y: 8i32,
                 },
             },
             BaseNoiseFunctionComponent::Linear {
@@ -9923,8 +9923,8 @@ pub const OVERWORLD_BASE_NOISE_ROUTER: BaseNoiseRouters = BaseNoiseRouters {
             BaseNoiseFunctionComponent::Wrapper {
                 input_index: 161usize,
                 wrapper: WrapperType::Interpolated {
-                    cell_size_xz: 8i32,
-                    cell_size_y: 4i32,
+                    cell_size_xz: 4i32,
+                    cell_size_y: 8i32,
                 },
             },
             BaseNoiseFunctionComponent::Constant { value: 64f32 },
@@ -9961,8 +9961,8 @@ pub const OVERWORLD_BASE_NOISE_ROUTER: BaseNoiseRouters = BaseNoiseRouters {
             BaseNoiseFunctionComponent::Wrapper {
                 input_index: 167usize,
                 wrapper: WrapperType::Interpolated {
-                    cell_size_xz: 8i32,
-                    cell_size_y: 4i32,
+                    cell_size_xz: 4i32,
+                    cell_size_y: 8i32,
                 },
             },
             BaseNoiseFunctionComponent::Noise {
@@ -9984,8 +9984,8 @@ pub const OVERWORLD_BASE_NOISE_ROUTER: BaseNoiseRouters = BaseNoiseRouters {
             BaseNoiseFunctionComponent::Wrapper {
                 input_index: 170usize,
                 wrapper: WrapperType::Interpolated {
-                    cell_size_xz: 8i32,
-                    cell_size_y: 4i32,
+                    cell_size_xz: 4i32,
+                    cell_size_y: 8i32,
                 },
             },
             BaseNoiseFunctionComponent::Unary {
@@ -10013,8 +10013,8 @@ pub const OVERWORLD_BASE_NOISE_ROUTER: BaseNoiseRouters = BaseNoiseRouters {
             BaseNoiseFunctionComponent::Wrapper {
                 input_index: 174usize,
                 wrapper: WrapperType::Interpolated {
-                    cell_size_xz: 8i32,
-                    cell_size_y: 4i32,
+                    cell_size_xz: 4i32,
+                    cell_size_y: 8i32,
                 },
             },
             BaseNoiseFunctionComponent::Unary {
@@ -10107,8 +10107,8 @@ pub const OVERWORLD_BASE_NOISE_ROUTER: BaseNoiseRouters = BaseNoiseRouters {
             BaseNoiseFunctionComponent::Wrapper {
                 input_index: 187usize,
                 wrapper: WrapperType::Interpolated {
-                    cell_size_xz: 8i32,
-                    cell_size_y: 4i32,
+                    cell_size_xz: 4i32,
+                    cell_size_y: 8i32,
                 },
             },
             BaseNoiseFunctionComponent::Noise {
@@ -10130,8 +10130,8 @@ pub const OVERWORLD_BASE_NOISE_ROUTER: BaseNoiseRouters = BaseNoiseRouters {
             BaseNoiseFunctionComponent::Wrapper {
                 input_index: 190usize,
                 wrapper: WrapperType::Interpolated {
-                    cell_size_xz: 8i32,
-                    cell_size_y: 4i32,
+                    cell_size_xz: 4i32,
+                    cell_size_y: 8i32,
                 },
             },
             BaseNoiseFunctionComponent::Unary {
@@ -10159,8 +10159,8 @@ pub const OVERWORLD_BASE_NOISE_ROUTER: BaseNoiseRouters = BaseNoiseRouters {
             BaseNoiseFunctionComponent::Wrapper {
                 input_index: 194usize,
                 wrapper: WrapperType::Interpolated {
-                    cell_size_xz: 8i32,
-                    cell_size_y: 4i32,
+                    cell_size_xz: 4i32,
+                    cell_size_y: 8i32,
                 },
             },
             BaseNoiseFunctionComponent::Unary {
@@ -18844,8 +18844,8 @@ pub const AMPLIFIED_BASE_NOISE_ROUTER: BaseNoiseRouters = BaseNoiseRouters {
             BaseNoiseFunctionComponent::Wrapper {
                 input_index: 154usize,
                 wrapper: WrapperType::Interpolated {
-                    cell_size_xz: 8i32,
-                    cell_size_y: 4i32,
+                    cell_size_xz: 4i32,
+                    cell_size_y: 8i32,
                 },
             },
             BaseNoiseFunctionComponent::Linear {
@@ -18891,8 +18891,8 @@ pub const AMPLIFIED_BASE_NOISE_ROUTER: BaseNoiseRouters = BaseNoiseRouters {
             BaseNoiseFunctionComponent::Wrapper {
                 input_index: 161usize,
                 wrapper: WrapperType::Interpolated {
-                    cell_size_xz: 8i32,
-                    cell_size_y: 4i32,
+                    cell_size_xz: 4i32,
+                    cell_size_y: 8i32,
                 },
             },
             BaseNoiseFunctionComponent::Constant { value: 64f32 },
@@ -18929,8 +18929,8 @@ pub const AMPLIFIED_BASE_NOISE_ROUTER: BaseNoiseRouters = BaseNoiseRouters {
             BaseNoiseFunctionComponent::Wrapper {
                 input_index: 167usize,
                 wrapper: WrapperType::Interpolated {
-                    cell_size_xz: 8i32,
-                    cell_size_y: 4i32,
+                    cell_size_xz: 4i32,
+                    cell_size_y: 8i32,
                 },
             },
             BaseNoiseFunctionComponent::Noise {
@@ -18952,8 +18952,8 @@ pub const AMPLIFIED_BASE_NOISE_ROUTER: BaseNoiseRouters = BaseNoiseRouters {
             BaseNoiseFunctionComponent::Wrapper {
                 input_index: 170usize,
                 wrapper: WrapperType::Interpolated {
-                    cell_size_xz: 8i32,
-                    cell_size_y: 4i32,
+                    cell_size_xz: 4i32,
+                    cell_size_y: 8i32,
                 },
             },
             BaseNoiseFunctionComponent::Unary {
@@ -18981,8 +18981,8 @@ pub const AMPLIFIED_BASE_NOISE_ROUTER: BaseNoiseRouters = BaseNoiseRouters {
             BaseNoiseFunctionComponent::Wrapper {
                 input_index: 174usize,
                 wrapper: WrapperType::Interpolated {
-                    cell_size_xz: 8i32,
-                    cell_size_y: 4i32,
+                    cell_size_xz: 4i32,
+                    cell_size_y: 8i32,
                 },
             },
             BaseNoiseFunctionComponent::Unary {
@@ -19075,8 +19075,8 @@ pub const AMPLIFIED_BASE_NOISE_ROUTER: BaseNoiseRouters = BaseNoiseRouters {
             BaseNoiseFunctionComponent::Wrapper {
                 input_index: 187usize,
                 wrapper: WrapperType::Interpolated {
-                    cell_size_xz: 8i32,
-                    cell_size_y: 4i32,
+                    cell_size_xz: 4i32,
+                    cell_size_y: 8i32,
                 },
             },
             BaseNoiseFunctionComponent::Noise {
@@ -19098,8 +19098,8 @@ pub const AMPLIFIED_BASE_NOISE_ROUTER: BaseNoiseRouters = BaseNoiseRouters {
             BaseNoiseFunctionComponent::Wrapper {
                 input_index: 190usize,
                 wrapper: WrapperType::Interpolated {
-                    cell_size_xz: 8i32,
-                    cell_size_y: 4i32,
+                    cell_size_xz: 4i32,
+                    cell_size_y: 8i32,
                 },
             },
             BaseNoiseFunctionComponent::Unary {
@@ -19127,8 +19127,8 @@ pub const AMPLIFIED_BASE_NOISE_ROUTER: BaseNoiseRouters = BaseNoiseRouters {
             BaseNoiseFunctionComponent::Wrapper {
                 input_index: 194usize,
                 wrapper: WrapperType::Interpolated {
-                    cell_size_xz: 8i32,
-                    cell_size_y: 4i32,
+                    cell_size_xz: 4i32,
+                    cell_size_y: 8i32,
                 },
             },
             BaseNoiseFunctionComponent::Unary {
@@ -27812,8 +27812,8 @@ pub const LARGE_BIOMES_BASE_NOISE_ROUTER: BaseNoiseRouters = BaseNoiseRouters {
             BaseNoiseFunctionComponent::Wrapper {
                 input_index: 154usize,
                 wrapper: WrapperType::Interpolated {
-                    cell_size_xz: 8i32,
-                    cell_size_y: 4i32,
+                    cell_size_xz: 4i32,
+                    cell_size_y: 8i32,
                 },
             },
             BaseNoiseFunctionComponent::Linear {
@@ -27859,8 +27859,8 @@ pub const LARGE_BIOMES_BASE_NOISE_ROUTER: BaseNoiseRouters = BaseNoiseRouters {
             BaseNoiseFunctionComponent::Wrapper {
                 input_index: 161usize,
                 wrapper: WrapperType::Interpolated {
-                    cell_size_xz: 8i32,
-                    cell_size_y: 4i32,
+                    cell_size_xz: 4i32,
+                    cell_size_y: 8i32,
                 },
             },
             BaseNoiseFunctionComponent::Constant { value: 64f32 },
@@ -27897,8 +27897,8 @@ pub const LARGE_BIOMES_BASE_NOISE_ROUTER: BaseNoiseRouters = BaseNoiseRouters {
             BaseNoiseFunctionComponent::Wrapper {
                 input_index: 167usize,
                 wrapper: WrapperType::Interpolated {
-                    cell_size_xz: 8i32,
-                    cell_size_y: 4i32,
+                    cell_size_xz: 4i32,
+                    cell_size_y: 8i32,
                 },
             },
             BaseNoiseFunctionComponent::Noise {
@@ -27920,8 +27920,8 @@ pub const LARGE_BIOMES_BASE_NOISE_ROUTER: BaseNoiseRouters = BaseNoiseRouters {
             BaseNoiseFunctionComponent::Wrapper {
                 input_index: 170usize,
                 wrapper: WrapperType::Interpolated {
-                    cell_size_xz: 8i32,
-                    cell_size_y: 4i32,
+                    cell_size_xz: 4i32,
+                    cell_size_y: 8i32,
                 },
             },
             BaseNoiseFunctionComponent::Unary {
@@ -27949,8 +27949,8 @@ pub const LARGE_BIOMES_BASE_NOISE_ROUTER: BaseNoiseRouters = BaseNoiseRouters {
             BaseNoiseFunctionComponent::Wrapper {
                 input_index: 174usize,
                 wrapper: WrapperType::Interpolated {
-                    cell_size_xz: 8i32,
-                    cell_size_y: 4i32,
+                    cell_size_xz: 4i32,
+                    cell_size_y: 8i32,
                 },
             },
             BaseNoiseFunctionComponent::Unary {
@@ -28043,8 +28043,8 @@ pub const LARGE_BIOMES_BASE_NOISE_ROUTER: BaseNoiseRouters = BaseNoiseRouters {
             BaseNoiseFunctionComponent::Wrapper {
                 input_index: 187usize,
                 wrapper: WrapperType::Interpolated {
-                    cell_size_xz: 8i32,
-                    cell_size_y: 4i32,
+                    cell_size_xz: 4i32,
+                    cell_size_y: 8i32,
                 },
             },
             BaseNoiseFunctionComponent::Noise {
@@ -28066,8 +28066,8 @@ pub const LARGE_BIOMES_BASE_NOISE_ROUTER: BaseNoiseRouters = BaseNoiseRouters {
             BaseNoiseFunctionComponent::Wrapper {
                 input_index: 190usize,
                 wrapper: WrapperType::Interpolated {
-                    cell_size_xz: 8i32,
-                    cell_size_y: 4i32,
+                    cell_size_xz: 4i32,
+                    cell_size_y: 8i32,
                 },
             },
             BaseNoiseFunctionComponent::Unary {
@@ -28095,8 +28095,8 @@ pub const LARGE_BIOMES_BASE_NOISE_ROUTER: BaseNoiseRouters = BaseNoiseRouters {
             BaseNoiseFunctionComponent::Wrapper {
                 input_index: 194usize,
                 wrapper: WrapperType::Interpolated {
-                    cell_size_xz: 8i32,
-                    cell_size_y: 4i32,
+                    cell_size_xz: 4i32,
+                    cell_size_y: 8i32,
                 },
             },
             BaseNoiseFunctionComponent::Unary {
@@ -32989,8 +32989,8 @@ pub const NETHER_BASE_NOISE_ROUTER: BaseNoiseRouters = BaseNoiseRouters {
             BaseNoiseFunctionComponent::Wrapper {
                 input_index: 9usize,
                 wrapper: WrapperType::Interpolated {
-                    cell_size_xz: 8i32,
-                    cell_size_y: 4i32,
+                    cell_size_xz: 4i32,
+                    cell_size_y: 8i32,
                 },
             },
             BaseNoiseFunctionComponent::Linear {
