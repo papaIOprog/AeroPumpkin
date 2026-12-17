@@ -8,7 +8,6 @@ use crate::{
     entity::{
         Entity, EntityBase,
         area_effect_cloud::AreaEffectCloudEntity,
-        boss::ender_dragon::EnderDragonPart,
         living::LivingEntity,
         projectile::{
             ProjectileHit, ThrownItemEntity,
@@ -70,16 +69,6 @@ impl DragonFireballEntity {
         self.acceleration_power
             .store(value.to_bits(), Ordering::Relaxed);
     }
-
-    fn is_owned_entity(&self, other: &dyn EntityBase) -> bool {
-        if self.thrown.owner.matches(other.get_entity()) {
-            return true;
-        }
-        if let Some(part) = other.cast_any().downcast_ref::<EnderDragonPart>() {
-            return self.thrown.owner.uuid() == Some(part.dragon_uuid);
-        }
-        false
-    }
 }
 
 impl EntityBase for DragonFireballEntity {
@@ -138,13 +127,7 @@ impl EntityBase for DragonFireballEntity {
         self
     }
 
-    fn on_hit(&self, hit: ProjectileHit) {
-        if let ProjectileHit::Entity { ref entity, .. } = hit
-            && self.is_owned_entity(entity.as_ref())
-        {
-            return;
-        }
-
+    fn on_hit(&self, _hit: ProjectileHit) {
         let entity = self.get_entity();
         let world = entity.world.load();
         let fireball_pos = entity.pos.load();
@@ -156,11 +139,7 @@ impl EntityBase for DragonFireballEntity {
 
         let mut cloud_pos = fireball_pos;
         for candidate in world.get_all_at_box(&search_box) {
-            if candidate.get_living_entity().is_none()
-                || !candidate.get_entity().is_alive()
-                || candidate.is_spectator()
-                || self.is_owned_entity(candidate.as_ref())
-            {
+            if candidate.get_living_entity().is_none() || candidate.is_spectator() {
                 continue;
             }
             let cand_pos = candidate.get_entity().pos.load();

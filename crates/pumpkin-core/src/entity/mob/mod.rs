@@ -1291,6 +1291,9 @@ pub(crate) fn drop_from_gift_loot_table(
 }
 
 pub trait Mob: EntityBase + Send + Sync {
+    /// Client-created hitboxes that only participate in spatial queries and interactions.
+    fn collect_sub_entities(&self, _parts: &mut Vec<std::sync::Weak<dyn EntityBase>>) {}
+
     fn is_sensitive_to_water(&self) -> bool {
         false
     }
@@ -1636,6 +1639,24 @@ pub trait Mob: EntityBase + Send + Sync {
     fn before_mob_ai_step(&self) {}
 
     fn mob_ai_step(&self) {}
+
+    /// Return true when the mob replaces the entire living entity AI step.
+    fn override_ai_step(&self) -> bool {
+        false
+    }
+
+    fn mob_can_hit(&self) -> bool {
+        true
+    }
+
+    fn mob_kill(&self, caller: &dyn EntityBase) {
+        caller.damage(caller, f32::MAX, DamageType::GENERIC_KILL);
+    }
+
+    /// Some bosses advance a separate timer during base tick, before the AI step.
+    fn uses_default_death_timer(&self) -> bool {
+        true
+    }
 
     fn ticks_navigation(&self) -> bool {
         true
@@ -2721,8 +2742,12 @@ impl<T: Mob + Send + 'static> EntityBase for T {
         true
     }
 
+    fn kill(&self, caller: &dyn EntityBase) {
+        self.mob_kill(caller);
+    }
+
     fn can_hit(&self) -> bool {
-        true
+        self.mob_can_hit()
     }
 
     fn damage_with_context(

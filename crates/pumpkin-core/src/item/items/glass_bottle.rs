@@ -1,19 +1,24 @@
 use std::any::Any;
-use std::sync::Arc;
 
 use crate::block::registry::BlockActionResult;
+use crate::entity::EntityBase;
+use crate::entity::area_effect_cloud::AreaEffectCloudEntity;
+use crate::entity::boss::ender_dragon::EnderDragonEntity;
 use crate::entity::player::Player;
+use crate::item::items::bucket::create_filled_result;
 use crate::item::{ItemBehaviour, ItemMetadata};
 use crate::server::Server;
-use crate::world::World;
 use pumpkin_data::block_properties::WaterCauldronLikeProperties;
 use pumpkin_data::data_component::DataComponent;
 use pumpkin_data::data_component_impl::PotionContentsImpl;
+use pumpkin_data::fluid::Fluid;
+use pumpkin_data::game_event::GameEvent;
 use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::potion::Potion;
 use pumpkin_data::sound::{Sound, SoundCategory};
-use pumpkin_data::{Block, BlockDirection, BlockId};
+use pumpkin_data::statistic::{CustomStatistic, StatisticCategory};
+use pumpkin_data::{Block, BlockDirection, BlockId, BlockStateId};
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
 use pumpkin_world::world::BlockFlags;
@@ -39,65 +44,104 @@ pub fn water_bottle() -> ItemStack {
 
 pub struct GlassBottleItem;
 
+/// Vanilla `BottleItem.use`: `level.getFluidState(pos).is(FluidTags.WATER)`.
+fn is_water_fluid(state_id: BlockStateId) -> bool {
+    Fluid::of_block_state(state_id).matches_type(&Fluid::WATER)
+}
+
 impl ItemMetadata for GlassBottleItem {
     fn ids() -> Box<[u16]> {
         Box::new([Item::GLASS_BOTTLE.id])
     }
 }
 
+impl GlassBottleItem {
+    fn turn_bottle_into_item(
+        player: &Player,
+        hand: pumpkin_util::Hand,
+        mut held: ItemStack,
+        stack_to_give: ItemStack,
+    ) {
+        player.increment_stat(StatisticCategory::Used, i32::from(Item::GLASS_BOTTLE.id), 1);
+        create_filled_result(&mut held, player, stack_to_give, true);
+        player.inventory().set_stack_in_hand(hand, held);
+    }
+}
+
 impl ItemBehaviour for GlassBottleItem {
-    fn normal_use(&self, _item: &Item, player: &Player) {
-        let world = player.world();
-        let (start_pos, end_pos) = self.get_start_and_end_pos(player);
-        let checker = |pos: &BlockPos, world_inner: &Arc<World>| {
-            let state_id = world_inner.get_block_state_id(pos);
-            let block = Block::from_state_id(state_id);
-            if state_id == Block::AIR.default_state.id {
-                return false;
-            }
-            block.id == Block::WATER.id || block.is_waterlogged(state_id)
+    fn normal_use(&self, item: &Item, player: &Player) {
+        let (yaw, pitch) = player.rotation();
+        self.normal_use_with_hand(item, player, yaw, pitch, pumpkin_util::Hand::Right);
+    }
+
+    fn normal_use_with_hand(
+        &self,
+        _item: &Item,
+        player: &Player,
+        yaw: f32,
+        pitch: f32,
+        hand: pumpkin_util::Hand,
+    ) {
+        let held = match hand {
+            pumpkin_util::Hand::Right => player.inventory().held_item(),
+            pumpkin_util::Hand::Left => player.inventory().off_hand_item(),
         };
+        if held.is_empty() || held.item.id != Item::GLASS_BOTTLE.id {
+            return;
+        }
 
-        if let Some((hit_pos, _)) = world.raycast(start_pos, end_pos, checker) {
-            world.play_sound(
-                Sound::ItemBottleFill,
-                SoundCategory::Players,
-                &hit_pos.to_f64(),
-            );
-
-            let water_bottle = water_bottle();
-            let mut held = player.inventory().held_item();
-            let mut is_main = true;
-            if held.is_empty() || held.item.id != Item::GLASS_BOTTLE.id {
-                held = player.inventory().off_hand_item();
-                is_main = false;
-                if held.is_empty() || held.item.id != Item::GLASS_BOTTLE.id {
-                    return;
-                }
+        let world = player.world();
+        let search_box = player
+            .get_entity()
+            .bounding_box
+            .load()
+            .expand(2.0, 2.0, 2.0);
+        for candidate in world.get_entities_at_box(&search_box) {
+            if let Some(cloud) = candidate.cast_any().downcast_ref::<AreaEffectCloudEntity>()
+                && cloud.entity.is_alive()
+                && cloud
+                    .owner
+                    .get(&world)
+                    .is_some_and(|owner| owner.cast_any().is::<EnderDragonEntity>())
+            {
+                cloud.shrink_for_bottle();
+                world.play_sound(
+                    Sound::ItemBottleFillDragonbreath,
+                    SoundCategory::Neutral,
+                    &player.position(),
+                );
+                player
+                    .get_entity()
+                    .emit_own_game_event(player, GameEvent::FluidPickup);
+                Self::turn_bottle_into_item(
+                    player,
+                    hand,
+                    held,
+                    ItemStack::new(1, &Item::DRAGON_BREATH),
+                );
+                return;
             }
+        }
 
-            if held.item_count == 1 && player.gamemode.load() != pumpkin_util::GameMode::Creative {
-                if is_main {
-                    player.inventory().set_held_item(water_bottle);
-                } else {
-                    player
-                        .inventory()
-                        .set_stack_in_hand(pumpkin_util::Hand::Left, water_bottle);
-                }
-            } else {
-                held.decrement_unless_creative(player.gamemode.load(), 1);
-                if is_main {
-                    player.inventory().set_held_item(held);
-                } else {
-                    player
-                        .inventory()
-                        .set_stack_in_hand(pumpkin_util::Hand::Left, held);
-                }
-                let mut stack_to_give = water_bottle;
-                let was_added = player.inventory().insert_stack_anywhere(&mut stack_to_give);
-                if !was_added && !stack_to_give.is_empty() {
-                    world.drop_stack(&player.position().to_block_pos(), stack_to_give);
-                }
+        let (start_pos, end_pos) = self.get_start_and_end_pos_with_rotation(player, yaw, pitch);
+        let hit = world.clip(&pumpkin_world::clip::ClipContext::new(
+            start_pos,
+            end_pos,
+            pumpkin_world::clip::ClipBlock::Outline,
+            pumpkin_world::clip::ClipFluid::SourceOnly,
+        ));
+
+        if !hit.is_miss {
+            let hit_pos = hit.block_pos;
+            let state_id = world.get_block_state_id(&hit_pos);
+            if is_water_fluid(state_id) {
+                world.play_sound(
+                    Sound::ItemBottleFill,
+                    SoundCategory::Neutral,
+                    &hit_pos.to_f64(),
+                );
+                world.emit_game_event(GameEvent::FluidPickup.name(), hit_pos.to_f64());
+                Self::turn_bottle_into_item(player, hand, held, water_bottle());
             }
         }
     }
@@ -114,52 +158,50 @@ impl ItemBehaviour for GlassBottleItem {
     ) -> BlockActionResult {
         let world = player.world();
 
-        let is_water_target = block.id == Block::WATER.id || block.id == Block::WATER_CAULDRON.id;
+        if block.id == BlockId::WATER_CAULDRON {
+            let state_id = world.get_block_state_id(&location);
+            let mut props = WaterCauldronLikeProperties::from_state_id(state_id);
+            let new_cauldron = if props.level > 1 {
+                props.level -= 1;
+                props.to_state_id(block)
+            } else {
+                Block::CAULDRON.default_state.id
+            };
+            world.set_block_state(&location, new_cauldron, BlockFlags::NOTIFY_ALL);
+            player.increment_stat(StatisticCategory::Custom, CustomStatistic::UseCauldron as i32, 1);
+            world.play_sound(
+                Sound::ItemBottleFill,
+                SoundCategory::Neutral,
+                &location.to_f64(),
+            );
+            world.emit_game_event(GameEvent::FluidPickup.name(), location.to_f64());
+            player.increment_stat(StatisticCategory::Used, i32::from(Item::GLASS_BOTTLE.id), 1);
+            create_filled_result(item, player, water_bottle(), true);
+            return BlockActionResult::Success;
+        }
 
-        let check_pos = if is_water_target {
+        // Bedrock's ClickBlock path calls use_on_block directly; Java sends UseItem after useOn returns PASS.
+        if player.client.bedrock().is_none() {
+            return BlockActionResult::Pass;
+        }
+        let check_pos = if block.id == BlockId::WATER {
             location
         } else {
             location.offset(face.to_offset())
         };
-
-        let (check_block, check_state_id) = world.get_block_and_state_id(&check_pos);
-
-        if !matches!(check_block.id, BlockId::WATER | BlockId::WATER_CAULDRON) {
+        let state_id = world.get_block_state_id(&check_pos);
+        if !is_water_fluid(state_id) {
             return BlockActionResult::Pass;
-        }
-
-        if check_block.id == BlockId::WATER_CAULDRON {
-            let mut props = WaterCauldronLikeProperties::from_state_id(check_state_id);
-            let new_cauldron = if props.level > 1 {
-                props.level -= 1;
-                props.to_state_id(check_block)
-            } else {
-                Block::CAULDRON.default_state.id
-            };
-            world.set_block_state(&check_pos, new_cauldron, BlockFlags::NOTIFY_ALL);
-            player.increment_stat(
-                pumpkin_data::statistic::StatisticCategory::Custom,
-                pumpkin_data::statistic::CustomStatistic::UseCauldron as i32,
-                1,
-            );
         }
 
         world.play_sound(
             Sound::ItemBottleFill,
-            SoundCategory::Players,
+            SoundCategory::Neutral,
             &check_pos.to_f64(),
         );
-
-        let mut water_bottle = water_bottle();
-        if item.item_count == 1 && player.gamemode.load() != pumpkin_util::GameMode::Creative {
-            *item = water_bottle;
-        } else {
-            item.decrement_unless_creative(player.gamemode.load(), 1);
-            let was_added = player.inventory().insert_stack_anywhere(&mut water_bottle);
-            if !was_added && !water_bottle.is_empty() {
-                world.drop_stack(&player.position().to_block_pos(), water_bottle);
-            }
-        }
+        world.emit_game_event(GameEvent::FluidPickup.name(), check_pos.to_f64());
+        player.increment_stat(StatisticCategory::Used, i32::from(Item::GLASS_BOTTLE.id), 1);
+        create_filled_result(item, player, water_bottle(), true);
         BlockActionResult::Success
     }
 

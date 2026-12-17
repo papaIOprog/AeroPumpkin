@@ -1,6 +1,6 @@
 use std::{
     fs::{self, File},
-    io::BufWriter,
+    io::{BufWriter, Write},
     path::{Path, PathBuf},
 };
 
@@ -9,7 +9,7 @@ use pumpkin_nbt::{compound::NbtCompound, nbt_compress::read_gzip_compound_tag, t
 use serde::{Deserialize, Serialize};
 use tracing::warn;
 
-use crate::world_info::{WorldGenSettings, WorldInfoError};
+use crate::world_info::{MAXIMUM_SUPPORTED_WORLD_DATA_VERSION, WorldGenSettings, WorldInfoError};
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug)]
 pub struct DataFileRoot<T> {
@@ -720,4 +720,52 @@ pub fn write_stopwatches_stub(
     let file = File::create(&path)?;
     pumpkin_nbt::nbt_compress::write_gzip_compound_tag(root, file)
         .map_err(|e| WorldInfoError::SerializationError(e.to_string()))
+}
+
+pub fn read_saved_data(
+    dimension_folder: &Path,
+    name: &str,
+) -> Result<Option<NbtCompound>, WorldInfoError> {
+    let path = minecraft_data_dir(dimension_folder).join(name);
+    let file = match File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    let root = read_gzip_compound_tag(file)
+        .map_err(|error| WorldInfoError::DeserializationError(error.to_string()))?;
+    let data = root
+        .get_compound("data")
+        .ok_or_else(|| WorldInfoError::DeserializationError("missing 'data' compound".into()))?;
+    Ok(Some(data.clone()))
+}
+
+pub fn write_saved_data(
+    dimension_folder: &Path,
+    name: &str,
+    inner: NbtCompound,
+) -> Result<(), WorldInfoError> {
+    let directory = ensure_minecraft_data_dir(dimension_folder)?;
+    let path = directory.join(name);
+    let temporary = directory.join(format!("{name}.{}.tmp", uuid::Uuid::new_v4()));
+
+    let mut root = NbtCompound::new();
+    root.put_int("DataVersion", MAXIMUM_SUPPORTED_WORLD_DATA_VERSION);
+    root.put_compound("data", inner);
+
+    let write_result = (|| -> Result<(), WorldInfoError> {
+        let file = File::create(&temporary)?;
+        let mut writer = BufWriter::new(file);
+        pumpkin_nbt::nbt_compress::write_gzip_compound_tag(root, &mut writer)
+            .map_err(|e| WorldInfoError::SerializationError(e.to_string()))?;
+        writer.flush()?;
+        writer.get_ref().sync_all()?;
+        drop(writer);
+        fs::rename(&temporary, &path)?;
+        Ok(())
+    })();
+    if write_result.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    write_result
 }

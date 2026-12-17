@@ -331,19 +331,10 @@ impl PumpkinServer {
             None
         };
 
-        // Ticker
-        {
-            let ticker_server = server.clone();
-            if let Err(err) = std::thread::Builder::new()
-                .name("Server-Ticker".into())
-                .spawn(move || {
-                    Ticker::run(&ticker_server);
-                })
-            {
-                error!("Failed to spawn Server-Ticker thread: {err}");
-                std::process::exit(1);
-            }
-        };
+        if let Err(err) = Ticker::spawn(server.clone()) {
+            error!("Failed to spawn Server-Ticker thread: {err}");
+            std::process::exit(1);
+        }
 
         let (bedrock_status, ice_socket) = match Self::bind_bedrock_status(&server).await {
             Some((status, ice)) => (Some(status), Some(ice)),

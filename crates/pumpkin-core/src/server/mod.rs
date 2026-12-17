@@ -530,7 +530,13 @@ impl Server {
             ));
         }
 
-        world_to_unload.shutdown().await;
+        // A live unload can be requested from inside an arena callback. Leave
+        // the world usable if the final snapshot cannot be taken yet.
+        world_to_unload
+            .save_for_shutdown()
+            .await
+            .map_err(|err| format!("Cannot unload world '{name}': {err}"))?;
+        world_to_unload.close_storage().await;
         world_to_unload.unload().await;
 
         self.worlds.rcu(|w_list| {
@@ -602,13 +608,19 @@ impl Server {
             return Err(format!("Failed to save player advancements: {err}"));
         }
 
+        let mut result = Ok(());
         for world in self.worlds.load().iter() {
-            world.save().await;
+            if let Err(err) = world.save().await {
+                error!("{err}");
+                result = result.and(Err(err));
+            }
         }
 
-        self.management_hub.broadcast_server_saved();
+        if result.is_ok() {
+            self.management_hub.broadcast_server_saved();
+        }
 
-        Ok(())
+        result
     }
 
     /// Adds a new player to the server.
@@ -770,7 +782,9 @@ impl Server {
 
         info!("Starting worlds");
         for world in self.worlds.load().iter() {
-            world.shutdown().await;
+            if let Err(err) = world.shutdown().await {
+                error!("Failed to save dimension during shutdown: {err}");
+            }
         }
         let level_data = self.level_info.load();
         // then lets save the world info

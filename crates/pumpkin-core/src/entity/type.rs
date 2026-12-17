@@ -7,7 +7,7 @@ use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
 use uuid::Uuid;
 
-use crate::entity::boss::ender_dragon::EnderDragonEntity;
+use crate::entity::boss::ender_dragon::{EnderDragonEntity, EnderDragonPart};
 use crate::entity::boss::wither::WitherEntity;
 use crate::entity::decoration::{
     armor_stand::ArmorStandEntity,
@@ -125,6 +125,15 @@ use crate::entity::{Entity, EntityBase, mob};
 use crate::world::World;
 use pumpkin_data::Block;
 use std::sync::atomic::AtomicBool;
+
+/// Reserve the parent and all client-assigned part IDs in one atomic operation.
+pub(super) const fn entity_id_count(entity_type: &EntityType) -> i32 {
+    if entity_type.id == EntityType::ENDER_DRAGON.id {
+        1 + EnderDragonPart::COUNT
+    } else {
+        1
+    }
+}
 
 #[expect(clippy::too_many_lines)]
 pub fn from_type(

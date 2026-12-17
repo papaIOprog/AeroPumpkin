@@ -134,6 +134,7 @@ pub struct ProtoChunk {
     pub x: i32,
     pub z: i32,
     pub default_block: &'static BlockState,
+    pub(crate) world_seed: u64,
     biome_mixer_seed: i64,
     pub(crate) flat_block_map: Vec<BlockStateId>,
     pub flat_biome_map: Box<[u8]>,
@@ -259,6 +260,7 @@ impl ProtoChunk {
             x,
             z,
             default_block,
+            world_seed: generator.seed(),
             biome_mixer_seed,
             flat_block_map: Vec::new(),
             flat_biome_map: vec![

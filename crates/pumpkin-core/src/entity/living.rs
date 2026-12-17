@@ -1277,29 +1277,35 @@ impl LivingEntity {
     }
 
     // canBeAffected, with the mob overrides folded in
-    fn can_be_affected(&self, effect: &Effect) -> bool {
+    pub(crate) fn can_be_affected_by(&self, effect_type: &'static StatusEffect) -> bool {
         let entity_type = self.entity.entity_type;
+        if entity_type == &EntityType::ENDER_DRAGON {
+            return false;
+        }
         if (entity_type == &EntityType::WITHER_SKELETON || entity_type == &EntityType::WITHER)
-            && effect.effect_type == &StatusEffect::WITHER
+            && effect_type == &StatusEffect::WITHER
         {
             return false;
         }
         if (entity_type == &EntityType::SPIDER || entity_type == &EntityType::CAVE_SPIDER)
-            && effect.effect_type == &StatusEffect::POISON
+            && effect_type == &StatusEffect::POISON
         {
             return false;
         }
 
         if entity_type.has_tag(&tag::EntityType::MINECRAFT_IMMUNE_TO_INFESTED) {
-            effect.effect_type != &StatusEffect::INFESTED
+            effect_type != &StatusEffect::INFESTED
         } else if entity_type.has_tag(&tag::EntityType::MINECRAFT_IMMUNE_TO_OOZING) {
-            effect.effect_type != &StatusEffect::OOZING
+            effect_type != &StatusEffect::OOZING
         } else if entity_type.has_tag(&tag::EntityType::MINECRAFT_IGNORES_POISON_AND_REGEN) {
-            effect.effect_type != &StatusEffect::REGENERATION
-                && effect.effect_type != &StatusEffect::POISON
+            effect_type != &StatusEffect::REGENERATION && effect_type != &StatusEffect::POISON
         } else {
             true
         }
+    }
+
+    fn can_be_affected(&self, effect: &Effect) -> bool {
+        self.can_be_affected_by(effect.effect_type)
     }
 
     #[expect(clippy::too_many_lines)]
@@ -4044,7 +4050,15 @@ impl EntityBase for LivingEntity {
         let in_death_animation = self.health.load() <= 0.0 && self.death_time.load(Relaxed) < 20;
         let is_player = self.entity.entity_type == &EntityType::PLAYER;
         if (is_alive || in_death_animation) && !is_player {
-            self.tick_movement(caller);
+            if !caller
+                .get_mob()
+                .is_some_and(crate::entity::mob::Mob::override_ai_step)
+            {
+                self.tick_movement(caller);
+            }
+            if self.entity.is_removed() {
+                return;
+            }
             // Vanilla-like order: freeze logic runs after movement/collisions.
             self.entity.tick_frozen(caller);
         } else if is_alive {
@@ -4254,7 +4268,11 @@ impl EntityBase for LivingEntity {
 
         self.refresh_dirty_attributes(caller);
 
-        if self.health.load() <= 0.0 {
+        if self.health.load() <= 0.0
+            && caller
+                .get_mob()
+                .is_none_or(crate::entity::mob::Mob::uses_default_death_timer)
+        {
             let time = self
                 .death_time
                 .fetch_update(Relaxed, Relaxed, |time| Some(time.saturating_add(1)))
