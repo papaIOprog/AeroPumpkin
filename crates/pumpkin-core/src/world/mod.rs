@@ -472,7 +472,7 @@ impl World {
     /// `removed` stop being so. Forced chunks tick like the ones around
     /// players, and each holds a loading ticket, so it is loaded with nobody
     /// nearby; the next tick's `update_active_chunks` takes them in.
-    pub fn force_load(&self, added: &[Vector2<i32>], removed: &[Vector2<i32>]) {
+    pub fn force_load(self: &Arc<Self>, added: &[Vector2<i32>], removed: &[Vector2<i32>]) {
         let (added, removed): (Vec<_>, Vec<_>) = {
             let mut forced = self
                 .forced_chunks
@@ -491,6 +491,10 @@ impl World {
                     .collect(),
             )
         };
+        // A forced chunk ticks its entities like a watched one, so it counts as
+        // watched: entities load with it and are not cleaned out of it.
+        self.level.mark_chunks_as_newly_watched(&added);
+        let unwatched = self.level.mark_chunks_as_not_watched(&removed);
         let mut loading = self
             .level
             .chunk_loading
@@ -503,6 +507,16 @@ impl World {
             loading.remove_force_ticket(*pos);
         }
         loading.send_change();
+        if !unwatched.is_empty()
+            && let Some(server) = self.server.upgrade()
+        {
+            let world = self.clone();
+            let level = self.level.clone();
+            server.spawn_task(async move {
+                world.remove_entities_in_chunks(&unwatched).await;
+                level.clean_entity_chunks(&unwatched);
+            });
+        }
     }
 
     pub fn update_active_chunks(&self) {
