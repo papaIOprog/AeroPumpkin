@@ -468,6 +468,43 @@ impl World {
         }
     }
 
+    /// `/forceload`: the chunks in `added` become forced and the ones in
+    /// `removed` stop being so. Forced chunks tick like the ones around
+    /// players, and each holds a loading ticket, so it is loaded with nobody
+    /// nearby; the next tick's `update_active_chunks` takes them in.
+    pub fn force_load(&self, added: &[Vector2<i32>], removed: &[Vector2<i32>]) {
+        let (added, removed): (Vec<_>, Vec<_>) = {
+            let mut forced = self
+                .forced_chunks
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            (
+                added
+                    .iter()
+                    .filter(|pos| forced.insert(**pos))
+                    .copied()
+                    .collect(),
+                removed
+                    .iter()
+                    .filter(|pos| forced.remove(*pos))
+                    .copied()
+                    .collect(),
+            )
+        };
+        let mut loading = self
+            .level
+            .chunk_loading
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for pos in &added {
+            loading.add_force_ticket(*pos);
+        }
+        for pos in &removed {
+            loading.remove_force_ticket(*pos);
+        }
+        loading.send_change();
+    }
+
     pub fn update_active_chunks(&self) {
         let sim_dist = self.server.upgrade().map_or(10, |s| {
             s.advanced_config.networking.java.simulation_distance.get()

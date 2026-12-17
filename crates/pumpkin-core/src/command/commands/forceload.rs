@@ -71,20 +71,11 @@ impl CommandExecutor for ForceloadAddExecutor {
             ));
         }
 
-        {
-            let mut forced = world
-                .forced_chunks
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            for x in min_x..=max_x {
-                for z in min_z..=max_z {
-                    forced.insert(Vector2::new(x, z));
-                }
-            }
-        }
+        let added: Vec<Vector2<i32>> = (min_x..=max_x)
+            .flat_map(|x| (min_z..=max_z).map(move |z| Vector2::new(x, z)))
+            .collect();
+        world.force_load(&added, &[]);
 
-        // The next tick's `update_active_chunks` takes the chunks in; calling it
-        // here would deadlock the tick, which holds the chunk set for reading.
         let dimension_name = world.dimension.minecraft_name.to_string();
 
         let text = if total_chunks == 1 {
@@ -154,17 +145,10 @@ impl CommandExecutor for ForceloadRemoveExecutor {
             ));
         }
 
-        {
-            let mut forced = world
-                .forced_chunks
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            for x in min_x..=max_x {
-                for z in min_z..=max_z {
-                    forced.remove(&Vector2::new(x, z));
-                }
-            }
-        }
+        let removed: Vec<Vector2<i32>> = (min_x..=max_x)
+            .flat_map(|x| (min_z..=max_z).map(move |z| Vector2::new(x, z)))
+            .collect();
+        world.force_load(&[], &removed);
 
         let dimension_name = world.dimension.minecraft_name.to_string();
 
@@ -205,14 +189,16 @@ impl CommandExecutor for ForceloadRemoveAllExecutor {
             .as_ref()
             .ok_or_else(|| ERROR_FAILED_REMOVE.create_without_context())?;
 
+        let removed: Vec<Vector2<i32>> = world
+            .forced_chunks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+            .copied()
+            .collect();
         let removed_count = {
-            let mut forced = world
-                .forced_chunks
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let count = forced.len();
-            forced.clear();
-            count
+            world.force_load(&[], &removed);
+            removed.len()
         };
 
         let dimension_name = world.dimension.minecraft_name.to_string();
