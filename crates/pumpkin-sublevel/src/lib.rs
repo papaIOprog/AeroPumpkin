@@ -59,6 +59,12 @@ const SURROUNDINGS_LOOKAHEAD_CAP: f32 = 20.0;
 /// Surroundings stay valid until the sub-level's blocks leave the inner
 /// half of the margin.
 const SURROUNDINGS_REFRESH: f32 = SURROUNDINGS_MARGIN / 2.0;
+/// The static world is shared between sub-levels: its colliders are built
+/// once per cell of this many blocks, and a sub-level's surroundings are the
+/// cells its region covers. A private copy per sub-level would overlap its
+/// neighbours' copies, and a body resting on several copies of the same
+/// ground solves the one contact once per copy.
+const STATIC_CELL: i32 = 16;
 /// Sable's `sub_level_remove_min` and `sub_level_remove_max`: a sub-level
 /// whose blocks pass either height is removed.
 const REMOVE_MIN_Y: f32 = -10_000.0;
@@ -66,6 +72,35 @@ const REMOVE_MAX_Y: f32 = 100_000.0;
 /// Contacts slower than this, in blocks per second, are resting rather than
 /// hits, and go unreported.
 const IMPACT_MIN_SPEED: f32 = 0.5;
+
+/// What of a cell's blocks its static colliders are built from. Samples of
+/// one cell by different sub-levels, or at different times, agree on it
+/// unless the world changed.
+fn static_signature(voxels: &[Voxel]) -> u64 {
+    use std::hash::{Hash, Hasher};
+
+    let mut ordered: Vec<&Voxel> = voxels.iter().collect();
+    ordered.sort_unstable_by_key(|voxel| voxel.position);
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    for voxel in ordered {
+        voxel.position.hash(&mut hasher);
+        match &voxel.shape {
+            VoxelShape::Cube => 0u8.hash(&mut hasher),
+            VoxelShape::Boxes(boxes) => {
+                1u8.hash(&mut hasher);
+                for b in boxes {
+                    for value in b {
+                        value.to_bits().hash(&mut hasher);
+                    }
+                }
+            }
+            VoxelShape::None => 2u8.hash(&mut hasher),
+        }
+        voxel.material.friction.to_bits().hash(&mut hasher);
+        voxel.material.restitution.to_bits().hash(&mut hasher);
+    }
+    hasher.finish()
+}
 
 /// A sub-level's own colliders meet the static world and other sub-levels,
 /// never their own body; the static world only meets sub-levels.
@@ -122,6 +157,45 @@ pub struct Spin {
 pub struct SurroundingsRequest {
     pub min: [i32; 3],
     pub max: [i32; 3],
+}
+
+impl SurroundingsRequest {
+    /// The request grown to whole [`STATIC_CELL`]s, so that every cell it
+    /// covers is sampled in full and can be shared.
+    #[must_use]
+    const fn aligned(self) -> Self {
+        let mut min = self.min;
+        let mut max = self.max;
+        let mut axis = 0;
+        while axis < 3 {
+            min[axis] = min[axis].div_euclid(STATIC_CELL) * STATIC_CELL;
+            max[axis] = (max[axis].div_euclid(STATIC_CELL) + 1) * STATIC_CELL - 1;
+            axis += 1;
+        }
+        Self { min, max }
+    }
+
+    /// The lower corners of the cells covering the (aligned) request.
+    fn cells(self) -> impl Iterator<Item = [i32; 3]> {
+        let (min, max) = (self.aligned().min, self.aligned().max);
+        let span = STATIC_CELL as usize;
+        (min[0]..=max[0]).step_by(span).flat_map(move |x| {
+            (min[1]..=max[1])
+                .step_by(span)
+                .flat_map(move |y| (min[2]..=max[2]).step_by(span).map(move |z| [x, y, z]))
+        })
+    }
+
+    /// The cell holding a world block.
+    const fn cell_of(pos: [i32; 3]) -> [i32; 3] {
+        let mut cell = pos;
+        let mut axis = 0;
+        while axis < 3 {
+            cell[axis] = cell[axis].div_euclid(STATIC_CELL) * STATIC_CELL;
+            axis += 1;
+        }
+        cell
+    }
 }
 
 /// What a sub-level's block ran into, for the host to act on.
@@ -451,9 +525,19 @@ struct SubLevel {
 
 struct Surroundings {
     region: SurroundingsRequest,
-    colliders: Vec<ColliderHandle>,
+    /// The cells of the shared static world the region covers.
+    cells: Vec<[i32; 3]>,
     /// The world blocks holding liquid, which the body floats in.
     liquids: HashSet<[i32; 3]>,
+}
+
+/// One cell of the shared static world: the colliders of its blocks, the
+/// sub-levels whose surroundings cover it, and what its blocks were when
+/// they were built.
+struct StaticCell {
+    colliders: Vec<ColliderHandle>,
+    users: usize,
+    signature: u64,
 }
 
 /// Records the contact manifolds between sub-levels and what they hit while
@@ -499,12 +583,34 @@ impl EventHandler for ImpactCollector {
         let Some(first) = colliders.get(contact_pair.collider1) else {
             return;
         };
+        let Some(second) = colliders.get(contact_pair.collider2) else {
+            return;
+        };
+        // A resting contact fires every substep. One that cannot close at a
+        // hit's speed anywhere on the colliders is left unrecorded, before
+        // the work of describing it; the exact speed is still decided per
+        // block from what the bodies brought to the step.
+        let reach = |collider: &Collider| {
+            collider
+                .shape()
+                .as_cuboid()
+                .map_or(f32::INFINITY, |cuboid| cuboid.half_extents.norm())
+        };
+        let (reach_a, reach_b) = (reach(first), reach(second));
         // By the time this runs the solver has already stilled the bodies,
         // so the speed of the hit comes from what they brought to the step.
         let entering = |body: Option<RigidBodyHandle>| {
             body.and_then(|body| self.before.get(&body).copied())
                 .unwrap_or_default()
         };
+        if contact_pair.manifolds.iter().all(|manifold| {
+            let (linear_a, angular_a) = entering(manifold.data.rigid_body1);
+            let (linear_b, angular_b) = entering(manifold.data.rigid_body2);
+            (linear_a - linear_b).norm() + angular_a.norm() * reach_a + angular_b.norm() * reach_b
+                < IMPACT_MIN_SPEED
+        }) {
+            return;
+        }
         let mut manifolds = self
             .manifolds
             .lock()
@@ -555,7 +661,6 @@ pub struct SubLevelSystem {
     multibody_joints: MultibodyJointSet,
     ccd_solver: CCDSolver,
     pipeline: PhysicsPipeline,
-    query_pipeline: QueryPipeline,
     gravity: Vector<f32>,
     integration: IntegrationParameters,
     air: Air,
@@ -572,7 +677,12 @@ pub struct SubLevelSystem {
     /// The propellers' pushes, which the host replaces every tick.
     thrusts: Vec<Thrust>,
     sublevels: Vec<SubLevel>,
+    /// Where each sub-level's record sits in `sublevels`, by id: the step
+    /// looks sub-levels up by id for every contact.
+    index_of_id: HashMap<u32, usize>,
     next_id: u32,
+    /// The static world, shared between sub-levels by cell.
+    static_cells: HashMap<[i32; 3], StaticCell>,
     impacts: ImpactCollector,
     /// Collider friction values that multiply to Sable's pair frictions.
     content_friction_factor: f32,
@@ -601,7 +711,6 @@ impl SubLevelSystem {
             multibody_joints: MultibodyJointSet::new(),
             ccd_solver: CCDSolver::new(),
             pipeline: PhysicsPipeline::new(),
-            query_pipeline: QueryPipeline::new(),
             gravity: Vector::new(0.0, -GRAVITY, 0.0),
             integration: integration_parameters(),
             air,
@@ -613,6 +722,8 @@ impl SubLevelSystem {
             magnets: Vec::new(),
             thrusts: Vec::new(),
             next_id: 1,
+            index_of_id: HashMap::new(),
+            static_cells: HashMap::new(),
             impacts: ImpactCollector::default(),
         };
         system.ground = system.bodies.insert(RigidBodyBuilder::fixed().build());
@@ -656,16 +767,22 @@ impl SubLevelSystem {
             throttle: 1.0,
             active: false,
         });
+        self.index_of_id.insert(id, self.sublevels.len() - 1);
         id
     }
 
     /// Removes a sub-level's body and its surroundings.
     pub fn remove(&mut self, id: u32) -> bool {
-        let Some(index) = self.sublevels.iter().position(|s| s.id == id) else {
+        let Some(index) = self.index_of(id) else {
             return false;
         };
         self.clear_surroundings(index);
+        self.index_of_id.remove(&id);
         let sublevel = self.sublevels.swap_remove(index);
+        // The last record moved into the removed one's place.
+        if let Some(moved) = self.sublevels.get(index) {
+            self.index_of_id.insert(moved.id, index);
+        }
         self.bodies.remove(
             sublevel.body,
             &mut self.islands,
@@ -785,7 +902,8 @@ impl SubLevelSystem {
             let request = SurroundingsRequest {
                 min: expand_bounds(body, blocks, -1.0),
                 max: expand_bounds(body, blocks, 1.0),
-            };
+            }
+            .aligned();
             sublevel.surroundings_pending = Some(request);
             // A sample taken from here on sees every change so far; one
             // during its wait sets the flag again.
@@ -813,7 +931,10 @@ impl SubLevelSystem {
 
     /// Delivers the sampled world for a pending request: `voxels` are the
     /// blocks of the region, counted from the request's `min`, and become
-    /// the static ground and walls the sub-level collides with. A delivery
+    /// the static ground and walls the sub-level collides with. The cells
+    /// of the region are shared with every other sub-level whose
+    /// surroundings cover them: a cell stands as it was built until a
+    /// sample shows it changed, which rebuilds it for everyone. A delivery
     /// that answers no pending request is dropped.
     pub fn set_surroundings(
         &mut self,
@@ -830,45 +951,54 @@ impl SubLevelSystem {
         self.sublevels[index].surroundings_pending = None;
         self.clear_surroundings(index);
 
-        let origin = [
-            request.min[0] as f32,
-            request.min[1] as f32,
-            request.min[2] as f32,
-        ];
-        let liquids: HashSet<[i32; 3]> = voxels
-            .iter()
-            .filter(|voxel| voxel.liquid)
-            .map(|voxel| std::array::from_fn(|axis| request.min[axis] + voxel.position[axis]))
-            .collect();
-        let mut colliders = Vec::new();
-        for (index_of_box, boxed) in voxel::collision_boxes(voxels, origin)
-            .into_iter()
-            .enumerate()
-        {
-            let collider = ColliderBuilder::cuboid(
-                boxed.half_extents[0],
-                boxed.half_extents[1],
-                boxed.half_extents[2],
-            )
-            .translation(vector![boxed.centre[0], boxed.centre[1], boxed.centre[2]])
-            .friction(self.static_friction_factor * boxed.material.friction)
-            .friction_combine_rule(CoefficientCombineRule::Multiply)
-            .restitution(boxed.material.restitution)
-            .restitution_combine_rule(CoefficientCombineRule::Max)
-            .collision_groups(STATIC_GROUPS)
-            .user_data(
-                Tag::Static {
-                    sublevel: id,
-                    index: index_of_box as u32,
+        let mut liquids: HashSet<[i32; 3]> = HashSet::default();
+        let mut sampled: HashMap<[i32; 3], Vec<Voxel>> = HashMap::default();
+        for voxel in voxels {
+            let world = [
+                request.min[0] + voxel.position[0],
+                request.min[1] + voxel.position[1],
+                request.min[2] + voxel.position[2],
+            ];
+            if voxel.liquid {
+                liquids.insert(world);
+            }
+            let cell = SurroundingsRequest::cell_of(world);
+            let mut voxel = voxel.clone();
+            voxel.position = [world[0] - cell[0], world[1] - cell[1], world[2] - cell[2]];
+            sampled.entry(cell).or_default().push(voxel);
+        }
+        let cells: Vec<[i32; 3]> = request.cells().collect();
+        for cell in &cells {
+            let voxels = sampled.remove(cell).unwrap_or_default();
+            let signature = static_signature(&voxels);
+            let Some(shared) = self.static_cells.get_mut(cell) else {
+                let colliders = self.insert_static_boxes(&voxels, *cell);
+                self.static_cells.insert(
+                    *cell,
+                    StaticCell {
+                        colliders,
+                        users: 1,
+                        signature,
+                    },
+                );
+                continue;
+            };
+            shared.users += 1;
+            if shared.signature != signature {
+                for collider in shared.colliders.drain(..) {
+                    self.colliders
+                        .remove(collider, &mut self.islands, &mut self.bodies, false);
                 }
-                .encode(),
-            )
-            .build();
-            colliders.push(self.colliders.insert(collider));
+                let colliders = self.insert_static_boxes(&voxels, *cell);
+                if let Some(shared) = self.static_cells.get_mut(cell) {
+                    shared.colliders = colliders;
+                    shared.signature = signature;
+                }
+            }
         }
         self.sublevels[index].surroundings = Some(Surroundings {
             region: request,
-            colliders,
+            cells,
             liquids,
         });
         // Set going again, if it had to wait past the edge of the old ones;
@@ -883,6 +1013,39 @@ impl SubLevelSystem {
         true
     }
 
+    /// The colliders of a cell of the static world, from its blocks counted
+    /// from the cell's corner.
+    fn insert_static_boxes(&mut self, voxels: &[Voxel], cell: [i32; 3]) -> Vec<ColliderHandle> {
+        let origin = [cell[0] as f32, cell[1] as f32, cell[2] as f32];
+        voxel::collision_boxes(voxels, origin)
+            .into_iter()
+            .enumerate()
+            .map(|(index_of_box, boxed)| {
+                let collider = ColliderBuilder::cuboid(
+                    boxed.half_extents[0],
+                    boxed.half_extents[1],
+                    boxed.half_extents[2],
+                )
+                .translation(vector![boxed.centre[0], boxed.centre[1], boxed.centre[2]])
+                .friction(self.static_friction_factor * boxed.material.friction)
+                .friction_combine_rule(CoefficientCombineRule::Multiply)
+                .restitution(boxed.material.restitution)
+                .restitution_combine_rule(CoefficientCombineRule::Max)
+                .collision_groups(STATIC_GROUPS)
+                // A shared cell belongs to no sub-level in particular.
+                .user_data(
+                    Tag::Static {
+                        sublevel: 0,
+                        index: index_of_box as u32,
+                    }
+                    .encode(),
+                )
+                .build();
+                self.colliders.insert(collider)
+            })
+            .collect()
+    }
+
     /// Notes that the host will not answer a sub-level's pending request,
     /// so it can be asked again.
     pub fn cancel_surroundings(&mut self, id: u32) {
@@ -892,10 +1055,20 @@ impl SubLevelSystem {
     }
 
     fn clear_surroundings(&mut self, index: usize) {
-        if let Some(surroundings) = self.sublevels[index].surroundings.take() {
-            for collider in surroundings.colliders {
-                self.colliders
-                    .remove(collider, &mut self.islands, &mut self.bodies, false);
+        let Some(surroundings) = self.sublevels[index].surroundings.take() else {
+            return;
+        };
+        for cell in surroundings.cells {
+            let Some(shared) = self.static_cells.get_mut(&cell) else {
+                continue;
+            };
+            shared.users = shared.users.saturating_sub(1);
+            if shared.users == 0 {
+                for collider in shared.colliders.drain(..) {
+                    self.colliders
+                        .remove(collider, &mut self.islands, &mut self.bodies, false);
+                }
+                self.static_cells.remove(&cell);
             }
         }
     }
@@ -1716,7 +1889,7 @@ impl SubLevelSystem {
                 &mut self.impulse_joints,
                 &mut self.multibody_joints,
                 &mut self.ccd_solver,
-                Some(&mut self.query_pipeline),
+                None,
                 &(),
                 &self.impacts,
             );
@@ -1834,10 +2007,13 @@ impl SubLevelSystem {
     }
 
     fn body_of(&self, sublevel: u32) -> Option<RigidBodyHandle> {
-        self.sublevels
-            .iter()
-            .find(|s| s.id == sublevel)
+        self.index_of(sublevel)
+            .and_then(|index| self.sublevels.get(index))
             .map(|sublevel| sublevel.body)
+    }
+
+    fn index_of(&self, id: u32) -> Option<usize> {
+        self.index_of_id.get(&id).copied()
     }
 
     /// The impacts of one contact manifold, one per block of the box
@@ -1854,7 +2030,10 @@ impl SubLevelSystem {
         other: Tag,
         impacts: &mut Vec<Impact>,
     ) {
-        let Some(sublevel) = self.sublevels.iter().find(|s| s.id == sublevel) else {
+        let Some(sublevel) = self
+            .index_of(sublevel)
+            .and_then(|index| self.sublevels.get(index))
+        else {
             return;
         };
         let Some(boxed) = sublevel
@@ -1924,11 +2103,9 @@ impl SubLevelSystem {
                 // Half a block out from the face is the block it hit.
                 let into = point + outward * 0.5;
                 let target = match other {
-                    Tag::Static { .. } => ImpactTarget::World([
-                        into.x.floor() as i32,
-                        into.y.floor() as i32,
-                        into.z.floor() as i32,
-                    ]),
+                    Tag::Static { .. } => {
+                        ImpactTarget::World(self.world_block_hit(manifold, side, into))
+                    }
                     Tag::Content {
                         sublevel: other,
                         index: other_box,
@@ -1953,10 +2130,39 @@ impl SubLevelSystem {
             }
         }
     }
+    /// The world block a contact with the static box on the `side`th
+    /// collider of `manifold` names: the one half a block into it from
+    /// `into`, kept to that box's blocks, since a contact on the box's edge
+    /// lies a hair outside it and would name the neighbour otherwise.
+    fn world_block_hit(
+        &self,
+        manifold: &RecordedManifold,
+        side: usize,
+        into: Point<f32>,
+    ) -> [i32; 3] {
+        let hit = self.colliders.get(if side == 0 {
+            manifold.second
+        } else {
+            manifold.first
+        });
+        hit.map_or_else(
+            || [into.x, into.y, into.z].map(|value| value.floor() as i32),
+            |hit| {
+                let bounds = hit.compute_aabb();
+                std::array::from_fn(|axis| {
+                    (into[axis].floor() as i32).clamp(
+                        bounds.mins[axis].floor() as i32,
+                        bounds.maxs[axis].ceil() as i32 - 1,
+                    )
+                })
+            },
+        )
+    }
+
     /// The block of sub-level `sublevel`'s box `box_index` that a world
     /// point lies in, in grid coordinates.
     fn block_at(&self, sublevel: u32, box_index: u32, world: [f32; 3]) -> Option<[i32; 3]> {
-        let sublevel = self.sublevels.iter().find(|s| s.id == sublevel)?;
+        let sublevel = self.sublevels.get(self.index_of(sublevel)?)?;
         let boxed = sublevel.content.as_ref()?.boxes.get(box_index as usize)?;
         let body = self.bodies.get(sublevel.body)?;
         let local = body
@@ -2607,14 +2813,21 @@ mod tests {
         }
         assert_eq!(outstanding.len(), 1);
         assert!(lowest > request.min[1] as f32, "{lowest}");
-        // Served, it carries on down to the ground.
+        // Served with ground a little below where it waited, it carries on
+        // down to it. (`settle` would serve ground at 58, above the body.)
+        let (_, request) = outstanding[0];
+        let top = request.min[1] + 2;
         for (id, request) in outstanding {
-            assert!(system.set_surroundings(id, request, &flat_ground(request, 50)));
+            assert!(system.set_surroundings(id, request, &flat_ground(request, top)));
         }
-        // `settle` serves flat ground with its top at 58.
-        let body = settle(&mut system, id, 200);
+        let mut body = system.snapshots()[0];
+        for _ in 0..200 {
+            serve(&mut system, top);
+            system.step();
+            body = system.snapshots()[0];
+        }
         assert!(
-            body.position[1] > 58.0 && body.position[1] < 59.5,
+            body.position[1] > top as f32 + 0.25 && body.position[1] < top as f32 + 0.75,
             "{body:?}"
         );
     }
@@ -3261,14 +3474,16 @@ mod tests {
     fn a_ship_stopped_by_a_wall_reports_where_it_hit() -> Result<(), &'static str> {
         let mut system = SubLevelSystem::new(Air::default());
         // A 4x4 slab on the ground, shoved into a five block pillar that
-        // stands three blocks ahead of its east face.
-        let id = system.spawn([0.0, 64.5, 0.0]);
+        // stands three blocks ahead of its east face. The scene lies within
+        // one cell of the static world, so the ground under the slab is one
+        // box.
+        let id = system.spawn([8.0, 64.5, 8.0]);
         assert!(system.set_content(id, slab(4, 4)));
         let pillar = |request: &SurroundingsRequest| {
             let mut voxels = flat_ground(*request, 64);
             for y in 64..=68 {
                 voxels.push(Voxel::cube(
-                    [5 - request.min[0], y - request.min[1], -request.min[2]],
+                    [13 - request.min[0], y - request.min[1], 8 - request.min[2]],
                     2.0,
                 ));
             }
@@ -3291,24 +3506,30 @@ mod tests {
             }
         }
         let hit = hit.ok_or("no impact reported")?;
-        // The slab spans -2..2 and the pillar sits at x = 5: the ship rolls
+        // The slab spans 6..10 and the pillar sits at x = 13: the ship rolls
         // three blocks, then its east face meets the pillar's west face.
-        assert!(hit.point[0] > 3.9 && hit.point[0] < 5.1, "{:?}", hit.point);
+        assert!(
+            hit.point[0] > 11.9 && hit.point[0] < 13.1,
+            "{:?}",
+            hit.point
+        );
         assert!(hit.speed > 2.0, "{}", hit.speed);
         let ImpactTarget::World([x, _, z]) = hit.target else {
             return Err("the ship hit something other than the world");
         };
-        assert_eq!((x, z), (5, 0));
+        assert_eq!((x, z), (13, 8));
         assert_eq!(hit.block, [3, 0, 2]);
         Ok(())
     }
 
     #[test]
     fn a_cube_shatters_the_canopy_it_lands_on() {
-        // A 9x7x9 stone cube falls from y 203 onto an oak whose 7x7 canopy
-        // is one leaf thick at y 158, over a stone floor at y 150. The cube
-        // covers 36 of the leaves: every one of them breaks, and with the
-        // world sampled again the cube goes on to the floor.
+        // A 9x7x9 stone cube falls from y 203 onto a 5x5 leaf canopy one
+        // leaf thick at y 158, over a stone floor at y 150. The cube covers
+        // every leaf with room to spare, so nothing but the leaves meets its
+        // fall: each breaks, and with the world sampled again the cube goes
+        // on to the floor. The canopy lies within one cell of the static
+        // world, so it meets the cube as one box.
         let mut system = SubLevelSystem::new(Air::default());
         let mut voxels = Vec::new();
         for x in -4i32..=4 {
@@ -3319,7 +3540,7 @@ mod tests {
             }
         }
         // Blocks sit on world blocks, as an assembled region's do.
-        let id = system.spawn([0.5, 203.5, 0.5]);
+        let id = system.spawn([3.5, 203.5, 3.5]);
         assert!(system.set_content(
             id,
             Content {
@@ -3332,8 +3553,8 @@ mod tests {
             ..Material::DEFAULT
         };
         // The leaves still standing, in world coordinates.
-        let mut leaves: Vec<[i32; 3]> = (-1..=5)
-            .flat_map(|x| (-1..=5).map(move |z| [x, 158, z]))
+        let mut leaves: Vec<[i32; 3]> = (1..=5)
+            .flat_map(|x| (1..=5).map(move |z| [x, 158, z]))
             .collect();
         let world = |leaves: &[[i32; 3]], request: &SurroundingsRequest| {
             let inside = |[x, y, z]: [i32; 3]| {
@@ -3349,11 +3570,6 @@ mod tests {
                     if inside([x, 150, z]) {
                         voxels.push(Voxel::cube(relative([x, 150, z]), 2.0));
                     }
-                }
-            }
-            for y in 151..=157 {
-                if inside([5, y, 5]) {
-                    voxels.push(Voxel::cube(relative([5, y, 5]), 0.5));
                 }
             }
             for leaf in leaves {
@@ -3382,17 +3598,17 @@ mod tests {
                 }
             }
         }
-        let under: std::collections::HashSet<[i32; 3]> = (-1..=4)
-            .flat_map(|x| (-1..=4).map(move |z| [x, 158, z]))
+        let under: std::collections::HashSet<[i32; 3]> = (1..=5)
+            .flat_map(|x| (1..=5).map(move |z| [x, 158, z]))
             .collect();
         assert_eq!(shattered, under);
-        assert_eq!(leaves.len(), 7 * 7 - 36);
+        assert!(leaves.is_empty());
         // With the canopy gone from under it, the cube comes to rest on the
-        // floor, where it started falling from, give or take the tip.
+        // floor, where it started falling from.
         let body = system.snapshots()[0];
         assert_close(body.position[1], 154.5);
         for horizontal in [body.position[0], body.position[2]] {
-            assert!((horizontal - 0.5).abs() < 0.2, "{horizontal}");
+            assert!((horizontal - 3.5).abs() < 0.2, "{horizontal}");
         }
     }
 

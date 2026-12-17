@@ -352,12 +352,11 @@ impl SubLevel {
 
     /// This tick's movement update: a snapshot entry while the pose keeps
     /// changing, one stop notice when it comes to rest, then nothing.
-    fn movement_ticket(&mut self, bodies: &[BodySnapshot]) -> Option<Ticket> {
+    fn movement_ticket(&mut self, body: Option<&BodySnapshot>) -> Option<Ticket> {
         let plot = self.plot_long();
         if self.last_pose.moved_beyond(&self.networked_pose) {
             self.networked_pose = self.last_pose;
             self.stop_sent = false;
-            let body = bodies.iter().find(|body| body.id == self.id);
             Some(Ticket {
                 plot,
                 moving: true,
@@ -1997,8 +1996,16 @@ impl SubLevelManager {
 
         let mut syncs: Vec<(u32, Uuid)> = Vec::new();
         let mut untracks: Vec<(i64, Uuid)> = Vec::new();
+        // Where each sub-level's record lies, so a body finds its own in one
+        // lookup however many sub-levels there are.
+        let at_of: FxHashMap<u32, usize> = self
+            .levels
+            .iter()
+            .enumerate()
+            .map(|(at, level)| (level.id, at))
+            .collect();
         for body in bodies {
-            let Some(level) = self.levels.iter_mut().find(|level| level.id == body.id) else {
+            let Some(level) = at_of.get(&body.id).map(|&at| &mut self.levels[at]) else {
                 continue;
             };
             let pose = pose_from_body(body, &level.pivot);
@@ -2067,11 +2074,17 @@ impl SubLevelManager {
         ms_since_last: i32,
     ) {
         let mut tickets: FxHashMap<Uuid, Vec<Ticket>> = FxHashMap::default();
+        let bodies_at: FxHashMap<u32, usize> = bodies
+            .iter()
+            .enumerate()
+            .map(|(at, body)| (body.id, at))
+            .collect();
         for level in &mut self.levels {
             if !level.ready || level.tracking.is_empty() {
                 continue;
             }
-            let Some(ticket) = level.movement_ticket(bodies) else {
+            let body = bodies_at.get(&level.id).map(|&at| &bodies[at]);
+            let Some(ticket) = level.movement_ticket(body) else {
                 continue;
             };
             for uuid in &level.tracking {
