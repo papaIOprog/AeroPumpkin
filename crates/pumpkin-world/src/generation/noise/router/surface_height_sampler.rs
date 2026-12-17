@@ -13,21 +13,26 @@ use super::{
     },
 };
 
+/// `NoiseChunk`'s preliminary surface level: the highest noise cell whose
+/// `initial_density_without_jaggedness` exceeds this.
+const PRELIMINARY_SURFACE_DENSITY: f32 = 0.390625;
+
 pub struct SurfaceHeightSamplerBuilderOptions {
     // Minimum y level to check
     minimum_y: i32,
-    // Maximum y level to check
+    // Maximum y level to check: the first cell scanned, the world top
     maximum_y: i32,
-    y_level_step_count: usize,
+    // Height of one noise cell in blocks
+    cell_height: usize,
 }
 
 impl SurfaceHeightSamplerBuilderOptions {
     #[must_use]
-    pub const fn new(minimum_y: i32, maximum_y: i32, y_level_step_count: usize) -> Self {
+    pub const fn new(minimum_y: i32, maximum_y: i32, cell_height: usize) -> Self {
         Self {
             minimum_y,
             maximum_y,
-            y_level_step_count,
+            cell_height,
         }
     }
 }
@@ -35,7 +40,7 @@ impl SurfaceHeightSamplerBuilderOptions {
 pub struct SurfaceHeightEstimateSampler<'a> {
     minimum_y: i32,
     maximum_y: i32,
-    y_level_step_count: usize,
+    cell_height: usize,
 
     component_stack: Box<[ChunkNoiseFunctionComponent<'a>]>,
 
@@ -44,7 +49,11 @@ pub struct SurfaceHeightEstimateSampler<'a> {
 }
 
 impl<'a> SurfaceHeightEstimateSampler<'a> {
+    /// `NoiseChunk.preliminarySurfaceLevel`: the surface of the column `block_x`,
+    /// `block_z` lies in, as the y of its highest solid noise cell; `i32::MAX`
+    /// when the column holds nothing solid.
     pub fn estimate_height(&mut self, block_x: i32, block_z: i32) -> i32 {
+        // Sampled per biome cell, as vanilla quantizes the column.
         let biome_aligned_x = biome_coords::to_block(biome_coords::from_block(block_x));
         let biome_aligned_z = biome_coords::to_block(biome_coords::from_block(block_z));
 
@@ -58,40 +67,23 @@ impl<'a> SurfaceHeightEstimateSampler<'a> {
         estimate
     }
 
+    /// `NoiseChunk.computePreliminarySurfaceLevel`: from the world top, step
+    /// down one noise cell at a time and return the first whose density
+    /// exceeds [`PRELIMINARY_SURFACE_DENSITY`]; `i32::MAX` when none does.
     fn calculate_height_estimate(&mut self, aligned_x: i32, aligned_z: i32) -> i32 {
-        let pos = Vector3::new(aligned_x, 0, aligned_z);
-
-        // If the top-most component is FindTopSurface, we want to perform a precise search
-        // rather than the coarse cell-stepping search it does internally.
-        if let Some(ChunkNoiseFunctionComponent::Dependent(
-            crate::generation::noise::router::proto_noise_router::DependentProtoNoiseFunctionComponent::FindTopSurface(fts),
-        )) = self.component_stack.last()
-        {
-            let upper = ChunkNoiseFunctionComponent::sample_from_stack(
-                &mut self.component_stack[..=fts.upper_bound_index()],
-                &pos,
+        let cell_height = self.cell_height as i32;
+        let mut y = self.maximum_y;
+        while y >= self.minimum_y {
+            let density = ChunkNoiseFunctionComponent::sample_from_stack(
+                &mut self.component_stack,
+                &Vector3::new(aligned_x, y, aligned_z),
             );
-
-            // First find the coarse cell that contains the surface
-            let cell_height = fts.cell_height();
-            let mut y = (upper / cell_height as f32).floor() as i32 * cell_height;
-            while y >= self.minimum_y {
-                let density = ChunkNoiseFunctionComponent::sample_from_stack(
-                    &mut self.component_stack[..=fts.density_index()],
-                    &Vector3::new(aligned_x, y, aligned_z),
-                );
-                if density > 0.0 {
-                    return y;
-                }
-                y -= cell_height;
+            if density > PRELIMINARY_SURFACE_DENSITY {
+                return y;
             }
-
-            return self.minimum_y;
+            y -= cell_height;
         }
-
-        let surface_y =
-            ChunkNoiseFunctionComponent::sample_from_stack(&mut self.component_stack, &pos);
-        surface_y.floor() as i32
+        i32::MAX
     }
 
     #[must_use]
@@ -150,7 +142,7 @@ impl<'a> SurfaceHeightEstimateSampler<'a> {
 
             maximum_y: build_options.maximum_y,
             minimum_y: build_options.minimum_y,
-            y_level_step_count: build_options.y_level_step_count,
+            cell_height: build_options.cell_height,
 
             cache: FxHashMap::default(),
         }

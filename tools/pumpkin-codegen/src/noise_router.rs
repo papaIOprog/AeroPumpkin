@@ -2991,9 +2991,12 @@ fn load_vanilla_noise_router(
         .get("lava")
         .or_else(|| aquifers.and_then(|a| a.get("lava")))
         .unwrap_or(&zero);
+    // Vanilla's `NoiseRouter.initialDensityWithoutJaggedness`: what the
+    // aquifer's preliminary surface level is scanned with.
     let preliminary_surface_level = nr
-        .get("preliminary_surface_level")
-        .or_else(|| nr.get("chunk_surface_level"))
+        .get("initial_density_without_jaggedness")
+        .or_else(|| nr.get("initialDensityWithoutJaggedness"))
+        .or_else(|| nr.get("preliminary_surface_level"))
         .or_else(|| aquifers.and_then(|a| a.get("surface_level")))
         .unwrap_or(&zero);
 

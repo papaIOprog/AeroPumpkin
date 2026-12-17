@@ -16,3 +16,4 @@ nd = "nd"
 # Vanilla method names
 areMergable = "areMergable"
 isMergable = "isMergable"
+FLOWING_UPDATE_SIMULARITY = "FLOWING_UPDATE_SIMULARITY"
