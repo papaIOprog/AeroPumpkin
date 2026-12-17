@@ -3095,6 +3095,25 @@ fn load_vanilla_noise_router(
         }
     });
 
+    // `NoiseChunk` fills each cell from the final density plus the chunk's own
+    // beardifier: `cacheAllInCell(add(finalDensity, beardifier))`.
+    let final_density = DensityFunctionRepr::Wrapper {
+        input: Box::new(DensityFunctionRepr::Binary {
+            argument1: Box::new(parse_vanilla_df(
+                base_df_dir,
+                cell_sizes,
+                nr.get("final_density").unwrap_or(&zero),
+            )),
+            argument2: Box::new(DensityFunctionRepr::Beardifier),
+            data: BinaryData {
+                operation: BinaryOperation::Add,
+                min_value: HashableF32(f32::NEG_INFINITY),
+                max_value: HashableF32(f32::INFINITY),
+            },
+        }),
+        wrapper: WrapperType::Cache,
+    };
+
     NoiseRouterRepr {
         barrier_noise: parse_vanilla_df(base_df_dir, cell_sizes, barrier),
         fluid_level_floodedness_noise: parse_vanilla_df(
@@ -3127,11 +3146,7 @@ fn load_vanilla_noise_router(
             cell_sizes,
             preliminary_surface_level,
         ),
-        final_density: parse_vanilla_df(
-            base_df_dir,
-            cell_sizes,
-            nr.get("final_density").unwrap_or(&zero),
-        ),
+        final_density,
         vein_toggle: parse_vanilla_df(base_df_dir, cell_sizes, &vein_toggle),
         vein_ridged: parse_vanilla_df(base_df_dir, cell_sizes, &vein_ridged),
         vein_gap: parse_vanilla_df(base_df_dir, cell_sizes, &vein_gap),

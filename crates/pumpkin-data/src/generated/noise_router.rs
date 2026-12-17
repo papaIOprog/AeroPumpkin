@@ -1642,6 +1642,27 @@ pub mod overworld_compiled {
         pos: &pumpkin_util::math::vector3::Vector3<i32>,
         ctx: &mut C,
     ) -> f32 {
+        ctx.sample_beardifier(pos)
+    }
+    #[inline(always)]
+    pub fn eval_overworld_183<C: NoiseEvaluationContext>(
+        pos: &pumpkin_util::math::vector3::Vector3<i32>,
+        ctx: &mut C,
+    ) -> f32 {
+        eval_overworld_181(pos, ctx) + eval_overworld_182(pos, ctx)
+    }
+    #[inline(always)]
+    pub fn eval_overworld_184<C: NoiseEvaluationContext>(
+        pos: &pumpkin_util::math::vector3::Vector3<i32>,
+        ctx: &mut C,
+    ) -> f32 {
+        ctx.sample_wrapper(184usize, WrapperType::Cache, pos, &eval_overworld_183)
+    }
+    #[inline(always)]
+    pub fn eval_overworld_185<C: NoiseEvaluationContext>(
+        pos: &pumpkin_util::math::vector3::Vector3<i32>,
+        ctx: &mut C,
+    ) -> f32 {
         ctx.sample_noise(
             DoublePerlinNoiseParameters::AQUIFER_BARRIER,
             f64::from(pos.x) * 1f64,
@@ -1650,7 +1671,7 @@ pub mod overworld_compiled {
         )
     }
     #[inline(always)]
-    pub fn eval_overworld_183<C: NoiseEvaluationContext>(
+    pub fn eval_overworld_186<C: NoiseEvaluationContext>(
         pos: &pumpkin_util::math::vector3::Vector3<i32>,
         ctx: &mut C,
     ) -> f32 {
@@ -1662,7 +1683,7 @@ pub mod overworld_compiled {
         )
     }
     #[inline(always)]
-    pub fn eval_overworld_184<C: NoiseEvaluationContext>(
+    pub fn eval_overworld_187<C: NoiseEvaluationContext>(
         pos: &pumpkin_util::math::vector3::Vector3<i32>,
         ctx: &mut C,
     ) -> f32 {
@@ -1674,7 +1695,7 @@ pub mod overworld_compiled {
         )
     }
     #[inline(always)]
-    pub fn eval_overworld_185<C: NoiseEvaluationContext>(
+    pub fn eval_overworld_188<C: NoiseEvaluationContext>(
         pos: &pumpkin_util::math::vector3::Vector3<i32>,
         ctx: &mut C,
     ) -> f32 {
@@ -1686,7 +1707,7 @@ pub mod overworld_compiled {
         )
     }
     #[inline(always)]
-    pub fn eval_overworld_186<C: NoiseEvaluationContext>(
+    pub fn eval_overworld_189<C: NoiseEvaluationContext>(
         pos: &pumpkin_util::math::vector3::Vector3<i32>,
         ctx: &mut C,
     ) -> f32 {
@@ -1695,45 +1716,6 @@ pub mod overworld_compiled {
             f64::from(pos.x) * 1.5f64,
             f64::from(pos.y) * 1.5f64,
             f64::from(pos.z) * 1.5f64,
-        )
-    }
-    #[inline(always)]
-    pub fn eval_overworld_187<C: NoiseEvaluationContext>(
-        pos: &pumpkin_util::math::vector3::Vector3<i32>,
-        ctx: &mut C,
-    ) -> f32 {
-        let val = eval_overworld_158(pos, ctx);
-        if val >= -60f32 && val < 51f32 {
-            eval_overworld_186(pos, ctx)
-        } else {
-            eval_overworld_15(pos, ctx)
-        }
-    }
-    #[inline(always)]
-    pub fn eval_overworld_188<C: NoiseEvaluationContext>(
-        pos: &pumpkin_util::math::vector3::Vector3<i32>,
-        ctx: &mut C,
-    ) -> f32 {
-        ctx.sample_wrapper(
-            188usize,
-            WrapperType::Interpolated {
-                cell_size_xz: 4i32,
-                cell_size_y: 8i32,
-            },
-            pos,
-            &eval_overworld_187,
-        )
-    }
-    #[inline(always)]
-    pub fn eval_overworld_189<C: NoiseEvaluationContext>(
-        pos: &pumpkin_util::math::vector3::Vector3<i32>,
-        ctx: &mut C,
-    ) -> f32 {
-        ctx.sample_noise(
-            DoublePerlinNoiseParameters::ORE_VEIN_A,
-            f64::from(pos.x) * 4f64,
-            f64::from(pos.y) * 4f64,
-            f64::from(pos.z) * 4f64,
         )
     }
     #[inline(always)]
@@ -1768,10 +1750,49 @@ pub mod overworld_compiled {
         pos: &pumpkin_util::math::vector3::Vector3<i32>,
         ctx: &mut C,
     ) -> f32 {
-        eval_overworld_191(pos, ctx).abs()
+        ctx.sample_noise(
+            DoublePerlinNoiseParameters::ORE_VEIN_A,
+            f64::from(pos.x) * 4f64,
+            f64::from(pos.y) * 4f64,
+            f64::from(pos.z) * 4f64,
+        )
     }
     #[inline(always)]
     pub fn eval_overworld_193<C: NoiseEvaluationContext>(
+        pos: &pumpkin_util::math::vector3::Vector3<i32>,
+        ctx: &mut C,
+    ) -> f32 {
+        let val = eval_overworld_158(pos, ctx);
+        if val >= -60f32 && val < 51f32 {
+            eval_overworld_192(pos, ctx)
+        } else {
+            eval_overworld_15(pos, ctx)
+        }
+    }
+    #[inline(always)]
+    pub fn eval_overworld_194<C: NoiseEvaluationContext>(
+        pos: &pumpkin_util::math::vector3::Vector3<i32>,
+        ctx: &mut C,
+    ) -> f32 {
+        ctx.sample_wrapper(
+            194usize,
+            WrapperType::Interpolated {
+                cell_size_xz: 4i32,
+                cell_size_y: 8i32,
+            },
+            pos,
+            &eval_overworld_193,
+        )
+    }
+    #[inline(always)]
+    pub fn eval_overworld_195<C: NoiseEvaluationContext>(
+        pos: &pumpkin_util::math::vector3::Vector3<i32>,
+        ctx: &mut C,
+    ) -> f32 {
+        eval_overworld_194(pos, ctx).abs()
+    }
+    #[inline(always)]
+    pub fn eval_overworld_196<C: NoiseEvaluationContext>(
         pos: &pumpkin_util::math::vector3::Vector3<i32>,
         ctx: &mut C,
     ) -> f32 {
@@ -1783,55 +1804,55 @@ pub mod overworld_compiled {
         )
     }
     #[inline(always)]
-    pub fn eval_overworld_194<C: NoiseEvaluationContext>(
+    pub fn eval_overworld_197<C: NoiseEvaluationContext>(
         pos: &pumpkin_util::math::vector3::Vector3<i32>,
         ctx: &mut C,
     ) -> f32 {
         let val = eval_overworld_158(pos, ctx);
         if val >= -60f32 && val < 51f32 {
-            eval_overworld_193(pos, ctx)
+            eval_overworld_196(pos, ctx)
         } else {
             eval_overworld_15(pos, ctx)
         }
-    }
-    #[inline(always)]
-    pub fn eval_overworld_195<C: NoiseEvaluationContext>(
-        pos: &pumpkin_util::math::vector3::Vector3<i32>,
-        ctx: &mut C,
-    ) -> f32 {
-        ctx.sample_wrapper(
-            195usize,
-            WrapperType::Interpolated {
-                cell_size_xz: 4i32,
-                cell_size_y: 8i32,
-            },
-            pos,
-            &eval_overworld_194,
-        )
-    }
-    #[inline(always)]
-    pub fn eval_overworld_196<C: NoiseEvaluationContext>(
-        pos: &pumpkin_util::math::vector3::Vector3<i32>,
-        ctx: &mut C,
-    ) -> f32 {
-        eval_overworld_195(pos, ctx).abs()
-    }
-    #[inline(always)]
-    pub fn eval_overworld_197<C: NoiseEvaluationContext>(
-        pos: &pumpkin_util::math::vector3::Vector3<i32>,
-        ctx: &mut C,
-    ) -> f32 {
-        eval_overworld_192(pos, ctx).max(eval_overworld_196(pos, ctx))
     }
     #[inline(always)]
     pub fn eval_overworld_198<C: NoiseEvaluationContext>(
         pos: &pumpkin_util::math::vector3::Vector3<i32>,
         ctx: &mut C,
     ) -> f32 {
-        eval_overworld_197(pos, ctx) + -0.08f32
+        ctx.sample_wrapper(
+            198usize,
+            WrapperType::Interpolated {
+                cell_size_xz: 4i32,
+                cell_size_y: 8i32,
+            },
+            pos,
+            &eval_overworld_197,
+        )
     }
     #[inline(always)]
     pub fn eval_overworld_199<C: NoiseEvaluationContext>(
+        pos: &pumpkin_util::math::vector3::Vector3<i32>,
+        ctx: &mut C,
+    ) -> f32 {
+        eval_overworld_198(pos, ctx).abs()
+    }
+    #[inline(always)]
+    pub fn eval_overworld_200<C: NoiseEvaluationContext>(
+        pos: &pumpkin_util::math::vector3::Vector3<i32>,
+        ctx: &mut C,
+    ) -> f32 {
+        eval_overworld_195(pos, ctx).max(eval_overworld_199(pos, ctx))
+    }
+    #[inline(always)]
+    pub fn eval_overworld_201<C: NoiseEvaluationContext>(
+        pos: &pumpkin_util::math::vector3::Vector3<i32>,
+        ctx: &mut C,
+    ) -> f32 {
+        eval_overworld_200(pos, ctx) + -0.08f32
+    }
+    #[inline(always)]
+    pub fn eval_overworld_202<C: NoiseEvaluationContext>(
         pos: &pumpkin_util::math::vector3::Vector3<i32>,
         ctx: &mut C,
     ) -> f32 {
@@ -1843,7 +1864,7 @@ pub mod overworld_compiled {
         )
     }
     #[inline(always)]
-    pub fn eval_overworld_200<C: NoiseEvaluationContext>(
+    pub fn eval_overworld_203<C: NoiseEvaluationContext>(
         pos: &pumpkin_util::math::vector3::Vector3<i32>,
         ctx: &mut C,
     ) -> f32 {
@@ -3433,6 +3454,27 @@ pub mod amplified_compiled {
         pos: &pumpkin_util::math::vector3::Vector3<i32>,
         ctx: &mut C,
     ) -> f32 {
+        ctx.sample_beardifier(pos)
+    }
+    #[inline(always)]
+    pub fn eval_amplified_183<C: NoiseEvaluationContext>(
+        pos: &pumpkin_util::math::vector3::Vector3<i32>,
+        ctx: &mut C,
+    ) -> f32 {
+        eval_amplified_181(pos, ctx) + eval_amplified_182(pos, ctx)
+    }
+    #[inline(always)]
+    pub fn eval_amplified_184<C: NoiseEvaluationContext>(
+        pos: &pumpkin_util::math::vector3::Vector3<i32>,
+        ctx: &mut C,
+    ) -> f32 {
+        ctx.sample_wrapper(184usize, WrapperType::Cache, pos, &eval_amplified_183)
+    }
+    #[inline(always)]
+    pub fn eval_amplified_185<C: NoiseEvaluationContext>(
+        pos: &pumpkin_util::math::vector3::Vector3<i32>,
+        ctx: &mut C,
+    ) -> f32 {
         ctx.sample_noise(
             DoublePerlinNoiseParameters::AQUIFER_BARRIER,
             f64::from(pos.x) * 1f64,
@@ -3441,7 +3483,7 @@ pub mod amplified_compiled {
         )
     }
     #[inline(always)]
-    pub fn eval_amplified_183<C: NoiseEvaluationContext>(
+    pub fn eval_amplified_186<C: NoiseEvaluationContext>(
         pos: &pumpkin_util::math::vector3::Vector3<i32>,
         ctx: &mut C,
     ) -> f32 {
@@ -3453,7 +3495,7 @@ pub mod amplified_compiled {
         )
     }
     #[inline(always)]
-    pub fn eval_amplified_184<C: NoiseEvaluationContext>(
+    pub fn eval_amplified_187<C: NoiseEvaluationContext>(
         pos: &pumpkin_util::math::vector3::Vector3<i32>,
         ctx: &mut C,
     ) -> f32 {
@@ -3465,7 +3507,7 @@ pub mod amplified_compiled {
         )
     }
     #[inline(always)]
-    pub fn eval_amplified_185<C: NoiseEvaluationContext>(
+    pub fn eval_amplified_188<C: NoiseEvaluationContext>(
         pos: &pumpkin_util::math::vector3::Vector3<i32>,
         ctx: &mut C,
     ) -> f32 {
@@ -3477,7 +3519,7 @@ pub mod amplified_compiled {
         )
     }
     #[inline(always)]
-    pub fn eval_amplified_186<C: NoiseEvaluationContext>(
+    pub fn eval_amplified_189<C: NoiseEvaluationContext>(
         pos: &pumpkin_util::math::vector3::Vector3<i32>,
         ctx: &mut C,
     ) -> f32 {
@@ -3486,45 +3528,6 @@ pub mod amplified_compiled {
             f64::from(pos.x) * 1.5f64,
             f64::from(pos.y) * 1.5f64,
             f64::from(pos.z) * 1.5f64,
-        )
-    }
-    #[inline(always)]
-    pub fn eval_amplified_187<C: NoiseEvaluationContext>(
-        pos: &pumpkin_util::math::vector3::Vector3<i32>,
-        ctx: &mut C,
-    ) -> f32 {
-        let val = eval_amplified_158(pos, ctx);
-        if val >= -60f32 && val < 51f32 {
-            eval_amplified_186(pos, ctx)
-        } else {
-            eval_amplified_15(pos, ctx)
-        }
-    }
-    #[inline(always)]
-    pub fn eval_amplified_188<C: NoiseEvaluationContext>(
-        pos: &pumpkin_util::math::vector3::Vector3<i32>,
-        ctx: &mut C,
-    ) -> f32 {
-        ctx.sample_wrapper(
-            188usize,
-            WrapperType::Interpolated {
-                cell_size_xz: 4i32,
-                cell_size_y: 8i32,
-            },
-            pos,
-            &eval_amplified_187,
-        )
-    }
-    #[inline(always)]
-    pub fn eval_amplified_189<C: NoiseEvaluationContext>(
-        pos: &pumpkin_util::math::vector3::Vector3<i32>,
-        ctx: &mut C,
-    ) -> f32 {
-        ctx.sample_noise(
-            DoublePerlinNoiseParameters::ORE_VEIN_A,
-            f64::from(pos.x) * 4f64,
-            f64::from(pos.y) * 4f64,
-            f64::from(pos.z) * 4f64,
         )
     }
     #[inline(always)]
@@ -3559,10 +3562,49 @@ pub mod amplified_compiled {
         pos: &pumpkin_util::math::vector3::Vector3<i32>,
         ctx: &mut C,
     ) -> f32 {
-        eval_amplified_191(pos, ctx).abs()
+        ctx.sample_noise(
+            DoublePerlinNoiseParameters::ORE_VEIN_A,
+            f64::from(pos.x) * 4f64,
+            f64::from(pos.y) * 4f64,
+            f64::from(pos.z) * 4f64,
+        )
     }
     #[inline(always)]
     pub fn eval_amplified_193<C: NoiseEvaluationContext>(
+        pos: &pumpkin_util::math::vector3::Vector3<i32>,
+        ctx: &mut C,
+    ) -> f32 {
+        let val = eval_amplified_158(pos, ctx);
+        if val >= -60f32 && val < 51f32 {
+            eval_amplified_192(pos, ctx)
+        } else {
+            eval_amplified_15(pos, ctx)
+        }
+    }
+    #[inline(always)]
+    pub fn eval_amplified_194<C: NoiseEvaluationContext>(
+        pos: &pumpkin_util::math::vector3::Vector3<i32>,
+        ctx: &mut C,
+    ) -> f32 {
+        ctx.sample_wrapper(
+            194usize,
+            WrapperType::Interpolated {
+                cell_size_xz: 4i32,
+                cell_size_y: 8i32,
+            },
+            pos,
+            &eval_amplified_193,
+        )
+    }
+    #[inline(always)]
+    pub fn eval_amplified_195<C: NoiseEvaluationContext>(
+        pos: &pumpkin_util::math::vector3::Vector3<i32>,
+        ctx: &mut C,
+    ) -> f32 {
+        eval_amplified_194(pos, ctx).abs()
+    }
+    #[inline(always)]
+    pub fn eval_amplified_196<C: NoiseEvaluationContext>(
         pos: &pumpkin_util::math::vector3::Vector3<i32>,
         ctx: &mut C,
     ) -> f32 {
@@ -3574,55 +3616,55 @@ pub mod amplified_compiled {
         )
     }
     #[inline(always)]
-    pub fn eval_amplified_194<C: NoiseEvaluationContext>(
+    pub fn eval_amplified_197<C: NoiseEvaluationContext>(
         pos: &pumpkin_util::math::vector3::Vector3<i32>,
         ctx: &mut C,
     ) -> f32 {
         let val = eval_amplified_158(pos, ctx);
         if val >= -60f32 && val < 51f32 {
-            eval_amplified_193(pos, ctx)
+            eval_amplified_196(pos, ctx)
         } else {
             eval_amplified_15(pos, ctx)
         }
-    }
-    #[inline(always)]
-    pub fn eval_amplified_195<C: NoiseEvaluationContext>(
-        pos: &pumpkin_util::math::vector3::Vector3<i32>,
-        ctx: &mut C,
-    ) -> f32 {
-        ctx.sample_wrapper(
-            195usize,
-            WrapperType::Interpolated {
-                cell_size_xz: 4i32,
-                cell_size_y: 8i32,
-            },
-            pos,
-            &eval_amplified_194,
-        )
-    }
-    #[inline(always)]
-    pub fn eval_amplified_196<C: NoiseEvaluationContext>(
-        pos: &pumpkin_util::math::vector3::Vector3<i32>,
-        ctx: &mut C,
-    ) -> f32 {
-        eval_amplified_195(pos, ctx).abs()
-    }
-    #[inline(always)]
-    pub fn eval_amplified_197<C: NoiseEvaluationContext>(
-        pos: &pumpkin_util::math::vector3::Vector3<i32>,
-        ctx: &mut C,
-    ) -> f32 {
-        eval_amplified_192(pos, ctx).max(eval_amplified_196(pos, ctx))
     }
     #[inline(always)]
     pub fn eval_amplified_198<C: NoiseEvaluationContext>(
         pos: &pumpkin_util::math::vector3::Vector3<i32>,
         ctx: &mut C,
     ) -> f32 {
-        eval_amplified_197(pos, ctx) + -0.08f32
+        ctx.sample_wrapper(
+            198usize,
+            WrapperType::Interpolated {
+                cell_size_xz: 4i32,
+                cell_size_y: 8i32,
+            },
+            pos,
+            &eval_amplified_197,
+        )
     }
     #[inline(always)]
     pub fn eval_amplified_199<C: NoiseEvaluationContext>(
+        pos: &pumpkin_util::math::vector3::Vector3<i32>,
+        ctx: &mut C,
+    ) -> f32 {
+        eval_amplified_198(pos, ctx).abs()
+    }
+    #[inline(always)]
+    pub fn eval_amplified_200<C: NoiseEvaluationContext>(
+        pos: &pumpkin_util::math::vector3::Vector3<i32>,
+        ctx: &mut C,
+    ) -> f32 {
+        eval_amplified_195(pos, ctx).max(eval_amplified_199(pos, ctx))
+    }
+    #[inline(always)]
+    pub fn eval_amplified_201<C: NoiseEvaluationContext>(
+        pos: &pumpkin_util::math::vector3::Vector3<i32>,
+        ctx: &mut C,
+    ) -> f32 {
+        eval_amplified_200(pos, ctx) + -0.08f32
+    }
+    #[inline(always)]
+    pub fn eval_amplified_202<C: NoiseEvaluationContext>(
         pos: &pumpkin_util::math::vector3::Vector3<i32>,
         ctx: &mut C,
     ) -> f32 {
@@ -3634,7 +3676,7 @@ pub mod amplified_compiled {
         )
     }
     #[inline(always)]
-    pub fn eval_amplified_200<C: NoiseEvaluationContext>(
+    pub fn eval_amplified_203<C: NoiseEvaluationContext>(
         pos: &pumpkin_util::math::vector3::Vector3<i32>,
         ctx: &mut C,
     ) -> f32 {
@@ -5224,6 +5266,27 @@ pub mod large_biomes_compiled {
         pos: &pumpkin_util::math::vector3::Vector3<i32>,
         ctx: &mut C,
     ) -> f32 {
+        ctx.sample_beardifier(pos)
+    }
+    #[inline(always)]
+    pub fn eval_large_biomes_183<C: NoiseEvaluationContext>(
+        pos: &pumpkin_util::math::vector3::Vector3<i32>,
+        ctx: &mut C,
+    ) -> f32 {
+        eval_large_biomes_181(pos, ctx) + eval_large_biomes_182(pos, ctx)
+    }
+    #[inline(always)]
+    pub fn eval_large_biomes_184<C: NoiseEvaluationContext>(
+        pos: &pumpkin_util::math::vector3::Vector3<i32>,
+        ctx: &mut C,
+    ) -> f32 {
+        ctx.sample_wrapper(184usize, WrapperType::Cache, pos, &eval_large_biomes_183)
+    }
+    #[inline(always)]
+    pub fn eval_large_biomes_185<C: NoiseEvaluationContext>(
+        pos: &pumpkin_util::math::vector3::Vector3<i32>,
+        ctx: &mut C,
+    ) -> f32 {
         ctx.sample_noise(
             DoublePerlinNoiseParameters::AQUIFER_BARRIER,
             f64::from(pos.x) * 1f64,
@@ -5232,7 +5295,7 @@ pub mod large_biomes_compiled {
         )
     }
     #[inline(always)]
-    pub fn eval_large_biomes_183<C: NoiseEvaluationContext>(
+    pub fn eval_large_biomes_186<C: NoiseEvaluationContext>(
         pos: &pumpkin_util::math::vector3::Vector3<i32>,
         ctx: &mut C,
     ) -> f32 {
@@ -5244,7 +5307,7 @@ pub mod large_biomes_compiled {
         )
     }
     #[inline(always)]
-    pub fn eval_large_biomes_184<C: NoiseEvaluationContext>(
+    pub fn eval_large_biomes_187<C: NoiseEvaluationContext>(
         pos: &pumpkin_util::math::vector3::Vector3<i32>,
         ctx: &mut C,
     ) -> f32 {
@@ -5256,7 +5319,7 @@ pub mod large_biomes_compiled {
         )
     }
     #[inline(always)]
-    pub fn eval_large_biomes_185<C: NoiseEvaluationContext>(
+    pub fn eval_large_biomes_188<C: NoiseEvaluationContext>(
         pos: &pumpkin_util::math::vector3::Vector3<i32>,
         ctx: &mut C,
     ) -> f32 {
@@ -5268,7 +5331,7 @@ pub mod large_biomes_compiled {
         )
     }
     #[inline(always)]
-    pub fn eval_large_biomes_186<C: NoiseEvaluationContext>(
+    pub fn eval_large_biomes_189<C: NoiseEvaluationContext>(
         pos: &pumpkin_util::math::vector3::Vector3<i32>,
         ctx: &mut C,
     ) -> f32 {
@@ -5277,45 +5340,6 @@ pub mod large_biomes_compiled {
             f64::from(pos.x) * 1.5f64,
             f64::from(pos.y) * 1.5f64,
             f64::from(pos.z) * 1.5f64,
-        )
-    }
-    #[inline(always)]
-    pub fn eval_large_biomes_187<C: NoiseEvaluationContext>(
-        pos: &pumpkin_util::math::vector3::Vector3<i32>,
-        ctx: &mut C,
-    ) -> f32 {
-        let val = eval_large_biomes_158(pos, ctx);
-        if val >= -60f32 && val < 51f32 {
-            eval_large_biomes_186(pos, ctx)
-        } else {
-            eval_large_biomes_15(pos, ctx)
-        }
-    }
-    #[inline(always)]
-    pub fn eval_large_biomes_188<C: NoiseEvaluationContext>(
-        pos: &pumpkin_util::math::vector3::Vector3<i32>,
-        ctx: &mut C,
-    ) -> f32 {
-        ctx.sample_wrapper(
-            188usize,
-            WrapperType::Interpolated {
-                cell_size_xz: 4i32,
-                cell_size_y: 8i32,
-            },
-            pos,
-            &eval_large_biomes_187,
-        )
-    }
-    #[inline(always)]
-    pub fn eval_large_biomes_189<C: NoiseEvaluationContext>(
-        pos: &pumpkin_util::math::vector3::Vector3<i32>,
-        ctx: &mut C,
-    ) -> f32 {
-        ctx.sample_noise(
-            DoublePerlinNoiseParameters::ORE_VEIN_A,
-            f64::from(pos.x) * 4f64,
-            f64::from(pos.y) * 4f64,
-            f64::from(pos.z) * 4f64,
         )
     }
     #[inline(always)]
@@ -5350,10 +5374,49 @@ pub mod large_biomes_compiled {
         pos: &pumpkin_util::math::vector3::Vector3<i32>,
         ctx: &mut C,
     ) -> f32 {
-        eval_large_biomes_191(pos, ctx).abs()
+        ctx.sample_noise(
+            DoublePerlinNoiseParameters::ORE_VEIN_A,
+            f64::from(pos.x) * 4f64,
+            f64::from(pos.y) * 4f64,
+            f64::from(pos.z) * 4f64,
+        )
     }
     #[inline(always)]
     pub fn eval_large_biomes_193<C: NoiseEvaluationContext>(
+        pos: &pumpkin_util::math::vector3::Vector3<i32>,
+        ctx: &mut C,
+    ) -> f32 {
+        let val = eval_large_biomes_158(pos, ctx);
+        if val >= -60f32 && val < 51f32 {
+            eval_large_biomes_192(pos, ctx)
+        } else {
+            eval_large_biomes_15(pos, ctx)
+        }
+    }
+    #[inline(always)]
+    pub fn eval_large_biomes_194<C: NoiseEvaluationContext>(
+        pos: &pumpkin_util::math::vector3::Vector3<i32>,
+        ctx: &mut C,
+    ) -> f32 {
+        ctx.sample_wrapper(
+            194usize,
+            WrapperType::Interpolated {
+                cell_size_xz: 4i32,
+                cell_size_y: 8i32,
+            },
+            pos,
+            &eval_large_biomes_193,
+        )
+    }
+    #[inline(always)]
+    pub fn eval_large_biomes_195<C: NoiseEvaluationContext>(
+        pos: &pumpkin_util::math::vector3::Vector3<i32>,
+        ctx: &mut C,
+    ) -> f32 {
+        eval_large_biomes_194(pos, ctx).abs()
+    }
+    #[inline(always)]
+    pub fn eval_large_biomes_196<C: NoiseEvaluationContext>(
         pos: &pumpkin_util::math::vector3::Vector3<i32>,
         ctx: &mut C,
     ) -> f32 {
@@ -5365,55 +5428,55 @@ pub mod large_biomes_compiled {
         )
     }
     #[inline(always)]
-    pub fn eval_large_biomes_194<C: NoiseEvaluationContext>(
+    pub fn eval_large_biomes_197<C: NoiseEvaluationContext>(
         pos: &pumpkin_util::math::vector3::Vector3<i32>,
         ctx: &mut C,
     ) -> f32 {
         let val = eval_large_biomes_158(pos, ctx);
         if val >= -60f32 && val < 51f32 {
-            eval_large_biomes_193(pos, ctx)
+            eval_large_biomes_196(pos, ctx)
         } else {
             eval_large_biomes_15(pos, ctx)
         }
-    }
-    #[inline(always)]
-    pub fn eval_large_biomes_195<C: NoiseEvaluationContext>(
-        pos: &pumpkin_util::math::vector3::Vector3<i32>,
-        ctx: &mut C,
-    ) -> f32 {
-        ctx.sample_wrapper(
-            195usize,
-            WrapperType::Interpolated {
-                cell_size_xz: 4i32,
-                cell_size_y: 8i32,
-            },
-            pos,
-            &eval_large_biomes_194,
-        )
-    }
-    #[inline(always)]
-    pub fn eval_large_biomes_196<C: NoiseEvaluationContext>(
-        pos: &pumpkin_util::math::vector3::Vector3<i32>,
-        ctx: &mut C,
-    ) -> f32 {
-        eval_large_biomes_195(pos, ctx).abs()
-    }
-    #[inline(always)]
-    pub fn eval_large_biomes_197<C: NoiseEvaluationContext>(
-        pos: &pumpkin_util::math::vector3::Vector3<i32>,
-        ctx: &mut C,
-    ) -> f32 {
-        eval_large_biomes_192(pos, ctx).max(eval_large_biomes_196(pos, ctx))
     }
     #[inline(always)]
     pub fn eval_large_biomes_198<C: NoiseEvaluationContext>(
         pos: &pumpkin_util::math::vector3::Vector3<i32>,
         ctx: &mut C,
     ) -> f32 {
-        eval_large_biomes_197(pos, ctx) + -0.08f32
+        ctx.sample_wrapper(
+            198usize,
+            WrapperType::Interpolated {
+                cell_size_xz: 4i32,
+                cell_size_y: 8i32,
+            },
+            pos,
+            &eval_large_biomes_197,
+        )
     }
     #[inline(always)]
     pub fn eval_large_biomes_199<C: NoiseEvaluationContext>(
+        pos: &pumpkin_util::math::vector3::Vector3<i32>,
+        ctx: &mut C,
+    ) -> f32 {
+        eval_large_biomes_198(pos, ctx).abs()
+    }
+    #[inline(always)]
+    pub fn eval_large_biomes_200<C: NoiseEvaluationContext>(
+        pos: &pumpkin_util::math::vector3::Vector3<i32>,
+        ctx: &mut C,
+    ) -> f32 {
+        eval_large_biomes_195(pos, ctx).max(eval_large_biomes_199(pos, ctx))
+    }
+    #[inline(always)]
+    pub fn eval_large_biomes_201<C: NoiseEvaluationContext>(
+        pos: &pumpkin_util::math::vector3::Vector3<i32>,
+        ctx: &mut C,
+    ) -> f32 {
+        eval_large_biomes_200(pos, ctx) + -0.08f32
+    }
+    #[inline(always)]
+    pub fn eval_large_biomes_202<C: NoiseEvaluationContext>(
         pos: &pumpkin_util::math::vector3::Vector3<i32>,
         ctx: &mut C,
     ) -> f32 {
@@ -5425,7 +5488,7 @@ pub mod large_biomes_compiled {
         )
     }
     #[inline(always)]
-    pub fn eval_large_biomes_200<C: NoiseEvaluationContext>(
+    pub fn eval_large_biomes_203<C: NoiseEvaluationContext>(
         pos: &pumpkin_util::math::vector3::Vector3<i32>,
         ctx: &mut C,
     ) -> f32 {
@@ -5544,6 +5607,27 @@ pub mod nether_compiled {
     }
     #[inline(always)]
     pub fn eval_nether_13<C: NoiseEvaluationContext>(
+        pos: &pumpkin_util::math::vector3::Vector3<i32>,
+        ctx: &mut C,
+    ) -> f32 {
+        ctx.sample_beardifier(pos)
+    }
+    #[inline(always)]
+    pub fn eval_nether_14<C: NoiseEvaluationContext>(
+        pos: &pumpkin_util::math::vector3::Vector3<i32>,
+        ctx: &mut C,
+    ) -> f32 {
+        eval_nether_12(pos, ctx) + eval_nether_13(pos, ctx)
+    }
+    #[inline(always)]
+    pub fn eval_nether_15<C: NoiseEvaluationContext>(
+        pos: &pumpkin_util::math::vector3::Vector3<i32>,
+        ctx: &mut C,
+    ) -> f32 {
+        ctx.sample_wrapper(15usize, WrapperType::Cache, pos, &eval_nether_14)
+    }
+    #[inline(always)]
+    pub fn eval_nether_16<C: NoiseEvaluationContext>(
         pos: &pumpkin_util::math::vector3::Vector3<i32>,
         ctx: &mut C,
     ) -> f32 {
@@ -5687,23 +5771,44 @@ pub mod end_compiled {
         pos: &pumpkin_util::math::vector3::Vector3<i32>,
         ctx: &mut C,
     ) -> f32 {
-        let _ = (pos, ctx);
-        0f32
+        ctx.sample_beardifier(pos)
     }
     #[inline(always)]
     pub fn eval_end_17<C: NoiseEvaluationContext>(
         pos: &pumpkin_util::math::vector3::Vector3<i32>,
         ctx: &mut C,
     ) -> f32 {
-        ctx.sample_wrapper(17usize, WrapperType::Cache, pos, &eval_end_3)
+        eval_end_15(pos, ctx) + eval_end_16(pos, ctx)
     }
     #[inline(always)]
     pub fn eval_end_18<C: NoiseEvaluationContext>(
         pos: &pumpkin_util::math::vector3::Vector3<i32>,
         ctx: &mut C,
     ) -> f32 {
+        ctx.sample_wrapper(18usize, WrapperType::Cache, pos, &eval_end_17)
+    }
+    #[inline(always)]
+    pub fn eval_end_19<C: NoiseEvaluationContext>(
+        pos: &pumpkin_util::math::vector3::Vector3<i32>,
+        ctx: &mut C,
+    ) -> f32 {
+        let _ = (pos, ctx);
+        0f32
+    }
+    #[inline(always)]
+    pub fn eval_end_20<C: NoiseEvaluationContext>(
+        pos: &pumpkin_util::math::vector3::Vector3<i32>,
+        ctx: &mut C,
+    ) -> f32 {
+        ctx.sample_wrapper(20usize, WrapperType::Cache, pos, &eval_end_3)
+    }
+    #[inline(always)]
+    pub fn eval_end_21<C: NoiseEvaluationContext>(
+        pos: &pumpkin_util::math::vector3::Vector3<i32>,
+        ctx: &mut C,
+    ) -> f32 {
         let slice_pos = pumpkin_util::math::vector3::Vector3::new(pos.x, 0i32, pos.z);
-        eval_end_17(&slice_pos, ctx)
+        eval_end_20(&slice_pos, ctx)
     }
 }
 pub struct NoiseData {
@@ -10060,6 +10165,18 @@ pub const OVERWORLD_BASE_NOISE_ROUTER: BaseNoiseRouters = BaseNoiseRouters {
                     operation: BinaryOperation::Min,
                 },
             },
+            BaseNoiseFunctionComponent::Beardifier,
+            BaseNoiseFunctionComponent::Binary {
+                argument1_index: 181usize,
+                argument2_index: 182usize,
+                data: &BinaryData {
+                    operation: BinaryOperation::Add,
+                },
+            },
+            BaseNoiseFunctionComponent::Wrapper {
+                input_index: 183usize,
+                wrapper: WrapperType::Cache,
+            },
             BaseNoiseFunctionComponent::Noise {
                 data: &NoiseData {
                     noise_id: DoublePerlinNoiseParameters::AQUIFER_BARRIER,
@@ -10097,29 +10214,6 @@ pub const OVERWORLD_BASE_NOISE_ROUTER: BaseNoiseRouters = BaseNoiseRouters {
             },
             BaseNoiseFunctionComponent::RangeChoice {
                 input_index: 158usize,
-                when_in_range_index: 186usize,
-                when_out_range_index: 15usize,
-                data: &RangeChoiceData {
-                    min_inclusive: -60f32,
-                    max_exclusive: 51f32,
-                },
-            },
-            BaseNoiseFunctionComponent::Wrapper {
-                input_index: 187usize,
-                wrapper: WrapperType::Interpolated {
-                    cell_size_xz: 4i32,
-                    cell_size_y: 8i32,
-                },
-            },
-            BaseNoiseFunctionComponent::Noise {
-                data: &NoiseData {
-                    noise_id: DoublePerlinNoiseParameters::ORE_VEIN_A,
-                    xz_scale: 4f64,
-                    y_scale: 4f64,
-                },
-            },
-            BaseNoiseFunctionComponent::RangeChoice {
-                input_index: 158usize,
                 when_in_range_index: 189usize,
                 when_out_range_index: 15usize,
                 data: &RangeChoiceData {
@@ -10134,8 +10228,31 @@ pub const OVERWORLD_BASE_NOISE_ROUTER: BaseNoiseRouters = BaseNoiseRouters {
                     cell_size_y: 8i32,
                 },
             },
+            BaseNoiseFunctionComponent::Noise {
+                data: &NoiseData {
+                    noise_id: DoublePerlinNoiseParameters::ORE_VEIN_A,
+                    xz_scale: 4f64,
+                    y_scale: 4f64,
+                },
+            },
+            BaseNoiseFunctionComponent::RangeChoice {
+                input_index: 158usize,
+                when_in_range_index: 192usize,
+                when_out_range_index: 15usize,
+                data: &RangeChoiceData {
+                    min_inclusive: -60f32,
+                    max_exclusive: 51f32,
+                },
+            },
+            BaseNoiseFunctionComponent::Wrapper {
+                input_index: 193usize,
+                wrapper: WrapperType::Interpolated {
+                    cell_size_xz: 4i32,
+                    cell_size_y: 8i32,
+                },
+            },
             BaseNoiseFunctionComponent::Unary {
-                input_index: 191usize,
+                input_index: 194usize,
                 data: &UnaryData {
                     operation: UnaryOperation::Abs,
                 },
@@ -10149,7 +10266,7 @@ pub const OVERWORLD_BASE_NOISE_ROUTER: BaseNoiseRouters = BaseNoiseRouters {
             },
             BaseNoiseFunctionComponent::RangeChoice {
                 input_index: 158usize,
-                when_in_range_index: 193usize,
+                when_in_range_index: 196usize,
                 when_out_range_index: 15usize,
                 data: &RangeChoiceData {
                     min_inclusive: -60f32,
@@ -10157,27 +10274,27 @@ pub const OVERWORLD_BASE_NOISE_ROUTER: BaseNoiseRouters = BaseNoiseRouters {
                 },
             },
             BaseNoiseFunctionComponent::Wrapper {
-                input_index: 194usize,
+                input_index: 197usize,
                 wrapper: WrapperType::Interpolated {
                     cell_size_xz: 4i32,
                     cell_size_y: 8i32,
                 },
             },
             BaseNoiseFunctionComponent::Unary {
-                input_index: 195usize,
+                input_index: 198usize,
                 data: &UnaryData {
                     operation: UnaryOperation::Abs,
                 },
             },
             BaseNoiseFunctionComponent::Binary {
-                argument1_index: 192usize,
-                argument2_index: 196usize,
+                argument1_index: 195usize,
+                argument2_index: 199usize,
                 data: &BinaryData {
                     operation: BinaryOperation::Max,
                 },
             },
             BaseNoiseFunctionComponent::Linear {
-                input_index: 197usize,
+                input_index: 200usize,
                 data: &LinearData {
                     operation: LinearOperation::Add,
                     argument: -0.08f32,
@@ -10196,16 +10313,16 @@ pub const OVERWORLD_BASE_NOISE_ROUTER: BaseNoiseRouters = BaseNoiseRouters {
                 coordinate: 0i32,
             },
         ],
-        barrier_noise: 182usize,
-        fluid_level_floodedness_noise: 183usize,
-        fluid_level_spread_noise: 184usize,
-        lava_noise: 185usize,
-        erosion: 200usize,
+        barrier_noise: 185usize,
+        fluid_level_floodedness_noise: 186usize,
+        fluid_level_spread_noise: 187usize,
+        lava_noise: 188usize,
+        erosion: 203usize,
         depth: 44usize,
-        final_density: 181usize,
-        vein_toggle: 188usize,
-        vein_ridged: 198usize,
-        vein_gap: 199usize,
+        final_density: 184usize,
+        vein_toggle: 191usize,
+        vein_ridged: 201usize,
+        vein_gap: 202usize,
     },
     surface_estimator: BaseSurfaceEstimator {
         full_component_stack: &[
@@ -19028,6 +19145,18 @@ pub const AMPLIFIED_BASE_NOISE_ROUTER: BaseNoiseRouters = BaseNoiseRouters {
                     operation: BinaryOperation::Min,
                 },
             },
+            BaseNoiseFunctionComponent::Beardifier,
+            BaseNoiseFunctionComponent::Binary {
+                argument1_index: 181usize,
+                argument2_index: 182usize,
+                data: &BinaryData {
+                    operation: BinaryOperation::Add,
+                },
+            },
+            BaseNoiseFunctionComponent::Wrapper {
+                input_index: 183usize,
+                wrapper: WrapperType::Cache,
+            },
             BaseNoiseFunctionComponent::Noise {
                 data: &NoiseData {
                     noise_id: DoublePerlinNoiseParameters::AQUIFER_BARRIER,
@@ -19065,29 +19194,6 @@ pub const AMPLIFIED_BASE_NOISE_ROUTER: BaseNoiseRouters = BaseNoiseRouters {
             },
             BaseNoiseFunctionComponent::RangeChoice {
                 input_index: 158usize,
-                when_in_range_index: 186usize,
-                when_out_range_index: 15usize,
-                data: &RangeChoiceData {
-                    min_inclusive: -60f32,
-                    max_exclusive: 51f32,
-                },
-            },
-            BaseNoiseFunctionComponent::Wrapper {
-                input_index: 187usize,
-                wrapper: WrapperType::Interpolated {
-                    cell_size_xz: 4i32,
-                    cell_size_y: 8i32,
-                },
-            },
-            BaseNoiseFunctionComponent::Noise {
-                data: &NoiseData {
-                    noise_id: DoublePerlinNoiseParameters::ORE_VEIN_A,
-                    xz_scale: 4f64,
-                    y_scale: 4f64,
-                },
-            },
-            BaseNoiseFunctionComponent::RangeChoice {
-                input_index: 158usize,
                 when_in_range_index: 189usize,
                 when_out_range_index: 15usize,
                 data: &RangeChoiceData {
@@ -19102,8 +19208,31 @@ pub const AMPLIFIED_BASE_NOISE_ROUTER: BaseNoiseRouters = BaseNoiseRouters {
                     cell_size_y: 8i32,
                 },
             },
+            BaseNoiseFunctionComponent::Noise {
+                data: &NoiseData {
+                    noise_id: DoublePerlinNoiseParameters::ORE_VEIN_A,
+                    xz_scale: 4f64,
+                    y_scale: 4f64,
+                },
+            },
+            BaseNoiseFunctionComponent::RangeChoice {
+                input_index: 158usize,
+                when_in_range_index: 192usize,
+                when_out_range_index: 15usize,
+                data: &RangeChoiceData {
+                    min_inclusive: -60f32,
+                    max_exclusive: 51f32,
+                },
+            },
+            BaseNoiseFunctionComponent::Wrapper {
+                input_index: 193usize,
+                wrapper: WrapperType::Interpolated {
+                    cell_size_xz: 4i32,
+                    cell_size_y: 8i32,
+                },
+            },
             BaseNoiseFunctionComponent::Unary {
-                input_index: 191usize,
+                input_index: 194usize,
                 data: &UnaryData {
                     operation: UnaryOperation::Abs,
                 },
@@ -19117,7 +19246,7 @@ pub const AMPLIFIED_BASE_NOISE_ROUTER: BaseNoiseRouters = BaseNoiseRouters {
             },
             BaseNoiseFunctionComponent::RangeChoice {
                 input_index: 158usize,
-                when_in_range_index: 193usize,
+                when_in_range_index: 196usize,
                 when_out_range_index: 15usize,
                 data: &RangeChoiceData {
                     min_inclusive: -60f32,
@@ -19125,27 +19254,27 @@ pub const AMPLIFIED_BASE_NOISE_ROUTER: BaseNoiseRouters = BaseNoiseRouters {
                 },
             },
             BaseNoiseFunctionComponent::Wrapper {
-                input_index: 194usize,
+                input_index: 197usize,
                 wrapper: WrapperType::Interpolated {
                     cell_size_xz: 4i32,
                     cell_size_y: 8i32,
                 },
             },
             BaseNoiseFunctionComponent::Unary {
-                input_index: 195usize,
+                input_index: 198usize,
                 data: &UnaryData {
                     operation: UnaryOperation::Abs,
                 },
             },
             BaseNoiseFunctionComponent::Binary {
-                argument1_index: 192usize,
-                argument2_index: 196usize,
+                argument1_index: 195usize,
+                argument2_index: 199usize,
                 data: &BinaryData {
                     operation: BinaryOperation::Max,
                 },
             },
             BaseNoiseFunctionComponent::Linear {
-                input_index: 197usize,
+                input_index: 200usize,
                 data: &LinearData {
                     operation: LinearOperation::Add,
                     argument: -0.08f32,
@@ -19164,16 +19293,16 @@ pub const AMPLIFIED_BASE_NOISE_ROUTER: BaseNoiseRouters = BaseNoiseRouters {
                 coordinate: 0i32,
             },
         ],
-        barrier_noise: 182usize,
-        fluid_level_floodedness_noise: 183usize,
-        fluid_level_spread_noise: 184usize,
-        lava_noise: 185usize,
-        erosion: 200usize,
+        barrier_noise: 185usize,
+        fluid_level_floodedness_noise: 186usize,
+        fluid_level_spread_noise: 187usize,
+        lava_noise: 188usize,
+        erosion: 203usize,
         depth: 44usize,
-        final_density: 181usize,
-        vein_toggle: 188usize,
-        vein_ridged: 198usize,
-        vein_gap: 199usize,
+        final_density: 184usize,
+        vein_toggle: 191usize,
+        vein_ridged: 201usize,
+        vein_gap: 202usize,
     },
     surface_estimator: BaseSurfaceEstimator {
         full_component_stack: &[
@@ -27996,6 +28125,18 @@ pub const LARGE_BIOMES_BASE_NOISE_ROUTER: BaseNoiseRouters = BaseNoiseRouters {
                     operation: BinaryOperation::Min,
                 },
             },
+            BaseNoiseFunctionComponent::Beardifier,
+            BaseNoiseFunctionComponent::Binary {
+                argument1_index: 181usize,
+                argument2_index: 182usize,
+                data: &BinaryData {
+                    operation: BinaryOperation::Add,
+                },
+            },
+            BaseNoiseFunctionComponent::Wrapper {
+                input_index: 183usize,
+                wrapper: WrapperType::Cache,
+            },
             BaseNoiseFunctionComponent::Noise {
                 data: &NoiseData {
                     noise_id: DoublePerlinNoiseParameters::AQUIFER_BARRIER,
@@ -28033,29 +28174,6 @@ pub const LARGE_BIOMES_BASE_NOISE_ROUTER: BaseNoiseRouters = BaseNoiseRouters {
             },
             BaseNoiseFunctionComponent::RangeChoice {
                 input_index: 158usize,
-                when_in_range_index: 186usize,
-                when_out_range_index: 15usize,
-                data: &RangeChoiceData {
-                    min_inclusive: -60f32,
-                    max_exclusive: 51f32,
-                },
-            },
-            BaseNoiseFunctionComponent::Wrapper {
-                input_index: 187usize,
-                wrapper: WrapperType::Interpolated {
-                    cell_size_xz: 4i32,
-                    cell_size_y: 8i32,
-                },
-            },
-            BaseNoiseFunctionComponent::Noise {
-                data: &NoiseData {
-                    noise_id: DoublePerlinNoiseParameters::ORE_VEIN_A,
-                    xz_scale: 4f64,
-                    y_scale: 4f64,
-                },
-            },
-            BaseNoiseFunctionComponent::RangeChoice {
-                input_index: 158usize,
                 when_in_range_index: 189usize,
                 when_out_range_index: 15usize,
                 data: &RangeChoiceData {
@@ -28070,8 +28188,31 @@ pub const LARGE_BIOMES_BASE_NOISE_ROUTER: BaseNoiseRouters = BaseNoiseRouters {
                     cell_size_y: 8i32,
                 },
             },
+            BaseNoiseFunctionComponent::Noise {
+                data: &NoiseData {
+                    noise_id: DoublePerlinNoiseParameters::ORE_VEIN_A,
+                    xz_scale: 4f64,
+                    y_scale: 4f64,
+                },
+            },
+            BaseNoiseFunctionComponent::RangeChoice {
+                input_index: 158usize,
+                when_in_range_index: 192usize,
+                when_out_range_index: 15usize,
+                data: &RangeChoiceData {
+                    min_inclusive: -60f32,
+                    max_exclusive: 51f32,
+                },
+            },
+            BaseNoiseFunctionComponent::Wrapper {
+                input_index: 193usize,
+                wrapper: WrapperType::Interpolated {
+                    cell_size_xz: 4i32,
+                    cell_size_y: 8i32,
+                },
+            },
             BaseNoiseFunctionComponent::Unary {
-                input_index: 191usize,
+                input_index: 194usize,
                 data: &UnaryData {
                     operation: UnaryOperation::Abs,
                 },
@@ -28085,7 +28226,7 @@ pub const LARGE_BIOMES_BASE_NOISE_ROUTER: BaseNoiseRouters = BaseNoiseRouters {
             },
             BaseNoiseFunctionComponent::RangeChoice {
                 input_index: 158usize,
-                when_in_range_index: 193usize,
+                when_in_range_index: 196usize,
                 when_out_range_index: 15usize,
                 data: &RangeChoiceData {
                     min_inclusive: -60f32,
@@ -28093,27 +28234,27 @@ pub const LARGE_BIOMES_BASE_NOISE_ROUTER: BaseNoiseRouters = BaseNoiseRouters {
                 },
             },
             BaseNoiseFunctionComponent::Wrapper {
-                input_index: 194usize,
+                input_index: 197usize,
                 wrapper: WrapperType::Interpolated {
                     cell_size_xz: 4i32,
                     cell_size_y: 8i32,
                 },
             },
             BaseNoiseFunctionComponent::Unary {
-                input_index: 195usize,
+                input_index: 198usize,
                 data: &UnaryData {
                     operation: UnaryOperation::Abs,
                 },
             },
             BaseNoiseFunctionComponent::Binary {
-                argument1_index: 192usize,
-                argument2_index: 196usize,
+                argument1_index: 195usize,
+                argument2_index: 199usize,
                 data: &BinaryData {
                     operation: BinaryOperation::Max,
                 },
             },
             BaseNoiseFunctionComponent::Linear {
-                input_index: 197usize,
+                input_index: 200usize,
                 data: &LinearData {
                     operation: LinearOperation::Add,
                     argument: -0.08f32,
@@ -28132,16 +28273,16 @@ pub const LARGE_BIOMES_BASE_NOISE_ROUTER: BaseNoiseRouters = BaseNoiseRouters {
                 coordinate: 0i32,
             },
         ],
-        barrier_noise: 182usize,
-        fluid_level_floodedness_noise: 183usize,
-        fluid_level_spread_noise: 184usize,
-        lava_noise: 185usize,
-        erosion: 200usize,
+        barrier_noise: 185usize,
+        fluid_level_floodedness_noise: 186usize,
+        fluid_level_spread_noise: 187usize,
+        lava_noise: 188usize,
+        erosion: 203usize,
         depth: 44usize,
-        final_density: 181usize,
-        vein_toggle: 188usize,
-        vein_ridged: 198usize,
-        vein_gap: 199usize,
+        final_density: 184usize,
+        vein_toggle: 191usize,
+        vein_ridged: 201usize,
+        vein_gap: 202usize,
     },
     surface_estimator: BaseSurfaceEstimator {
         full_component_stack: &[
@@ -33006,18 +33147,30 @@ pub const NETHER_BASE_NOISE_ROUTER: BaseNoiseRouters = BaseNoiseRouters {
                     operation: UnaryOperation::Squeeze,
                 },
             },
+            BaseNoiseFunctionComponent::Beardifier,
+            BaseNoiseFunctionComponent::Binary {
+                argument1_index: 12usize,
+                argument2_index: 13usize,
+                data: &BinaryData {
+                    operation: BinaryOperation::Add,
+                },
+            },
+            BaseNoiseFunctionComponent::Wrapper {
+                input_index: 14usize,
+                wrapper: WrapperType::Cache,
+            },
             BaseNoiseFunctionComponent::Constant { value: 0f32 },
         ],
-        barrier_noise: 13usize,
-        fluid_level_floodedness_noise: 13usize,
-        fluid_level_spread_noise: 13usize,
-        lava_noise: 13usize,
-        erosion: 13usize,
-        depth: 13usize,
-        final_density: 12usize,
-        vein_toggle: 13usize,
-        vein_ridged: 13usize,
-        vein_gap: 13usize,
+        barrier_noise: 16usize,
+        fluid_level_floodedness_noise: 16usize,
+        fluid_level_spread_noise: 16usize,
+        lava_noise: 16usize,
+        erosion: 16usize,
+        depth: 16usize,
+        final_density: 15usize,
+        vein_toggle: 16usize,
+        vein_ridged: 16usize,
+        vein_gap: 16usize,
     },
     surface_estimator: BaseSurfaceEstimator {
         full_component_stack: &[BaseNoiseFunctionComponent::Constant { value: 0f32 }],
@@ -33216,27 +33369,39 @@ pub const END_BASE_NOISE_ROUTER: BaseNoiseRouters = BaseNoiseRouters {
                     operation: UnaryOperation::Squeeze,
                 },
             },
+            BaseNoiseFunctionComponent::Beardifier,
+            BaseNoiseFunctionComponent::Binary {
+                argument1_index: 15usize,
+                argument2_index: 16usize,
+                data: &BinaryData {
+                    operation: BinaryOperation::Add,
+                },
+            },
+            BaseNoiseFunctionComponent::Wrapper {
+                input_index: 17usize,
+                wrapper: WrapperType::Cache,
+            },
             BaseNoiseFunctionComponent::Constant { value: 0f32 },
             BaseNoiseFunctionComponent::Wrapper {
                 input_index: 3usize,
                 wrapper: WrapperType::Cache,
             },
             BaseNoiseFunctionComponent::Slice {
-                input_index: 17usize,
+                input_index: 20usize,
                 axis: Axis::Y,
                 coordinate: 0i32,
             },
         ],
-        barrier_noise: 16usize,
-        fluid_level_floodedness_noise: 16usize,
-        fluid_level_spread_noise: 16usize,
-        lava_noise: 16usize,
-        erosion: 18usize,
-        depth: 16usize,
-        final_density: 15usize,
-        vein_toggle: 16usize,
-        vein_ridged: 16usize,
-        vein_gap: 16usize,
+        barrier_noise: 19usize,
+        fluid_level_floodedness_noise: 19usize,
+        fluid_level_spread_noise: 19usize,
+        lava_noise: 19usize,
+        erosion: 21usize,
+        depth: 19usize,
+        final_density: 18usize,
+        vein_toggle: 19usize,
+        vein_ridged: 19usize,
+        vein_gap: 19usize,
     },
     surface_estimator: BaseSurfaceEstimator {
         full_component_stack: &[
