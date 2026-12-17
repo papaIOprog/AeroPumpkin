@@ -234,7 +234,8 @@ pub fn nbt_tag_to_json(tag: &NbtTag) -> serde_json::Value {
 
 #[must_use]
 pub fn read_world_gen_settings(level_folder: &Path) -> Option<WorldGenSettings> {
-    // Support world generation settings locations used by vanilla and Paper-derived 26.x worlds.
+    // The locations vanilla and Paper-derived worlds use: `world_gen_settings.dat`
+    // from 26.x, and `level.dat`'s `WorldGenSettings` before it.
     let paths = [
         minecraft_data_dir(level_folder).join("world_gen_settings.dat"),
         level_folder
@@ -244,6 +245,7 @@ pub fn read_world_gen_settings(level_folder: &Path) -> Option<WorldGenSettings> 
             .join("data")
             .join("minecraft")
             .join("world_gen_settings.dat"),
+        level_folder.join(super::anvil::LEVEL_DAT_FILE_NAME),
     ];
 
     for path in paths.iter().filter(|path| path.exists()) {
@@ -345,7 +347,8 @@ fn world_gen_settings_payload(mut compound: &NbtCompound) -> Option<&NbtCompound
 
         compound = compound
             .get_compound("data")
-            .or_else(|| compound.get_compound("Data"))?;
+            .or_else(|| compound.get_compound("Data"))
+            .or_else(|| compound.get_compound(super::anvil::WORLD_GEN_SETTINGS_TAG))?;
     }
 }
 
@@ -362,7 +365,18 @@ pub fn write_world_gen_settings(
     inner.put_long("seed", settings.seed);
     inner.put_bool("generate_structures", true);
     inner.put_bool("bonus_chest", false);
+    inner.put_compound("dimensions", dimensions_to_nbt(settings));
 
+    let mut root = NbtCompound::new();
+    root.put_compound("data", inner);
+    pumpkin_nbt::nbt_compress::write_gzip_compound_tag(root, BufWriter::new(file))
+        .map_err(|e| WorldInfoError::SerializationError(e.to_string()))
+}
+
+/// The dimensions of world generation settings as vanilla keeps them, the
+/// same in `world_gen_settings.dat` and in `level.dat`.
+#[must_use]
+pub fn dimensions_to_nbt(settings: &WorldGenSettings) -> NbtCompound {
     let mut dims_comp = NbtCompound::new();
     for (dim_name, dim) in &settings.dimensions {
         let mut dim_comp = NbtCompound::new();
@@ -400,12 +414,7 @@ pub fn write_world_gen_settings(
         dim_comp.put_compound("generator", gen_comp);
         dims_comp.put_compound(dim_name, dim_comp);
     }
-    inner.put_compound("dimensions", dims_comp);
-
-    let mut root = NbtCompound::new();
-    root.put_compound("data", inner);
-    pumpkin_nbt::nbt_compress::write_gzip_compound_tag(root, BufWriter::new(file))
-        .map_err(|e| WorldInfoError::SerializationError(e.to_string()))
+    dims_comp
 }
 
 #[must_use]

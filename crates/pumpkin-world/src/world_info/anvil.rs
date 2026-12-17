@@ -34,7 +34,7 @@ pub const LEVEL_DAT_FILE_NAME: &str = "level.dat";
 pub const LEVEL_DAT_BACKUP_FILE_NAME: &str = "level.dat_old";
 
 const LEVEL_DATA_TAG: &str = "Data";
-const WORLD_GEN_SETTINGS_TAG: &str = "WorldGenSettings";
+pub(super) const WORLD_GEN_SETTINGS_TAG: &str = "WorldGenSettings";
 
 pub struct AnvilLevelInfo;
 
@@ -151,61 +151,15 @@ fn stored_world_seed(level_folder: &Path, data: &NbtCompound) -> Option<i64> {
         })
 }
 
-fn put_world_gen_settings(data: &mut NbtCompound, seed: i64) {
-    let noise_generator = |seed: i64, settings: &str, preset: Option<&str>| {
-        let mut biome_source = NbtCompound::new();
-        if let Some(preset) = preset {
-            biome_source.put_string("preset", preset.to_string());
-        }
-        biome_source.put_string(
-            "type",
-            match preset {
-                Some(_) => "minecraft:multi_noise",
-                None => "minecraft:the_end",
-            }
-            .to_string(),
-        );
-
-        let mut generator = NbtCompound::new();
-        generator.put_string("type", "minecraft:noise".to_string());
-        generator.put_long("seed", seed);
-        generator.put_string("settings", settings.to_string());
-        generator.put_compound("biome_source", biome_source);
-        generator
-    };
-
-    let mut dimensions = NbtCompound::new();
-    for (name, dimension_type, settings, preset) in [
-        (
-            "minecraft:overworld",
-            "minecraft:overworld",
-            "minecraft:overworld",
-            Some("minecraft:overworld"),
-        ),
-        (
-            "minecraft:the_nether",
-            "minecraft:the_nether",
-            "minecraft:nether",
-            Some("minecraft:nether"),
-        ),
-        (
-            "minecraft:the_end",
-            "minecraft:the_end",
-            "minecraft:end",
-            None,
-        ),
-    ] {
-        let mut dimension = NbtCompound::new();
-        dimension.put_string("type", dimension_type.to_string());
-        dimension.put_compound("generator", noise_generator(seed, settings, preset));
-        dimensions.put_compound(name, dimension);
-    }
-
+/// Vanilla before 26.x keeps the world generation settings in `level.dat`
+/// as well: written as they are, so a world made flat elsewhere stays flat
+/// there too.
+fn put_world_gen_settings(data: &mut NbtCompound, settings: &crate::world_info::WorldGenSettings) {
     let mut world_gen_settings = NbtCompound::new();
-    world_gen_settings.put_long("seed", seed);
+    world_gen_settings.put_long("seed", settings.seed);
     world_gen_settings.put_bool("generate_features", true);
     world_gen_settings.put_bool("bonus_chest", false);
-    world_gen_settings.put_compound("dimensions", dimensions);
+    world_gen_settings.put_compound("dimensions", super::data_files::dimensions_to_nbt(settings));
     data.put_compound(WORLD_GEN_SETTINGS_TAG, world_gen_settings);
 }
 
@@ -375,7 +329,7 @@ fn level_data_to_nbt(info: &LevelData, data: &mut NbtCompound) {
     dragon_fight.put_bool("DragonKilled", false);
     dragon_fight.put_bool("PreviouslyKilled", false);
     data.put_compound("DragonFight", dragon_fight);
-    put_world_gen_settings(data, info.world_gen_settings.seed);
+    put_world_gen_settings(data, &info.world_gen_settings);
 }
 
 /// Vanilla stores game rules in level.dat as bare names with string values.
@@ -1160,5 +1114,106 @@ mod test {
         let loaded_wt = crate::world_info::data_files::read_wandering_trader(temp_dir.path());
         assert_eq!(loaded_wt.spawn_delay, 24000);
         assert_eq!(loaded_wt.spawn_chance, 25);
+    }
+
+    fn flat_overworld() -> WorldGenSettings {
+        let mut settings = WorldGenSettings::new(Seed(777));
+        settings.dimensions.insert(
+            "minecraft:overworld".to_string(),
+            crate::world_info::Dimension {
+                generator: crate::world_info::Generator {
+                    settings: Some(crate::world_info::GeneratorSettings::Compound(
+                        serde_json::json!({
+                            "biome": "minecraft:plains",
+                            "layers": [
+                                { "block": "minecraft:bedrock", "height": 1 },
+                                { "block": "minecraft:dirt", "height": 2 },
+                                { "block": "minecraft:grass_block", "height": 1 }
+                            ]
+                        }),
+                    )),
+                    biome_source: None,
+                    generator_type: "minecraft:flat".to_string(),
+                },
+                dimension_type: "minecraft:overworld".to_string(),
+            },
+        );
+        settings
+    }
+
+    fn overworld_generator(settings: &WorldGenSettings) -> String {
+        settings
+            .dimensions
+            .get("minecraft:overworld")
+            .map(|dimension| dimension.generator.generator_type.clone())
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn level_dat_keeps_the_world_generation_settings() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let mut info = LevelData::default(Seed(777));
+        info.world_gen_settings = flat_overworld();
+        AnvilLevelInfo
+            .write_world_info(&info, temp_dir.path())
+            .unwrap();
+
+        let data = read_level_dat(temp_dir.path())
+            .get_compound("Data")
+            .cloned()
+            .unwrap();
+        let written = data
+            .get_compound(super::WORLD_GEN_SETTINGS_TAG)
+            .and_then(|settings| settings.get_compound("dimensions"))
+            .cloned()
+            .unwrap();
+        let generator = written
+            .get_compound("minecraft:overworld")
+            .and_then(|dimension| dimension.get_compound("generator"))
+            .cloned()
+            .unwrap();
+        assert_eq!(generator.get_string("type"), Some("minecraft:flat"));
+        assert_eq!(
+            generator
+                .get_compound("settings")
+                .and_then(|s| s.get_string("biome")),
+            Some("minecraft:plains")
+        );
+    }
+
+    #[test]
+    fn world_generation_settings_come_from_level_dat_before_26() {
+        // A world from before 26.x has no `world_gen_settings.dat`: its
+        // generator settings are only in `level.dat`.
+        let temp_dir = tempfile::tempdir().unwrap();
+        let mut info = LevelData::default(Seed(777));
+        info.world_gen_settings = flat_overworld();
+        AnvilLevelInfo
+            .write_world_info(&info, temp_dir.path())
+            .unwrap();
+        fs::remove_file(minecraft_data_dir(temp_dir.path()).join("world_gen_settings.dat"))
+            .unwrap();
+
+        let loaded = AnvilLevelInfo.read_world_info(temp_dir.path()).unwrap();
+        assert_eq!(loaded.world_gen_settings.seed, 777);
+        assert_eq!(
+            overworld_generator(&loaded.world_gen_settings),
+            "minecraft:flat"
+        );
+    }
+
+    #[test]
+    fn world_gen_settings_dat_comes_before_level_dat() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let mut info = LevelData::default(Seed(777));
+        info.world_gen_settings = flat_overworld();
+        AnvilLevelInfo
+            .write_world_info(&info, temp_dir.path())
+            .unwrap();
+        write_world_gen_settings(temp_dir.path(), &WorldGenSettings::new(Seed(1)), 3955).unwrap();
+
+        let loaded = read_world_gen_settings(temp_dir.path()).unwrap();
+        assert_eq!(loaded.seed, 1);
+        assert_eq!(overworld_generator(&loaded), "minecraft:noise");
     }
 }
