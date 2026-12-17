@@ -148,36 +148,37 @@ impl<R: RegionFile, D: SingleChunkDataSerializer> RegionEntry<R, D> {
             return Vec::new();
         }
         let positions: Vec<_> = pending_chunks.iter().map(|(pos, _)| *pos).collect();
-        run_cpu(move || {
-            pending_chunks
-                .into_par_iter()
-                .map(|(pos, chunk)| {
-                    // Loading consumes entity and block-entity NBT; keep the retry source intact.
-                    let loaded = chunk
-                        .to_bytes()
-                        .map_err(|err| {
-                            ChunkReadingError::IoError(std::io::Error::other(err.to_string()))
-                        })
-                        .and_then(|nbt| D::from_bytes(&nbt, pos));
-                    match loaded {
-                        Ok(chunk) => LoadedData::Loaded(Arc::new(chunk)),
-                        Err(err) => LoadedData::Error((pos, err)),
-                    }
-                })
-                .collect()
-        })
-        .await
-        .unwrap_or_else(|err| {
-            positions
-                .into_iter()
-                .map(|pos| {
+        // One job per chunk. A job that waited on parallel work of its own would
+        // run the jobs it steals while waiting nested on its stack, a chain of
+        // frames each, until the thread's stack is gone.
+        let decoded = join_all(pending_chunks.into_iter().map(|(pos, chunk)| {
+            run_cpu(move || {
+                // Loading consumes entity and block-entity NBT; keep the retry source intact.
+                let loaded = chunk
+                    .to_bytes()
+                    .map_err(|err| {
+                        ChunkReadingError::IoError(std::io::Error::other(err.to_string()))
+                    })
+                    .and_then(|nbt| D::from_bytes(&nbt, pos));
+                match loaded {
+                    Ok(chunk) => LoadedData::Loaded(Arc::new(chunk)),
+                    Err(err) => LoadedData::Error((pos, err)),
+                }
+            })
+        }))
+        .await;
+        decoded
+            .into_iter()
+            .zip(positions)
+            .map(|(decoded, pos)| {
+                decoded.unwrap_or_else(|_| {
                     LoadedData::Error((
                         pos,
-                        ChunkReadingError::IoError(std::io::Error::other(err.to_string())),
+                        ChunkReadingError::IoError(std::io::Error::other("chunk IO task failed")),
                     ))
                 })
-                .collect()
-        })
+            })
+            .collect()
     }
 
     async fn save_pending(self: &Arc<Self>, config: R::Config) -> Result<(), ChunkWritingError> {
@@ -201,67 +202,70 @@ impl<R: RegionFile, D: SingleChunkDataSerializer> RegionEntry<R, D> {
                 .unwrap_or_else(std::sync::PoisonError::into_inner),
         );
         let retry = chunks.clone();
-        let entry = self.clone();
-        let encoded = run_cpu(move || {
-            chunks
-                .into_par_iter()
-                .map(|(index, chunk)| {
-                    // A mutation during serialization must mark the chunk dirty again.
-                    chunk.mark_dirty(false);
-                    let nbt = chunk
-                        .to_bytes()
-                        .map_err(|err| ChunkWritingError::ChunkSerializingError(err.to_string()))?;
-                    let hash = xxh64(&nbt, 0);
-                    if entry.hashes[index].load(Ordering::Relaxed) == hash {
-                        return Ok(None);
-                    }
-                    R::encode_chunk(nbt, &config).map(|chunk| Some((index, hash, chunk)))
-                })
-                .collect::<Vec<_>>()
+        // One job per chunk, as in reading: nothing here waits on parallel work.
+        let encoded = join_all(chunks.into_iter().map(|(index, chunk)| {
+            let entry = self.clone();
+            let config = config.clone();
+            run_cpu(move || {
+                // A mutation during serialization must mark the chunk dirty again.
+                chunk.mark_dirty(false);
+                let nbt = chunk
+                    .to_bytes()
+                    .map_err(|err| ChunkWritingError::ChunkSerializingError(err.to_string()))?;
+                let hash = xxh64(&nbt, 0);
+                if entry.hashes[index].load(Ordering::Relaxed) == hash {
+                    return Ok(None);
+                }
+                R::encode_chunk(nbt, &config).map(|chunk| Some((index, hash, chunk)))
+            })
+        }))
+        .await
+        .into_iter()
+        .map(|encoded| {
+            encoded.unwrap_or_else(|_| {
+                Err(ChunkWritingError::IoError(std::io::Error::other(
+                    "chunk IO task failed",
+                )))
+            })
         })
-        .await;
+        .collect::<Vec<_>>();
         let entry = self.clone();
-        let staged = match encoded {
-            Ok(encoded) => {
-                run_io(move || {
-                    let Some(state) = entry.state() else {
-                        return Ok(());
-                    };
-                    let mut state = state
-                        .write()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    let mut error = None;
-                    let mut staged = false;
-                    for chunk in encoded {
-                        match chunk {
-                            Ok(Some((index, hash, chunk))) => {
-                                state.file.stage_chunk(index, chunk);
-                                entry.hashes[index].store(hash, Ordering::Relaxed);
-                                staged = true;
-                            }
-                            Ok(None) => {}
-                            Err(err) => {
-                                error.get_or_insert(err);
-                            }
-                        }
+        let result = run_io(move || {
+            let Some(state) = entry.state() else {
+                return Ok(());
+            };
+            let mut state = state
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut error = None;
+            let mut staged = false;
+            for chunk in encoded {
+                match chunk {
+                    Ok(Some((index, hash, chunk))) => {
+                        state.file.stage_chunk(index, chunk);
+                        entry.hashes[index].store(hash, Ordering::Relaxed);
+                        staged = true;
                     }
-                    if staged {
-                        state.staged_since.get_or_insert_with(Instant::now);
-                        if R::FLUSH_DELAY.is_zero() {
-                            state
-                                .file
-                                .flush(false)
-                                .map_err(ChunkWritingError::IoError)?;
-                            state.staged_since = None;
-                        }
+                    Ok(None) => {}
+                    Err(err) => {
+                        error.get_or_insert(err);
                     }
-                    error.map_or(Ok(()), Err)
-                })
-                .await
+                }
             }
-            Err(err) => Err(err),
-        };
-        let result = staged.unwrap_or_else(|_| {
+            if staged {
+                state.staged_since.get_or_insert_with(Instant::now);
+                if R::FLUSH_DELAY.is_zero() {
+                    state
+                        .file
+                        .flush(false)
+                        .map_err(ChunkWritingError::IoError)?;
+                    state.staged_since = None;
+                }
+            }
+            error.map_or(Ok(()), Err)
+        })
+        .await
+        .unwrap_or_else(|_| {
             Err(ChunkWritingError::IoError(std::io::Error::other(
                 "chunk save task failed",
             )))
