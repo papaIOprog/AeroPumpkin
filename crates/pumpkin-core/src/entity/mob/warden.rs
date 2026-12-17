@@ -160,6 +160,10 @@ impl WardenEntity {
 }
 
 impl Mob for WardenEntity {
+    fn remove_when_far_away(&self, _distance_sq: f64) -> bool {
+        false
+    }
+
     fn get_mob_entity(&self) -> &MobEntity {
         &self.mob_entity
     }

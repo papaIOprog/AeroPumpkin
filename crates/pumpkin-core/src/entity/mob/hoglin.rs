@@ -168,6 +168,13 @@ impl HoglinEntity {
 }
 
 impl Mob for HoglinEntity {
+    fn remove_when_far_away(&self, _distance_sq: f64) -> bool {
+        !self
+            .get_mob_entity()
+            .persistence_required
+            .load(Ordering::Relaxed)
+    }
+
     fn get_mob_entity(&self) -> &MobEntity {
         &self.mob_entity
     }

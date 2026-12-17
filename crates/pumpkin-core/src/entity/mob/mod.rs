@@ -76,6 +76,9 @@ pub mod zoglin;
 pub mod zombie;
 pub mod zombified_piglin;
 
+/// Vanilla `MobCategory.getNoDespawnDistance`, squared.
+const NO_DESPAWN_DISTANCE_SQ: f64 = 32.0 * 32.0;
+
 pub struct MobEntity {
     pub living_entity: LivingEntity,
     pub goals_selector: std::sync::Mutex<GoalSelector>,
@@ -92,6 +95,7 @@ pub struct MobEntity {
     pub breeding_cooldown: AtomicI32,
     pub breeder: AtomicCell<Option<Uuid>>,
     pub persistence_required: AtomicBool,
+    pub no_action_time: AtomicI32,
     pending_riders: std::sync::Mutex<Vec<Arc<dyn EntityBase>>>,
     mob_flags: AtomicU8,
 }
@@ -175,6 +179,7 @@ impl MobEntity {
             breeding_cooldown: AtomicI32::new(0),
             breeder: AtomicCell::new(None),
             persistence_required: AtomicBool::new(false),
+            no_action_time: AtomicI32::new(0),
             pending_riders: std::sync::Mutex::new(Vec::new()),
             mob_flags: AtomicU8::new(0),
         }
@@ -232,6 +237,7 @@ impl MobEntity {
 
     /// Vanilla `Mob.serverAiStep`: sensing, goals, navigation and controls.
     pub fn server_ai_step(&self, mob: &dyn Mob, caller: &dyn EntityBase) {
+        self.no_action_time.fetch_add(1, Relaxed);
         let age = self.living_entity.entity.age.load(Relaxed);
         let entity_id = self.living_entity.entity.entity_id;
 
@@ -730,50 +736,54 @@ impl MobEntity {
         false
     }
 
+    /// `Mob.checkDespawn`. Nothing despawns while no player is in the world.
     pub fn check_despawn(&self, mob: &dyn Mob) {
         let entity = &self.living_entity.entity;
-
-        if self.persistence_required.load(Relaxed) || entity.get_vehicle().is_some() {
-            return;
-        }
-
-        if (**entity.custom_name.load()).is_some() {
-            return;
-        }
-
         let world = entity.world.load();
-        let pos = entity.pos.load();
-        let players = world.players.load();
 
-        let nearest_dist_sq = players
+        if world.level_info.load().difficulty == Difficulty::Peaceful
+            && mob.should_despawn_in_peaceful()
+        {
+            mob.get_entity().remove();
+            return;
+        }
+
+        if self.persistence_required.load(Relaxed)
+            || entity.get_vehicle().is_some()
+            || (**entity.custom_name.load()).is_some()
+        {
+            self.no_action_time.store(0, Relaxed);
+            return;
+        }
+
+        let pos = entity.pos.load();
+        let nearest_dist_sq = world
+            .players
+            .load()
             .iter()
             .filter(|p| p.gamemode.load() != pumpkin_util::GameMode::Spectator)
-            .map(|p| {
-                let pp = p.get_entity().pos.load();
-                let dx = pp.x - pos.x;
-                let dy = pp.y - pos.y;
-                let dz = pp.z - pos.z;
-                dx * dx + dy * dy + dz * dz
-            })
-            .fold(f64::MAX, f64::min);
+            .map(|p| p.get_entity().pos.load().squared_distance_to_vec(&pos))
+            .min_by(f64::total_cmp);
+
+        let Some(nearest_dist_sq) = nearest_dist_sq else {
+            return;
+        };
 
         // Mobs like a converting zombie villager refuse to despawn (`removeWhenFarAway`).
-        if !mob.remove_when_far_away(nearest_dist_sq) {
-            return;
+        let remove_when_far_away = mob.remove_when_far_away(nearest_dist_sq);
+        let despawn_distance = f64::from(entity.entity_type.category.despawn_distance);
+        if nearest_dist_sq > despawn_distance * despawn_distance && remove_when_far_away {
+            mob.get_entity().remove();
         }
 
-        if nearest_dist_sq == f64::MAX {
+        if self.no_action_time.load(Relaxed) > 600
+            && rand::random::<i32>().wrapping_abs() % 800 == 0
+            && nearest_dist_sq > NO_DESPAWN_DISTANCE_SQ
+            && remove_when_far_away
+        {
             mob.get_entity().remove();
-            return;
-        }
-
-        if nearest_dist_sq > 128.0 * 128.0 {
-            mob.get_entity().remove();
-            return;
-        }
-
-        if nearest_dist_sq > 32.0 * 32.0 && rand::random::<i32>().wrapping_abs() % 800 == 0 {
-            mob.get_entity().remove();
+        } else if nearest_dist_sq < NO_DESPAWN_DISTANCE_SQ {
+            self.no_action_time.store(0, Relaxed);
         }
     }
 }
@@ -844,8 +854,24 @@ pub trait Mob: EntityBase + Send + Sync {
         EquipmentSlot::HEAD
     }
 
-    fn remove_when_far_away(&self, _distance_sq: f64) -> bool {
-        true
+    /// `Mob.removeWhenFarAway`. The vanilla classes that override it map to
+    /// `Raider`, `PatrollingMonster` and `Animal` here.
+    fn remove_when_far_away(&self, distance_sq: f64) -> bool {
+        if let Some(raider) = self.as_raider() {
+            return raider::Raider::remove_when_far_away(raider, distance_sq);
+        }
+        if let Some(patrolling) = self.as_patrolling_monster() {
+            return patrol::PatrollingMonster::remove_when_far_away(patrolling, distance_sq);
+        }
+        self.as_animal().is_none_or(|animal| {
+            crate::entity::passive::animal::Animal::remove_when_far_away(animal, distance_sq)
+        })
+    }
+
+    /// `Mob.shouldDespawnInPeaceful`: monsters vanish on peaceful, pigs of the
+    /// Nether and small slimes excepted.
+    fn should_despawn_in_peaceful(&self) -> bool {
+        !self.get_entity().entity_type.category.is_friendly
     }
 
     fn get_max_look_yaw_change(&self) -> f32 {
@@ -1516,6 +1542,7 @@ impl<T: Mob + Send + 'static> EntityBase for T {
             cause,
         );
         if damaged {
+            self.get_mob_entity().no_action_time.store(0, Relaxed);
             self.on_damage(damage_type, source);
         }
         damaged

@@ -225,6 +225,10 @@ impl AgeableMob for AxolotlEntity {
 }
 
 impl Animal for AxolotlEntity {
+    fn remove_when_far_away(&self, _distance_sq: f64) -> bool {
+        !self.is_from_bucket() && (**self.get_entity().custom_name.load()).is_none()
+    }
+
     fn is_food(&self, item_stack: &ItemStack) -> bool {
         item_stack.item.has_tag(&tag::Item::MINECRAFT_AXOLOTL_FOOD)
             || item_stack.item == &Item::TROPICAL_FISH_BUCKET

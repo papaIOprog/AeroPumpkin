@@ -30,6 +30,11 @@ impl Default for PatrolData {
 pub trait PatrollingMonster: Mob {
     fn get_patrol_data(&self) -> &PatrolData;
 
+    /// `PatrollingMonster.removeWhenFarAway`
+    fn remove_when_far_away(&self, distance_sq: f64) -> bool {
+        !self.get_patrol_data().patrolling.load(Ordering::Relaxed) || distance_sq > 16384.0
+    }
+
     fn can_be_leader(&self) -> bool {
         true
     }

@@ -63,6 +63,12 @@ impl Default for RaiderData {
 pub trait Raider: PatrollingMonster {
     fn get_raider_data(&self) -> &RaiderData;
 
+    /// `Raider.removeWhenFarAway`: never during a raid, otherwise as a patrolling monster.
+    fn remove_when_far_away(&self, distance_sq: f64) -> bool {
+        self.get_raider_data().raid_id.load().is_none()
+            && PatrollingMonster::remove_when_far_away(self, distance_sq)
+    }
+
     fn can_join_raid(&self) -> bool {
         self.get_raider_data().can_join_raid.load(Ordering::Relaxed)
     }

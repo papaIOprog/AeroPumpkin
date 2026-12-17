@@ -999,6 +999,17 @@ impl PiglinEntity {
 }
 
 impl Mob for PiglinEntity {
+    fn remove_when_far_away(&self, _distance_sq: f64) -> bool {
+        !self
+            .get_mob_entity()
+            .persistence_required
+            .load(Ordering::Relaxed)
+    }
+
+    fn should_despawn_in_peaceful(&self) -> bool {
+        false
+    }
+
     fn spawn_as_baby(&self) -> bool {
         self.set_baby(true);
         true

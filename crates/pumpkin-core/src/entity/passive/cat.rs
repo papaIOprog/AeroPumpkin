@@ -255,6 +255,11 @@ impl CustomSound for CatEntity {
 }
 
 impl Animal for CatEntity {
+    /// `Cat.removeWhenFarAway`
+    fn remove_when_far_away(&self, _distance_sq: f64) -> bool {
+        !self.is_tame() && self.get_entity().age.load(Ordering::Relaxed) > 2400
+    }
+
     fn is_food(&self, item_stack: &ItemStack) -> bool {
         let item = item_stack.get_item();
         item.has_tag(&tag::Item::MINECRAFT_CAT_FOOD) || item == &Item::COD || item == &Item::SALMON

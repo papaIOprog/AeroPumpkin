@@ -61,6 +61,10 @@ impl CustomSound for MagmaCubeEntity {
 }
 
 impl Mob for MagmaCubeEntity {
+    fn should_despawn_in_peaceful(&self) -> bool {
+        self.slime.get_size() > 0
+    }
+
     fn get_mob_entity(&self) -> &MobEntity {
         self.slime.get_mob_entity()
     }

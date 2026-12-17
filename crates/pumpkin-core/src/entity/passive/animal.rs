@@ -11,6 +11,11 @@ use pumpkin_util::math::vector3::Vector3;
 pub trait Animal: Mob {
     fn is_food(&self, item_stack: &ItemStack) -> bool;
 
+    /// `Animal.removeWhenFarAway`
+    fn remove_when_far_away(&self, _distance_sq: f64) -> bool {
+        false
+    }
+
     /// Animals prefer grass, then bright spots.
     fn animal_walk_target_value(&self, pos: &pumpkin_util::math::position::BlockPos) -> f32 {
         let world = self.get_mob_entity().living_entity.entity.world.load();
