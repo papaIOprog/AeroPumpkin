@@ -253,6 +253,25 @@ impl FluidTankBlockEntity {
         s.width * s.width * s.height
     }
 
+    /// `FluidTankBlockEntity.getWidth`: the tanks along a side of the
+    /// multiblock this tank is part of.
+    #[must_use]
+    pub fn width(&self) -> i32 {
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .width
+    }
+
+    /// `FluidTankBlockEntity.getHeight`.
+    #[must_use]
+    pub fn height(&self) -> i32 {
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .height
+    }
+
     /// Reads `(is_active, is_heated, engine_efficiency)` from this tank's controller.
     #[must_use]
     pub fn boiler_status(&self, world: &World) -> (bool, bool, f32) {
@@ -288,6 +307,18 @@ impl FluidTankBlockEntity {
     #[must_use]
     pub fn stored_fluid(&self) -> FluidStack {
         self.tank.fluid()
+    }
+
+    /// `FluidTankBlockEntity.getTankInventory().getCapacity()`.
+    #[must_use]
+    pub fn tank_capacity(&self) -> i32 {
+        self.tank.capacity()
+    }
+
+    /// `FluidTankMountedStorage.unmount`: the fluid a contraption carried
+    /// the tank's, written straight into its tank as it comes back.
+    pub fn restore_fluid(&self, fluid: &FluidStack) {
+        self.tank.set_fluid(fluid);
     }
 
     pub fn set_stored_fluid(&self, world: &Arc<World>, fluid: &FluidStack) {

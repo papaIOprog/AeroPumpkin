@@ -710,6 +710,74 @@ fn mounted_storage_type(block: &Block) -> &'static str {
     }
 }
 
+/// Create's `FluidTankMountedStorage`: the fluid of a fluid tank riding a
+/// contraption, as an isolated copy of the tank's inventory that the
+/// portable fluid interface fills and drains.
+struct MountedTank {
+    local_pos: BlockPos,
+    creative: bool,
+    tank: Arc<fluids::FluidTank>,
+}
+
+impl MountedTank {
+    /// `FluidTankMountedStorageType.mount` and `fromTank`: the controller
+    /// of a tank multiblock, and only that, carries the fluid.
+    fn from_block_entity(
+        local_pos: BlockPos,
+        block: &Block,
+        be: &Arc<dyn crate::block::entities::BlockEntity>,
+    ) -> Option<Self> {
+        let creative = block.name == "create:creative_fluid_tank";
+        if !creative && block.name != "create:fluid_tank" {
+            return None;
+        }
+        let tank = inventory::downcast_block_entity::<
+            crate::mods::create::fluids::tank::FluidTankBlockEntity,
+        >(be)?;
+        if !tank.is_controller() {
+            return None;
+        }
+        let copy = Arc::new(fluids::FluidTank::new(tank.tank_capacity()));
+        copy.set_fluid(&tank.stored_fluid());
+        Some(Self {
+            local_pos,
+            creative,
+            tank: copy,
+        })
+    }
+
+    /// `FluidTankMountedStorage.CODEC` under the type a dispatch codec
+    /// writes: `capacity`, and `fluid` as `FluidStack.OPTIONAL_CODEC`.
+    fn write(&self, nbt: &mut NbtCompound) {
+        nbt.put_int("capacity", self.tank.capacity());
+        nbt.put_compound("fluid", self.tank.fluid().write_nbt());
+    }
+
+    fn read(local_pos: BlockPos, nbt: &NbtCompound) -> Option<Self> {
+        let capacity = nbt.get_int("capacity")?;
+        let tank = Arc::new(fluids::FluidTank::new(capacity.max(0)));
+        tank.set_fluid(&crate::mods::create::fluids::FluidStack::read_nbt(
+            nbt.get_compound("fluid")?,
+        ));
+        Some(Self {
+            local_pos,
+            creative: nbt.get_string("type") == Some("create:creative_fluid_tank"),
+            tank,
+        })
+    }
+
+    /// `unmount`: the fluid goes back into the tank the block restores to.
+    fn restore_to(&self, be: &Arc<dyn crate::block::entities::BlockEntity>) -> bool {
+        inventory::downcast_block_entity::<crate::mods::create::fluids::tank::FluidTankBlockEntity>(
+            be,
+        )
+        .is_some_and(|tank| {
+            tank.restore_fluid(&self.tank.fluid());
+            true
+        })
+    }
+}
+
 fn insert_into_storages(storages: &[Arc<MountedInventory>], mut stack: ItemStack) -> ItemStack {
     for storage in storages {
         if stack.is_empty() {
@@ -980,6 +1048,8 @@ struct ContraptionData {
     controls: Vec<ControlEntry>,
     disabled_actors: Vec<ItemStack>,
     storages: Vec<Arc<MountedInventory>>,
+    /// The fluid tanks riding along (`MountedStorageManager.getFluids`).
+    tanks: Vec<Arc<MountedTank>>,
     seats: Vec<BlockPos>,
     seat_mapping: FxHashMap<Uuid, usize>,
     glue: Vec<[f64; 6]>,
@@ -1118,6 +1188,7 @@ impl ControlledContraptionEntity {
         let mut blocks = Vec::with_capacity(gathered.blocks.len());
         let mut actors = Vec::new();
         let mut storages = Vec::new();
+        let mut tanks = Vec::new();
         let mut sail_blocks = 0;
         let mut seen = FxHashSet::default();
         let mut cabin = Cabin::default();
@@ -1139,6 +1210,9 @@ impl ControlledContraptionEntity {
                         MountedInventory::from_inventory(local, block, inv.as_ref())
                 {
                     storages.push(Arc::new(mounted));
+                }
+                if let Some(tank) = MountedTank::from_block_entity(local, block, &be) {
+                    tanks.push(Arc::new(tank));
                 }
                 let mut full = NbtCompound::new();
                 be.write_internal(&mut full);
@@ -1220,6 +1294,7 @@ impl ControlledContraptionEntity {
                 controls,
                 disabled_actors,
                 storages,
+                tanks,
                 seats,
                 seat_mapping: FxHashMap::default(),
                 glue,
@@ -1254,6 +1329,7 @@ impl ControlledContraptionEntity {
         let mut blocks = Vec::with_capacity(gathered.poles.len() + gathered.gathered.blocks.len());
         let mut actors = Vec::new();
         let mut storages = Vec::new();
+        let mut tanks = Vec::new();
         let mut sail_blocks = 0;
         let mut seen = FxHashSet::default();
 
@@ -1276,6 +1352,7 @@ impl ControlledContraptionEntity {
             &mut blocks,
             &mut actors,
             &mut storages,
+            &mut tanks,
             &mut sail_blocks,
         );
 
@@ -1334,6 +1411,7 @@ impl ControlledContraptionEntity {
                 controls,
                 disabled_actors,
                 storages,
+                tanks,
                 seats,
                 seat_mapping: FxHashMap::default(),
                 glue,
@@ -1363,6 +1441,7 @@ impl ControlledContraptionEntity {
         let mut blocks = Vec::with_capacity(gathered.blocks.len());
         let mut actors = Vec::new();
         let mut storages = Vec::new();
+        let mut tanks = Vec::new();
         let mut sail_blocks = 0;
         let mut seen = FxHashSet::default();
         capture_world_blocks(
@@ -1373,6 +1452,7 @@ impl ControlledContraptionEntity {
             &mut blocks,
             &mut actors,
             &mut storages,
+            &mut tanks,
             &mut sail_blocks,
         );
         if blocks.is_empty() {
@@ -1424,6 +1504,7 @@ impl ControlledContraptionEntity {
                 controls,
                 disabled_actors,
                 storages,
+                tanks,
                 seats,
                 seat_mapping: FxHashMap::default(),
                 glue,
@@ -1453,6 +1534,7 @@ impl ControlledContraptionEntity {
         let mut blocks = Vec::with_capacity(gathered.blocks.len());
         let mut actors = Vec::new();
         let mut storages = Vec::new();
+        let mut tanks = Vec::new();
         let mut sail_blocks = 0;
         let mut seen = FxHashSet::default();
         capture_world_blocks(
@@ -1463,6 +1545,7 @@ impl ControlledContraptionEntity {
             &mut blocks,
             &mut actors,
             &mut storages,
+            &mut tanks,
             &mut sail_blocks,
         );
         if blocks.is_empty() {
@@ -1517,6 +1600,7 @@ impl ControlledContraptionEntity {
                 controls,
                 disabled_actors,
                 storages,
+                tanks,
                 seats,
                 seat_mapping: FxHashMap::default(),
                 glue,
@@ -1552,6 +1636,7 @@ impl ControlledContraptionEntity {
         let mut blocks = Vec::with_capacity(gathered.blocks.len() + 1);
         let mut actors = Vec::new();
         let mut storages = Vec::new();
+        let mut tanks = Vec::new();
         let mut sail_blocks = 0;
         let mut seen = FxHashSet::default();
         // Virtual `create:minecart_anchor` at local (0, 0, 0).
@@ -1570,6 +1655,7 @@ impl ControlledContraptionEntity {
             &mut blocks,
             &mut actors,
             &mut storages,
+            &mut tanks,
             &mut sail_blocks,
         );
         if blocks.len() <= 1 {
@@ -1629,6 +1715,7 @@ impl ControlledContraptionEntity {
                 controls,
                 disabled_actors,
                 storages,
+                tanks,
                 seats,
                 seat_mapping: FxHashMap::default(),
                 glue,
@@ -2325,7 +2412,19 @@ impl ControlledContraptionEntity {
     /// nearest quarter turn, places all blocks and glue back into `world`,
     /// notifies tracking clients, and removes the entity immediately.
     pub fn disassemble(&self, world: &Arc<World>) {
-        let (transform, blocks, storages, glue, axis, angle, kind, anchor, seats, seat_mapping) = {
+        let (
+            transform,
+            blocks,
+            storages,
+            tanks,
+            glue,
+            axis,
+            angle,
+            kind,
+            anchor,
+            seats,
+            seat_mapping,
+        ) = {
             let mut data = self
                 .data
                 .lock()
@@ -2366,6 +2465,7 @@ impl ControlledContraptionEntity {
             };
             let blocks = std::mem::take(&mut data.blocks);
             let storages = std::mem::take(&mut data.storages);
+            let tanks = std::mem::take(&mut data.tanks);
             let glue = std::mem::take(&mut data.glue);
             let seats = std::mem::take(&mut data.seats);
             let seat_mapping = std::mem::take(&mut data.seat_mapping);
@@ -2373,6 +2473,7 @@ impl ControlledContraptionEntity {
                 transform,
                 blocks,
                 storages,
+                tanks,
                 glue,
                 data.rotation_axis,
                 data.angle,
@@ -2390,7 +2491,7 @@ impl ControlledContraptionEntity {
             }
             _ => None,
         };
-        place_blocks_into_world(world, &blocks, &storages, transform, piston_pos);
+        place_blocks_into_world(world, &blocks, &storages, &tanks, transform, piston_pos);
         restore_glue(world, &glue, transform);
         self.restore_seated_passengers(world, transform, &seats, &seat_mapping);
         self.move_collided_entities_on_disassembly(world, transform, axis, angle);
@@ -2517,6 +2618,7 @@ impl ControlledContraptionEntity {
             let facing = data.facing;
             let kind = data.kind;
             let storages = data.storages.clone();
+            let tanks = data.tanks.clone();
             let entity_id = self.entity.entity_id;
 
             let mut any_stalled = false;
@@ -2527,6 +2629,7 @@ impl ControlledContraptionEntity {
                     kind,
                     actor,
                     &storages,
+                    &tanks,
                     origin,
                     angle,
                     angle_delta,
@@ -2818,6 +2921,7 @@ impl ControlledContraptionEntity {
         let blocks = blocks?;
         let Kept {
             storages,
+            tanks,
             seats,
             glue,
             disabled_actors,
@@ -2910,6 +3014,7 @@ impl ControlledContraptionEntity {
             controls,
             disabled_actors,
             storages,
+            tanks,
             seats,
             seat_mapping,
             glue,
@@ -2949,6 +3054,7 @@ impl ControlledContraptionEntity {
                 controls: Vec::new(),
                 disabled_actors: Vec::new(),
                 storages: Vec::new(),
+                tanks: Vec::new(),
                 seats: Vec::new(),
                 seat_mapping: FxHashMap::default(),
                 glue: Vec::new(),
@@ -3112,6 +3218,41 @@ fn write_kept(contraption: &mut NbtCompound, data: &ContraptionData, spawn: bool
             .collect();
         contraption.put("items", NbtTag::List(items));
     }
+    // `MountedStorageManager.write`: the fluid storages go into every NBT,
+    // since the client shows a tank's fill from them (`afterSync`). The
+    // dispatch codec flattens the tank's own `capacity` and `fluid` beside
+    // its `type`.
+    if !data.tanks.is_empty() {
+        let fluids: Vec<NbtTag> = data
+            .tanks
+            .iter()
+            .map(|tank| {
+                let mut entry = NbtCompound::new();
+                entry.put(
+                    "pos",
+                    NbtTag::IntArray(vec![
+                        tank.local_pos.0.x,
+                        tank.local_pos.0.y,
+                        tank.local_pos.0.z,
+                    ]),
+                );
+                let mut saved = NbtCompound::new();
+                saved.put_string(
+                    "type",
+                    if tank.creative {
+                        "create:creative_fluid_tank"
+                    } else {
+                        "create:fluid_tank"
+                    }
+                    .to_owned(),
+                );
+                tank.write(&mut saved);
+                entry.put_compound("storage", saved);
+                NbtTag::Compound(entry)
+            })
+            .collect();
+        contraption.put("fluids", NbtTag::List(fluids));
+    }
     if spawn {
         contraption.put(
             "interactable_positions",
@@ -3238,12 +3379,14 @@ fn read_kind(
 /// what it is called.
 struct Kept {
     storages: Vec<Arc<MountedInventory>>,
+    tanks: Vec<Arc<MountedTank>>,
     seats: Vec<BlockPos>,
     glue: Vec<[f64; 6]>,
     disabled_actors: Vec<ItemStack>,
     seat_mapping: FxHashMap<Uuid, usize>,
 }
 
+#[expect(clippy::too_many_lines)]
 fn read_kept(saved: &NbtCompound, blocks: &[ContraptionBlock]) -> Kept {
     let storages = saved
         .get_list("items")
@@ -3264,6 +3407,21 @@ fn read_kept(saved: &NbtCompound, blocks: &[ContraptionBlock]) -> Kept {
                         entry.get_compound("storage")?.get_compound("value")?,
                     )
                     .map(Arc::new)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let tanks = saved
+        .get_list("fluids")
+        .map(|entries| {
+            entries
+                .iter()
+                .filter_map(|tag| {
+                    let NbtTag::Compound(entry) = tag else {
+                        return None;
+                    };
+                    let pos = nbt_block_pos(entry, "pos")?;
+                    MountedTank::read(pos, entry.get_compound("storage")?).map(Arc::new)
                 })
                 .collect()
         })
@@ -3341,6 +3499,7 @@ fn read_kept(saved: &NbtCompound, blocks: &[ContraptionBlock]) -> Kept {
     }
     Kept {
         storages,
+        tanks,
         seats,
         glue,
         disabled_actors,
@@ -3799,6 +3958,7 @@ fn tick_one_actor(
     contraption_kind: ContraptionKind,
     actor: &mut ActorState,
     storages: &[Arc<MountedInventory>],
+    tanks: &[Arc<MountedTank>],
     origin: Vector3<f64>,
     angle: f32,
     angle_delta: f32,
@@ -3843,6 +4003,7 @@ fn tick_one_actor(
             entity_id,
             actor,
             storages,
+            tanks,
             actor_pos,
             grid_pos,
             world_facing,
@@ -3904,6 +4065,7 @@ fn tick_psi_actor(
     entity_id: i32,
     actor: &mut ActorState,
     storages: &[Arc<MountedInventory>],
+    tanks: &[Arc<MountedTank>],
     actor_pos: Vector3<f64>,
     grid_pos: BlockPos,
     world_facing: BlockDirection,
@@ -3934,7 +4096,8 @@ fn tick_psi_actor(
         return;
     }
     // Portable fluid interface: bridges to contraption-mounted fluid tanks.
-    let tanks: Vec<Arc<fluids::FluidTank>> = Vec::new();
+    let tanks: Vec<Arc<fluids::FluidTank>> =
+        tanks.iter().map(|tank| Arc::clone(&tank.tank)).collect();
     if new_pos_visited && actor.working_pos.is_none() {
         actor.working_pos =
             psi::find_fluid_interface(world, grid_pos, actor_pos, world_facing, entity_id, &tanks);
@@ -4525,6 +4688,7 @@ fn place_blocks_into_world(
     world: &Arc<World>,
     blocks: &[ContraptionBlock],
     storages: &[Arc<MountedInventory>],
+    tanks: &[Arc<MountedTank>],
     transform: StructureTransform,
     piston_pos: Option<BlockPos>,
 ) {
@@ -4613,6 +4777,10 @@ fn place_blocks_into_world(
                         && let Some(inv) = Arc::clone(&restored).get_inventory()
                     {
                         storage.write_back_to(inv.as_ref());
+                    }
+                    // `MountedFluidStorage.unmount`: the fluid goes back too.
+                    if let Some(tank) = tanks.iter().find(|t| t.local_pos == entry.local_pos) {
+                        tank.restore_to(&restored);
                     }
                     world.add_block_entity(Arc::clone(&restored));
                     kinetics::reset(world, &target_pos);
@@ -5089,8 +5257,8 @@ fn take_super_glue(world: &World, glue_ids: &[i32], anchor: BlockPos) -> Vec<[f6
     glue
 }
 
-/// Captures gathered world blocks into `blocks`, `actors`, `storages` and
-/// `sail_blocks` relative to `origin`.
+/// Captures gathered world blocks into `blocks`, `actors`, `storages`,
+/// `tanks` and `sail_blocks` relative to `origin`.
 #[expect(clippy::too_many_arguments)]
 fn capture_world_blocks(
     world: &Arc<World>,
@@ -5100,6 +5268,7 @@ fn capture_world_blocks(
     blocks: &mut Vec<ContraptionBlock>,
     actors: &mut Vec<ActorState>,
     storages: &mut Vec<Arc<MountedInventory>>,
+    tanks: &mut Vec<Arc<MountedTank>>,
     sail_blocks: &mut i32,
 ) {
     for &world_pos in world_positions {
@@ -5118,6 +5287,9 @@ fn capture_world_blocks(
                 && let Some(mounted) = MountedInventory::from_inventory(local, block, inv.as_ref())
             {
                 storages.push(Arc::new(mounted));
+            }
+            if let Some(tank) = MountedTank::from_block_entity(local, block, &be) {
+                tanks.push(Arc::new(tank));
             }
             let mut full = NbtCompound::new();
             be.write_internal(&mut full);
@@ -5707,6 +5879,7 @@ mod tests {
             controls: Vec::new(),
             disabled_actors: Vec::new(),
             storages: vec![left_inv, right_inv],
+            tanks: Vec::new(),
             seats: Vec::new(),
             seat_mapping: FxHashMap::default(),
             glue: Vec::new(),
@@ -5815,6 +5988,7 @@ mod tests {
             controls: Vec::new(),
             disabled_actors: Vec::new(),
             storages: Vec::new(),
+            tanks: Vec::new(),
             seats: Vec::new(),
             seat_mapping: FxHashMap::default(),
             glue: vec![[-1.0, 0.0, -2.0, 2.0, 3.0, 1.0]],
