@@ -22,8 +22,8 @@ use pumpkin_world::world::BlockFlags;
 use crate::block::entities::BlockEntity;
 use crate::block::registry::BlockActionResult;
 use crate::block::{
-    BlockBehaviour, BlockMetadata, GetComparatorOutputArgs, OnPlaceArgs, OnStateReplacedArgs,
-    PlacedArgs, SetValueSettingsArgs, UseWithItemArgs,
+    BlockBehaviour, BlockMetadata, GetComparatorOutputArgs, OnPlaceArgs, PlacedArgs,
+    SetValueSettingsArgs, UseWithItemArgs,
 };
 use crate::entity::EntityBase;
 use crate::mods::create::kinetics::machines::burner::{burn_time, superheated_burn_time};
@@ -107,6 +107,7 @@ fn analog_power(burn_time: i32) -> u8 {
 }
 
 /// What the engine remembers.
+#[derive(Clone)]
 struct EngineData {
     burn_time: i32,
     super_heated: bool,
@@ -431,6 +432,19 @@ impl BlockEntity for PortableEngineBlockEntity {
         Some(nbt)
     }
 
+    /// `PortableEngineBlock.onRemove`: the fuel goes, unless another engine
+    /// takes this one's place.
+    fn on_block_replaced(self: Arc<Self>, world: &Arc<World>, position: &BlockPos) {
+        let new_block = Block::from_state_id(world.get_block_state_id(position));
+        if colour_of(new_block.name).is_some() {
+            return;
+        }
+        let fuel = self.lock().fuel.clone();
+        if !fuel.is_empty() {
+            world.drop_stack(position, fuel);
+        }
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -486,18 +500,6 @@ impl BlockBehaviour for PortableEngineBlock {
         kinetics::reset(args.world, args.position);
     }
 
-    /// `onRemove`: the fuel goes, unless another engine takes its place.
-    fn on_state_replaced(&self, args: OnStateReplacedArgs<'_>) {
-        let new_block = Block::from_state_id(args.world.get_block_state_id(args.position));
-        if new_block.id != args.block.id
-            && colour_of(new_block.name).is_none()
-            && let Some(engine) = engine_at(args.world, args.position)
-        {
-            let fuel = engine.lock().fuel.clone();
-            args.world.drop_stack(args.position, fuel);
-        }
-    }
-
     /// `useItemOn`: a dye recolours, a creative blaze cake sets the burn
     /// infinite, anything else feeds the engine, one stack of it.
     fn use_with_item(&self, args: UseWithItemArgs<'_>) -> BlockActionResult {
@@ -528,8 +530,16 @@ impl BlockBehaviour for PortableEngineBlock {
                         .map(|(key, value)| (*key, *value))
                         .collect();
                 if let Some(state) = mods::state_with(block, &props) {
+                    // The other colour is another block, and vanilla's chunk
+                    // keeps the block entity on it: the fuel and the burn
+                    // time cross over to the one placed here.
+                    let kept = engine.lock().clone();
                     args.world
                         .set_block_state(args.position, state.id, BlockFlags::NOTIFY_ALL);
+                    if let Some(recoloured) = engine_at(args.world, args.position) {
+                        *recoloured.lock() = kept;
+                        recoloured.update_generated_rotation(args.world);
+                    }
                 }
             }
             return BlockActionResult::SuccessServer;
