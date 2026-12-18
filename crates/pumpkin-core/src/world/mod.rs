@@ -285,6 +285,12 @@ pub struct World {
     /// Create's kinetic networks, by the place of the generator that
     /// started each.
     pub kinetics: std::sync::Mutex<crate::mods::create::kinetics::Kinetics>,
+    /// Aeronautics' `BalloonMap`: the balloons of the world that no
+    /// sub-level holds.
+    pub balloons: std::sync::Mutex<crate::mods::aeronautics::balloon::WorldBalloons>,
+    /// Aeronautics' `LevititeCrystallizerManager`: the levitite blend
+    /// crystallizing in the world.
+    pub levitite: std::sync::Mutex<crate::mods::aeronautics::levitite::Crystallizer>,
     /// Create's elevator columns (`ElevatorColumn.LOADED_COLUMNS`), by
     /// their coordinates.
     pub elevator_columns: std::sync::Mutex<crate::mods::create::contraption::elevator::Columns>,
@@ -449,6 +455,12 @@ impl World {
             raids: std::sync::Mutex::new(raid::Raids::default()),
             sublevels: std::sync::Mutex::new(sublevel::SubLevelManager::with_air(sublevel_air)),
             kinetics: std::sync::Mutex::new(crate::mods::create::kinetics::Kinetics::default()),
+            balloons: std::sync::Mutex::new(
+                crate::mods::aeronautics::balloon::WorldBalloons::default(),
+            ),
+            levitite: std::sync::Mutex::new(
+                crate::mods::aeronautics::levitite::Crystallizer::default(),
+            ),
             elevator_columns: std::sync::Mutex::new(
                 crate::mods::create::contraption::elevator::Columns::default(),
             ),
@@ -1747,6 +1759,8 @@ impl World {
         // positions in the same tick.
         self.tick_handles();
         self.tick_sublevels();
+        crate::mods::aeronautics::balloon::tick_world(self);
+        crate::mods::aeronautics::levitite::tick_world(self);
 
         let mut block_entities: Vec<Arc<dyn BlockEntity>> = Vec::new();
         if self.block_entities.len() < ticking_chunks.len() {

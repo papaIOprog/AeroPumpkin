@@ -27,8 +27,10 @@ use std::sync::Mutex;
 
 use aero::PersistentForce;
 pub use aero::{
-    Air, Analysed, Content, GRAVITY, THRUSTER_AIRFLOW, THRUSTER_THRUST, UNIVERSAL_DRAG,
+    Air, Analysed, Balloon, ClientBalloonInfo, Content, GAS_GONE, GRAVITY, Measure,
+    THRUSTER_AIRFLOW, THRUSTER_THRUST, UNIVERSAL_DRAG, balloon_cells, cast_of,
 };
+pub use aero::{Cast, Cells};
 
 pub use voxel::{FloatingMaterial, Material, MaterialBox, Voxel, VoxelKind, VoxelShape};
 
@@ -1793,6 +1795,62 @@ impl SubLevelSystem {
         };
         sublevel.throttle = throttle.clamp(0.0, 1.0);
         true
+    }
+
+    /// What the heaters of sub-level `id` feed now, each by its cell:
+    /// `Analysed::set_heater_outputs`.
+    pub fn set_heater_outputs(&mut self, id: u32, outputs: &[([i32; 3], f32)]) -> bool {
+        self.sublevels
+            .iter_mut()
+            .find(|s| s.id == id)
+            .and_then(|s| s.content.as_mut())
+            .is_some_and(|content| content.set_heater_outputs(outputs))
+    }
+
+    /// What a client is told of the balloon of sub-level `id` that holds
+    /// `cell`.
+    #[must_use]
+    pub fn balloon_info_at(&self, id: u32, cell: [i32; 3]) -> Option<ClientBalloonInfo> {
+        self.sublevels
+            .iter()
+            .find(|s| s.id == id)
+            .and_then(|s| s.content.as_ref())
+            .and_then(|content| content.balloon_info_at(cell))
+    }
+
+    /// The envelope blocks the last edit took out of sub-level `id` beside
+    /// gas, in grid coordinates, for the gusts they let out.
+    pub fn take_leaks(&mut self, id: u32) -> Vec<([i32; 3], [i32; 3])> {
+        self.sublevels
+            .iter_mut()
+            .find(|s| s.id == id)
+            .and_then(|s| s.content.as_mut())
+            .map_or_else(Vec::new, Analysed::take_leaks)
+    }
+
+    /// Gives the gas of `seeds`, by the cell each balloon fills from, to the
+    /// balloons of sub-level `id`: one assembled out of the world keeps what
+    /// it heated there.
+    pub fn seed_gas(&mut self, id: u32, seeds: &[([i32; 3], f32)]) {
+        if let Some(content) = self
+            .sublevels
+            .iter_mut()
+            .find(|s| s.id == id)
+            .and_then(|s| s.content.as_mut())
+        {
+            content.seed_gas(seeds);
+        }
+    }
+
+    /// The gas of sub-level `id`'s balloons, by the cell each fills from,
+    /// for the world they are placed back into.
+    #[must_use]
+    pub fn seeds(&self, id: u32) -> Vec<([i32; 3], f32)> {
+        self.sublevels
+            .iter()
+            .find(|s| s.id == id)
+            .and_then(|s| s.content.as_ref())
+            .map_or_else(Vec::new, Analysed::seeds)
     }
 
     /// What the air does to sub-level `id`, or `None` if it has no content.

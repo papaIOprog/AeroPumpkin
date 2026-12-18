@@ -5,6 +5,7 @@
 //! The switches in the configuration say which of Pumpkin's ports of those
 //! mods run; each port lives in its own module here.
 
+pub mod aeronautics;
 pub mod create;
 pub mod glue;
 pub mod packets;
@@ -186,6 +187,8 @@ fn with_type(json: &str, serializer: &str) -> String {
 pub fn register_blocks(blocks: &mut crate::block::registry::BlockRegistry) {
     create::register_blocks(blocks);
     simulated::register_blocks(blocks);
+    aeronautics::register_blocks(blocks);
+    blocks.register(aeronautics::levitite::LevititeBlendBlock);
     blocks.register(sails::SailBlock);
     blocks.register(sails::SailFrameBlock);
     blocks.register(sails::SymmetricSailBlock);
@@ -196,6 +199,7 @@ pub fn register_blocks(blocks: &mut crate::block::registry::BlockRegistry) {
 pub fn register_items(items: &mut crate::item::registry::ItemRegistry) {
     create::register_items(items);
     simulated::register_items(items);
+    aeronautics::levitite::register_items(items);
 }
 
 /// Whether `stack` holds the item `name` (`namespace:path`) the profile
@@ -248,6 +252,7 @@ pub(crate) fn create_block_entity(
 ) -> Option<std::sync::Arc<dyn crate::block::entities::BlockEntity>> {
     create::kinetics::blocks::create_block_entity(kind, position)
         .or_else(|| simulated::create_block_entity(kind, position))
+        .or_else(|| aeronautics::create_block_entity(kind, position))
 }
 
 /// The same from the NBT a chunk or a move kept of it.
@@ -258,6 +263,7 @@ pub(crate) fn block_entity_from_nbt(
 ) -> Option<std::sync::Arc<dyn crate::block::entities::BlockEntity>> {
     create::kinetics::blocks::block_entity_from_nbt(kind, nbt, position)
         .or_else(|| simulated::block_entity_from_nbt(kind, nbt, position))
+        .or_else(|| aeronautics::block_entity_from_nbt(kind, nbt, position))
 }
 
 /// What gives an entity of a mod's type its behaviour (`EntityType.create`),
@@ -286,6 +292,9 @@ pub(crate) fn entity_constructor(
         "simulated:honey_glue" => Some(|entity| {
             glue::GlueEntity::from_entity(entity, glue::GlueKind::Honey) as EntityBaseRef
         }),
+        aeronautics::gust::GUST => {
+            Some(|entity| aeronautics::gust::GustEntity::from_entity(entity) as EntityBaseRef)
+        }
         _ => None,
     }
 }

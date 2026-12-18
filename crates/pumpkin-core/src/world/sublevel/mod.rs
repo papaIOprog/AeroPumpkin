@@ -31,8 +31,8 @@ use pumpkin_protocol::java::client::play::{
 use pumpkin_protocol::ser::NetworkWriteExt;
 use pumpkin_protocol::{ClientPacket, MultiVersionJavaPacket};
 use pumpkin_sublevel::{
-    AeroInfo, Air, Alignment, BodySnapshot, Content, Impact, ImpactTarget, Pull, Spring, Step,
-    SurroundingsRequest, Voxel,
+    AeroInfo, Air, Alignment, BodySnapshot, ClientBalloonInfo, Content, Impact, ImpactTarget, Pull,
+    Spring, Step, SurroundingsRequest, Voxel,
 };
 use pumpkin_util::math::vector2::Vector2;
 use pumpkin_util::math::vector3::Vector3;
@@ -713,6 +713,9 @@ pub struct SubLevelManager {
     /// for how many ticks more that counts without word from them.
     holding: FxHashMap<Uuid, i32>,
     staff_news: StaffNews,
+    /// Gas the world's balloons brought into each sub-level at assembly,
+    /// by the cell each filled from, for its content once it is parked.
+    pending_seeds: FxHashMap<u32, Vec<([i32; 3], f32)>>,
 }
 
 /// How many ticks a player's word that they hold a handle counts for:
@@ -762,6 +765,7 @@ impl SubLevelManager {
             handles: FxHashMap::default(),
             holding: FxHashMap::default(),
             staff_news: StaffNews::default(),
+            pending_seeds: FxHashMap::default(),
         }
     }
 
@@ -1558,6 +1562,12 @@ impl SubLevelManager {
     /// punch on the world shoves `standing` alone. Both legs of the punch
     /// get the strength of the leg that meets the heavier mass. Returns
     /// where the punch landed in the world.
+    /// Aeronautics' gust: an impulse of `impulse` at the world point
+    /// `point` of sub-level `id`, as Sable's `applyImpulseAtPoint`.
+    pub fn shove(&mut self, id: u32, point: [f32; 3], impulse: [f32; 3]) {
+        self.physics.punch(id, point, impulse);
+    }
+
     pub fn punch(
         &mut self,
         target: Option<u32>,
@@ -1567,6 +1577,7 @@ impl SubLevelManager {
         direction: Vector3<f64>,
     ) -> Option<Vector3<f64>> {
         // How hard the punch lands on a side: the lighter mass along the
+        // punched line feels it more.
         // punched line feels it more.
         let strength = |id: u32, point: Vector3<f64>, along: Vector3<f64>| {
             self.physics
@@ -1795,7 +1806,19 @@ impl SubLevelManager {
         {
             level.root = content.voxels.first().map(|voxel| voxel.position);
         }
-        self.physics.set_content(id, content)
+        let parked = self.physics.set_content(id, content);
+        if parked && let Some(seeds) = self.pending_seeds.remove(&id) {
+            self.physics.seed_gas(id, &seeds);
+        }
+        parked
+    }
+
+    /// Gas the world's balloons brought into sub-level `id` at assembly,
+    /// by the grid cell each filled from, for its content once it is parked.
+    pub fn seed_balloons(&mut self, id: u32, seeds: Vec<([i32; 3], f32)>) {
+        if !seeds.is_empty() {
+            self.pending_seeds.insert(id, seeds);
+        }
     }
 
     /// Delivers the sampled world for sub-level `id`'s pending request.
@@ -3266,6 +3289,26 @@ impl World {
             pivot_offset,
             Some([[min.x, min.y, min.z], [max.x, max.y, max.z]]),
         );
+        // Aeronautics: the balloons of the world in the region go with the
+        // craft, and their gas into its balloons once the blocks are parked.
+        let seeds: Vec<([i32; 3], f32)> = self
+            .balloons
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take_seeds_in(min, max)
+            .into_iter()
+            .map(|(controller, fill)| {
+                (
+                    [
+                        controller.x - anchor.x,
+                        controller.y - anchor.y,
+                        controller.z - anchor.z,
+                    ],
+                    fill,
+                )
+            })
+            .collect();
+        self.lock_sublevels().seed_balloons(id, seeds);
         let world = Arc::clone(self);
         tokio::spawn(async move {
             world
@@ -3497,6 +3540,65 @@ impl World {
                 voxels,
             },
         );
+        // Aeronautics: an envelope torn out beside gas lets a gust out.
+        let leaks = manager.physics.take_leaks(id);
+        drop(manager);
+        for (hole, outward) in leaks {
+            let at = anchor
+                + Vector3::new(
+                    hole[0] + outward[0],
+                    hole[1] + outward[1],
+                    hole[2] + outward[2],
+                );
+            crate::mods::aeronautics::gust::GustEntity::spawn(
+                self,
+                id,
+                Vector3::new(
+                    f64::from(at.x) + 0.5,
+                    f64::from(at.y) + 0.5,
+                    f64::from(at.z) + 0.5,
+                ),
+                outward,
+            );
+        }
+    }
+
+    /// The gas of sub-level `id`'s balloons, by the cell each fills from.
+    pub(crate) fn balloon_seeds(&self, id: u32) -> Vec<([i32; 3], f32)> {
+        self.lock_sublevels().physics.seeds(id)
+    }
+
+    /// Aeronautics' `Balloon.setAssembling` in reverse: the gas of the
+    /// sub-level's balloons goes back into the world with its blocks.
+    fn seed_world_balloons(&self, id: u32, pivot: [f64; 3], pose: [f64; 3], turn: Turn) {
+        let Some(anchor) = self.lock_sublevels().anchor_of(id) else {
+            return;
+        };
+        let anchor = anchor.floor_to_i32();
+        let seeds = self.balloon_seeds(id);
+        if seeds.is_empty() {
+            return;
+        }
+        let mut balloons = self
+            .balloons
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for (cell, fill) in seeds {
+            let parked = [
+                f64::from(anchor.x + cell[0]) - pivot[0],
+                f64::from(anchor.y + cell[1]) - pivot[1],
+                f64::from(anchor.z + cell[2]) - pivot[2],
+            ];
+            let place = placed_block(parked, turn);
+            balloons.seed(
+                BlockPos(Vector3::new(
+                    (pose[0] + place[0]).floor() as i32,
+                    (pose[1] + place[1]).floor() as i32,
+                    (pose[2] + place[2]).floor() as i32,
+                )),
+                fill,
+            );
+        }
     }
 
     /// Moves a piece of sub-level `old`, the blocks in its absolute parked
@@ -3780,7 +3882,12 @@ impl World {
     }
 
     /// A few chips of a block state flying off a point.
-    fn block_particles(&self, state: pumpkin_data::BlockStateId, at: Vector3<f64>, count: i32) {
+    pub(crate) fn block_particles(
+        &self,
+        state: pumpkin_data::BlockStateId,
+        at: Vector3<f64>,
+        count: i32,
+    ) {
         let mut data = Vec::new();
         if VarInt(i32::from(state.as_u16())).encode(&mut data).is_err() {
             return;
@@ -4539,6 +4646,7 @@ impl World {
         // The plot's chunks go with the sub-level; the target's were only
         // held for the copy.
         self.let_chunks_go(&target);
+        self.seed_world_balloons(id, pivot, pose, turn);
         if self.remove_sublevel(id) {
             info!("sublevel {id} disassembled");
         }
@@ -4560,6 +4668,50 @@ impl World {
     /// Converts a player-reported position in sub-level-local (parked)
     /// coordinates to its world position, if it lies in the plotyard, and
     /// remembers which sub-level the player stands on.
+    /// Aeronautics: the heater parked at `position`, on a sub-level or in
+    /// the world, feeds its balloon `output` cubic metres of gas a second.
+    pub fn feed_heater(&self, position: &BlockPos, output: f32) {
+        let mut manager = self.lock_sublevels();
+        if let Some(id) = manager.containing(position)
+            && let Some(anchor) = manager.anchor_of(id)
+        {
+            let anchor = anchor.floor_to_i32();
+            manager.physics.set_heater_outputs(
+                id,
+                &[(
+                    [
+                        position.0.x - anchor.x,
+                        position.0.y - anchor.y,
+                        position.0.z - anchor.z,
+                    ],
+                    output,
+                )],
+            );
+        }
+    }
+
+    /// Aeronautics: what a client is told of the balloon holding the parked
+    /// cell `cast`, in the coordinates of the blocks it is parked with;
+    /// `None` for a balloon of the world or none at all.
+    pub fn balloon_info_at(&self, cast: &BlockPos) -> Option<ClientBalloonInfo> {
+        let manager = self.lock_sublevels();
+        let id = manager.containing(cast)?;
+        let anchor = manager.anchor_of(id)?;
+        let grid = anchor.floor_to_i32();
+        let cell = [cast.0.x - grid.x, cast.0.y - grid.y, cast.0.z - grid.z];
+        let info = manager.physics.balloon_info_at(id, cell)?;
+        // The body frame counts from the anchor block.
+        let centre = info.centre;
+        Some(ClientBalloonInfo {
+            centre: [
+                anchor.x as f32 + centre[0],
+                anchor.y as f32 + centre[1],
+                anchor.z as f32 + centre[2],
+            ],
+            ..info
+        })
+    }
+
     pub fn to_world_position(&self, player: Uuid, position: Vector3<f64>) -> Vector3<f64> {
         let mut manager = self.lock_sublevels();
         manager.note_rider(player, position);

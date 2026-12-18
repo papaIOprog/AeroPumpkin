@@ -879,23 +879,30 @@ pub(super) fn with_two(
 /// `EncasableBlock.tryEncase` and `playEncaseSound`: the casing in hand
 /// goes around the block at `position`; `Some` of what came of it, `None`
 /// when the item encases nothing here.
-pub(super) fn try_encase(args: &UseWithItemArgs<'_>) -> Option<BlockActionResult> {
+pub(super) fn try_encase(args: &mut UseWithItemArgs<'_>) -> Option<BlockActionResult> {
     if args.player.get_entity().is_sneaking() || !args.player.may_build() {
         return Some(BlockActionResult::PassToDefaultBlockAction);
     }
-    // `EncasingRegistry`: which casing encases the block into what.
-    let encased = match (
-        crate::mods::is_item(args.item_stack, "create:brass_casing"),
-        crate::mods::is_item(args.item_stack, "create:andesite_casing"),
-        args.block.name,
-    ) {
-        (true, _, "create:shaft") => "create:brass_encased_shaft",
-        (_, true, "create:shaft") => "create:andesite_encased_shaft",
-        (true, _, "create:cogwheel") => "create:brass_encased_cogwheel",
-        (_, true, "create:cogwheel") => "create:andesite_encased_cogwheel",
-        (true, _, "create:large_cogwheel") => "create:brass_encased_large_cogwheel",
-        (_, true, "create:large_cogwheel") => "create:andesite_encased_large_cogwheel",
-        _ => return None,
+    // `EncasingRegistry`: which casing encases the block into what. An
+    // Aeronautics envelope encases a shaft too, and is spent doing so
+    // (`EnvelopeEncasedShaftBlock.handleEncasing`).
+    let envelope = crate::mods::aeronautics::envelope::encases(args.item_stack, args.block.name);
+    let encased = if let Some(encased) = envelope {
+        encased
+    } else {
+        match (
+            crate::mods::is_item(args.item_stack, "create:brass_casing"),
+            crate::mods::is_item(args.item_stack, "create:andesite_casing"),
+            args.block.name,
+        ) {
+            (true, _, "create:shaft") => "create:brass_encased_shaft",
+            (_, true, "create:shaft") => "create:andesite_encased_shaft",
+            (true, _, "create:cogwheel") => "create:brass_encased_cogwheel",
+            (_, true, "create:cogwheel") => "create:andesite_encased_cogwheel",
+            (true, _, "create:large_cogwheel") => "create:brass_encased_large_cogwheel",
+            (_, true, "create:large_cogwheel") => "create:andesite_encased_large_cogwheel",
+            _ => return None,
+        }
     };
     let Some(encased) = Block::from_registry_key(encased) else {
         return Some(BlockActionResult::PassToDefaultBlockAction);
@@ -937,12 +944,15 @@ pub(super) fn try_encase(args: &UseWithItemArgs<'_>) -> Option<BlockActionResult
         1.0,
         0.8,
     );
+    if envelope.is_some() && args.player.gamemode.load() != pumpkin_util::GameMode::Creative {
+        args.item_stack.decrement(1);
+    }
     Some(BlockActionResult::SuccessServer)
 }
 
 /// `IWrenchable.onSneakWrenched` as the encased blocks have it: the wrench
 /// takes the casing off, leaving the block that was in it.
-pub(super) fn unwrap_wrenched(args: &UseWithItemArgs<'_>) -> BlockActionResult {
+pub(crate) fn unwrap_wrenched(args: &UseWithItemArgs<'_>) -> BlockActionResult {
     if !args.player.may_build() {
         return BlockActionResult::PassToDefaultBlockAction;
     }
@@ -957,6 +967,8 @@ fn unwrap_encased(args: &UseWithItemArgs<'_>) -> BlockActionResult {
         "create:andesite_encased_large_cogwheel" | "create:brass_encased_large_cogwheel" => {
             "create:large_cogwheel"
         }
+        // An envelope-encased shaft leaves a shaft.
+        name if crate::mods::aeronautics::envelope::is_encased_shaft(name) => "create:shaft",
         _ => return BlockActionResult::PassToDefaultBlockAction,
     };
     let Some(bare) = Block::from_registry_key(bare) else {

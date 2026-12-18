@@ -806,7 +806,7 @@ impl BlockEntity for CreativeMotorBlockEntity {
 
 /// `RotatedPillarKineticBlock.getPreferredAxis`: the one axis the shafts
 /// beside `position` lie on, when they all share one.
-pub(in crate::mods::create) fn preferred_axis(world: &World, position: &BlockPos) -> Option<Axis> {
+pub(in crate::mods) fn preferred_axis(world: &World, position: &BlockPos) -> Option<Axis> {
     let mut preferred: Option<Axis> = None;
     for direction in BlockDirection::all() {
         let side = position.offset(direction.to_offset());
@@ -915,7 +915,7 @@ const fn powered_name(powered: bool) -> &'static str {
 /// `RotatedPillarKineticBlock.getStateForPlacement`, as shafts and encased
 /// shafts share it: the axis of the shafts beside the block, or the one
 /// clicked when sneaking, or the way the player looks.
-pub(super) fn shaft_on(args: &OnPlaceArgs<'_>) -> BlockStateId {
+pub(crate) fn shaft_on(args: &OnPlaceArgs<'_>) -> BlockStateId {
     let entity = args.player.get_entity();
     let axis = match preferred_axis(args.world, args.position) {
         Some(axis) if !entity.is_sneaking() => axis,
@@ -963,9 +963,9 @@ impl BlockBehaviour for ShaftBlock {
 
     /// `ShaftBlock.useItemOn`: a casing encases the shaft, a wrench turns
     /// it, and a sneaking wrench takes an encased shaft's casing off.
-    fn use_with_item(&self, args: UseWithItemArgs<'_>) -> BlockActionResult {
+    fn use_with_item(&self, mut args: UseWithItemArgs<'_>) -> BlockActionResult {
         if args.block.name == "create:shaft"
-            && let Some(result) = relays::try_encase(&args)
+            && let Some(result) = relays::try_encase(&mut args)
         {
             return result;
         }
@@ -1081,8 +1081,8 @@ impl BlockBehaviour for CogWheelBlock {
 
     /// `CogWheelBlock.useItemOn`: a casing encases the cogwheel, else the
     /// wrench turns it.
-    fn use_with_item(&self, args: UseWithItemArgs<'_>) -> BlockActionResult {
-        if let Some(result) = relays::try_encase(&args) {
+    fn use_with_item(&self, mut args: UseWithItemArgs<'_>) -> BlockActionResult {
+        if let Some(result) = relays::try_encase(&mut args) {
             return result;
         }
         wrenched(&args)
@@ -1113,8 +1113,8 @@ impl BlockBehaviour for LargeCogWheelBlock {
 
     /// `CogWheelBlock.useItemOn`: a casing encases the cogwheel, else the
     /// wrench turns it.
-    fn use_with_item(&self, args: UseWithItemArgs<'_>) -> BlockActionResult {
-        if let Some(result) = relays::try_encase(&args) {
+    fn use_with_item(&self, mut args: UseWithItemArgs<'_>) -> BlockActionResult {
+        if let Some(result) = relays::try_encase(&mut args) {
             return result;
         }
         wrenched(&args)

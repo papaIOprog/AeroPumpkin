@@ -236,8 +236,7 @@ pub fn collision_shape(state: &BlockState) -> VoxelShape {
 /// What `block` in `state` does besides weighing something.
 #[must_use]
 pub fn aerodynamic_kind(block: &Block, state: &BlockState, signal: u8) -> VoxelKind {
-    // Aeronautics' `#aeronautics:airtight`: its envelopes, and wool.
-    if tagged(block, "aeronautics:airtight") || block.has_tag(&tag::Block::MINECRAFT_WOOL) {
+    if airtight(block) {
         return VoxelKind::Envelope;
     }
     // A burner heats in proportion to the signal reaching it.
@@ -293,6 +292,13 @@ const fn levitite() -> VoxelKind {
         material: FloatingMaterial::LEVITITE,
         scale: 1.0,
     }
+}
+
+/// Whether `block` is airtight: Aeronautics' `#aeronautics:airtight`, its
+/// envelopes, and wool.
+#[must_use]
+pub fn airtight(block: &Block) -> bool {
+    tagged(block, "aeronautics:airtight") || block.has_tag(&tag::Block::MINECRAFT_WOOL)
 }
 
 /// The positive direction of a block's `axis` property: a symmetric sail's

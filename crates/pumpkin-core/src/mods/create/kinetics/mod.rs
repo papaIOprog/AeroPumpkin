@@ -973,7 +973,7 @@ pub fn switch_to_block_state(
 
 /// `GearshiftBlock.detachKinetics`: the block is detached, and when it is
 /// to turn again, a tick later it looks for what turns it.
-pub(crate) fn detach_for_a_moment(
+pub(in crate::mods) fn detach_for_a_moment(
     world: &Arc<World>,
     position: &BlockPos,
     block: &pumpkin_data::Block,

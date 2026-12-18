@@ -1373,6 +1373,8 @@ impl JavaClient {
                     == crate::mods::create::contraption::elevator::ELEVATOR_SET_FLOOR
                 {
                     crate::mods::create::contraption::elevator::set_floor(player, payload.data);
+                } else if channel_str == crate::mods::aeronautics::levitite::CRYSTALLIZE {
+                    crate::mods::aeronautics::levitite::crystallize_from_item(player, payload.data);
                 } else if channel_str == crate::mods::simulated::CONFIGURE_ALTITUDE_SENSOR {
                     crate::mods::simulated::sensor::configure_altitude(player, payload.data);
                 } else if channel_str == crate::mods::simulated::HONEY_GLUE_SPAWN {

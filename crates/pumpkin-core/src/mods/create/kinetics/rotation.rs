@@ -99,6 +99,14 @@ pub fn rotation(block: &Block, state: BlockStateId) -> Option<Rotation> {
     if let Some(rotation) = rotation_of_state(block, state) {
         return Some(rotation);
     }
+    // Aeronautics' envelope-encased shafts are Create's `EncasedShaftBlock`.
+    if crate::mods::aeronautics::envelope::is_encased_shaft(block.name) {
+        return axis_prop(state).map(|axis| Rotation {
+            axis,
+            shafts: Shafts::AlongAxis,
+            cog: Cog::None,
+        });
+    }
     let (shafts, cog) = match block.name {
         "create:shaft"
         | "create:powered_shaft"

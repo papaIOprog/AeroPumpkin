@@ -31,7 +31,7 @@ const RESPONSIVENESS_BOOST: f32 = 5.0;
 const RESPONSIVENESS_RANGE: f32 = 0.05;
 /// Less lifting gas than this, in cubic metres, is none left: the balloon
 /// is gone (`isValid`).
-const GAS_GONE: f32 = 0.05;
+pub const GAS_GONE: f32 = 0.05;
 /// How far up its column a heater looks for the envelope above it.
 const HEATER_RANGE: i32 = 80;
 /// Aeronautics' small propellers: a push of 1 pN per rpm and an airflow of
@@ -116,20 +116,40 @@ pub struct Content {
     pub voxels: Vec<Voxel>,
 }
 
-/// A heater and where its column of air ends: the cell it fills from.
+/// A heater and where its column of air ends: the cell it fills from, and
+/// what the heater feeds the balloon, in cubic metres a second.
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Cast {
-    cell: [i32; 3],
-    output: f32,
+pub struct Cast {
+    /// The heater's cell.
+    pub heater: [i32; 3],
+    pub cell: [i32; 3],
+    pub output: f32,
 }
 
 /// What a balloon's cells are measured against.
 #[derive(Clone)]
-struct Measure {
+pub struct Measure {
     /// The air cells among the balloon's cells: what holds the gas.
-    air: Vec<[i32; 3]>,
-    pivot_offset: [f32; 3],
-    casts: Vec<Cast>,
+    pub air: Vec<[i32; 3]>,
+    pub pivot_offset: [f32; 3],
+    pub casts: Vec<Cast>,
+}
+
+/// What a client is told of a balloon: Aeronautics' `ClientBalloonInfo`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ClientBalloonInfo {
+    /// `Volume`: the balloon's capacity, in cubic metres.
+    pub capacity: u32,
+    /// `Filled`: the gas in it.
+    pub fill: f32,
+    /// `Target`: what the heaters want in it, capped by the capacity.
+    pub target: f32,
+    /// `Delta`: how much the gas changed this tick.
+    pub delta: f32,
+    /// `Lift`: what the gas lifts, at the air pressure of sea level.
+    pub lift: f32,
+    /// Centre of the gas, in the body frame.
+    pub centre: [f32; 3],
 }
 
 /// Lifting gas sealed into a sub-level. It fills towards what the heaters
@@ -153,10 +173,15 @@ pub struct Balloon {
     /// What the heaters inside heat, capped by the capacity.
     target: f32,
     pub fill: f32,
+    /// How much the gas changed on the last tick.
+    delta: f32,
 }
 
 impl Balloon {
-    fn new(cells: Vec<[i32; 3]>, controller: [i32; 3], fill: f32, measure: &Measure) -> Self {
+    /// A balloon of `cells`, filled from `controller`, holding `fill`
+    /// cubic metres of gas.
+    #[must_use]
+    pub fn new(cells: Vec<[i32; 3]>, controller: [i32; 3], fill: f32, measure: &Measure) -> Self {
         let mut balloon = Self {
             cells,
             vented: HashSet::new(),
@@ -167,13 +192,49 @@ impl Balloon {
             scatter: Matrix3::zeros(),
             target: 0.0,
             fill,
+            delta: 0.0,
         };
         balloon.measure(measure);
         balloon
     }
 
+    /// The cell the heater highest up fills from.
+    #[must_use]
+    pub const fn controller(&self) -> [i32; 3] {
+        self.controller
+    }
+
+    /// What a client is told of the balloon.
+    #[must_use]
+    pub fn info(&self) -> ClientBalloonInfo {
+        ClientBalloonInfo {
+            capacity: self.capacity,
+            fill: self.fill,
+            target: self.target,
+            delta: self.delta,
+            lift: self.fill * LIFT_PER_BLOCK,
+            centre: self.centre,
+        }
+    }
+
     fn contains(&self, cell: [i32; 3]) -> bool {
         self.cells.contains(&cell) && !self.vented.contains(&cell)
+    }
+
+    /// Whether `cell` is one of the balloon's cells, a hole not having let
+    /// it out.
+    #[must_use]
+    pub fn holds(&self, cell: [i32; 3]) -> bool {
+        self.contains(cell)
+    }
+
+    /// The lowest and highest cells of the balloon.
+    fn height(&self) -> (i32, i32) {
+        self.cells
+            .iter()
+            .fold((i32::MAX, i32::MIN), |(low, high), cell| {
+                (low.min(cell[1]), high.max(cell[1]))
+            })
     }
 
     /// Takes `cells` out of the balloon for good.
@@ -186,7 +247,7 @@ impl Balloon {
 
     /// Works out the gas cells, capacity, centre and spread from the cells,
     /// and the target from the heaters casting into them.
-    fn measure(&mut self, measure: &Measure) {
+    pub fn measure(&mut self, measure: &Measure) {
         self.air = self
             .cells
             .iter()
@@ -206,6 +267,17 @@ impl Balloon {
             self.scatter = squares - centre * centre.transpose() * self.capacity as f32;
             self.centre = centre.into();
         }
+        self.target = measure
+            .casts
+            .iter()
+            .filter(|cast| self.contains(cast.cell))
+            .map(|cast| cast.output)
+            .sum::<f32>()
+            .min(self.capacity as f32);
+    }
+
+    /// Only what the heaters feed it: `target`, without measuring the cells.
+    fn retarget(&mut self, measure: &Measure) {
         self.target = measure
             .casts
             .iter()
@@ -258,15 +330,17 @@ impl Balloon {
         vented
     }
 
-    fn advance(&mut self, dt: f32) {
+    pub fn advance(&mut self, dt: f32) {
         let difference = self.target - self.fill;
         if difference == 0.0 {
+            self.delta = 0.0;
             return;
         }
         let mut nudge = difference / (FILL_TIME / dt);
         let distance = difference / (self.capacity as f32 * RESPONSIVENESS_RANGE);
         nudge *= 1.0 + RESPONSIVENESS_BOOST / (1.0 + 3.0 * distance * distance);
         self.fill += nudge;
+        self.delta = nudge;
     }
 
     /// What the gas lifts at this air pressure, in block masses.
@@ -349,6 +423,8 @@ pub struct Analysed {
     /// Grid bounds of the colliding blocks, inclusive.
     pub bounds: Option<[[i32; 3]; 2]>,
     pub balloons: Vec<Balloon>,
+    /// Balloons with neither gas nor heat, waiting for a heater to come on.
+    dormant: Vec<Balloon>,
     pub thrusters: Vec<Thruster>,
     pub surfaces: Vec<LiftSurface>,
     pub floating: Vec<FloatingCluster>,
@@ -357,6 +433,10 @@ pub struct Analysed {
     envelopes: HashSet<[i32; 3]>,
     measure: Measure,
     fine_buoyancy: bool,
+    /// The envelope blocks the last edit took out of a balloon that held
+    /// gas, in grid coordinates, and the way out each opens; read once by
+    /// [`Self::take_leaks`].
+    leaks: Vec<([i32; 3], [i32; 3])>,
 }
 
 impl Content {
@@ -447,6 +527,8 @@ impl Content {
                 .collect(),
             measure,
             fine_buoyancy: extents < FINE_BUOYANCY_EXTENTS,
+            dormant: Vec::new(),
+            leaks: Vec::new(),
         }
     }
 }
@@ -465,6 +547,36 @@ impl Analysed {
             for balloon in &mut self.balloons {
                 balloon.vent(vented.iter().copied(), &self.measure);
             }
+            // A hole next to gas lets it out: a gust, in Aeronautics, where
+            // the hole is above the gas level, each costing a cubic metre.
+            let mut fill = previous.fill;
+            if fill > GAS_GONE {
+                let (low, high) = previous.height();
+                let level = (fill / previous.capacity.max(1) as f32).clamp(0.0, 1.0);
+                for hole in &holes {
+                    let Some(outward) = (0..3).find_map(|axis| {
+                        [-1, 1].into_iter().find_map(|step| {
+                            let mut next = *hole;
+                            next[axis] += step;
+                            previous.contains(next).then(|| {
+                                let mut outward = [0; 3];
+                                outward[axis] = -step;
+                                outward
+                            })
+                        })
+                    }) else {
+                        continue;
+                    };
+                    // `shouldSpawnGust`: the hole sits above the gas.
+                    let above = (hole[1] as f32 + 0.5 - low as f32) / ((high - low) as f32 + 1.0);
+                    if above > 1.0 - level {
+                        if fill >= 1.0 {
+                            self.leaks.push((*hole, outward));
+                        }
+                        fill = (fill - 1.0).max(0.0);
+                    }
+                }
+            }
             // A fresh balloon holding the controller takes the gas, as
             // Aeronautics merges balloons that grow into one another.
             if let Some(balloon) = self
@@ -472,12 +584,13 @@ impl Analysed {
                 .iter_mut()
                 .find(|balloon| balloon.contains(previous.controller))
             {
-                balloon.fill += previous.fill;
+                balloon.fill += fill;
                 continue;
             }
             // Nothing fresh holds it. What is still sealed keeps its gas
             // while it cools; what is open leaks away.
             let mut leftover = previous.clone();
+            leftover.fill = fill;
             let taken: HashSet<[i32; 3]> = self
                 .balloons
                 .iter()
@@ -492,14 +605,97 @@ impl Analysed {
             .retain(|balloon| balloon.target > GAS_GONE || balloon.fill > GAS_GONE);
     }
 
+    /// The envelope blocks the last edit took out beside gas, in grid
+    /// coordinates, and the way out of the balloon each opens, for the
+    /// gusts they let out; none until read again.
+    pub fn take_leaks(&mut self) -> Vec<([i32; 3], [i32; 3])> {
+        std::mem::take(&mut self.leaks)
+    }
+
+    /// What the heaters feed now: each heater of `outputs`, by its cell,
+    /// feeds its balloon that much gas a second, and a balloon with heat
+    /// again wakes up. Whether any balloon changed.
+    pub fn set_heater_outputs(&mut self, outputs: &[([i32; 3], f32)]) -> bool {
+        let mut changed = false;
+        for cast in &mut self.measure.casts {
+            if let Some(&(_, output)) = outputs.iter().find(|(heater, _)| *heater == cast.heater)
+                && cast.output != output
+            {
+                cast.output = output;
+                changed = true;
+            }
+        }
+        if !changed {
+            return false;
+        }
+        for balloon in &mut self.balloons {
+            balloon.retarget(&self.measure);
+        }
+        let mut woken = Vec::new();
+        let mut asleep = Vec::new();
+        for mut balloon in self.dormant.drain(..) {
+            balloon.retarget(&self.measure);
+            if balloon.target > GAS_GONE {
+                woken.push(balloon);
+            } else {
+                asleep.push(balloon);
+            }
+        }
+        self.dormant = asleep;
+        self.balloons.extend(woken);
+        true
+    }
+
+    /// What a client is told of the balloon that holds `cell`, if any.
+    #[must_use]
+    pub fn balloon_info_at(&self, cell: [i32; 3]) -> Option<ClientBalloonInfo> {
+        self.balloons
+            .iter()
+            .find(|balloon| balloon.contains(cell))
+            .map(Balloon::info)
+    }
+
+    /// Gives the gas of `seeds` to the balloons holding their cells: a
+    /// balloon assembled out of the world keeps what it heated on the ground.
+    pub fn seed_gas(&mut self, seeds: &[([i32; 3], f32)]) {
+        for &(cell, fill) in seeds {
+            if let Some(balloon) = self
+                .balloons
+                .iter_mut()
+                .find(|balloon| balloon.contains(cell))
+            {
+                balloon.fill += fill;
+            }
+        }
+    }
+
+    /// The gas of the balloons, by the cell each fills from, for the world
+    /// they are placed back into.
+    #[must_use]
+    pub fn seeds(&self) -> Vec<([i32; 3], f32)> {
+        self.balloons
+            .iter()
+            .filter(|balloon| balloon.fill > GAS_GONE)
+            .map(|balloon| (balloon.controller, balloon.fill))
+            .collect()
+    }
+
     /// One game tick of the slow-changing state: the gas in the balloons
     /// and the propellers spooling towards their rpm.
     pub fn advance(&mut self, dt: f32) {
-        self.balloons
-            .retain(|balloon| balloon.target > GAS_GONE || balloon.fill > GAS_GONE);
         for balloon in &mut self.balloons {
             balloon.advance(dt);
         }
+        // A balloon out of gas and heat waits dormant for a heater.
+        let mut living = Vec::new();
+        for balloon in self.balloons.drain(..) {
+            if balloon.target > GAS_GONE || balloon.fill > GAS_GONE {
+                living.push(balloon);
+            } else {
+                self.dormant.push(balloon);
+            }
+        }
+        self.balloons = living;
         for thruster in &mut self.thrusters {
             thruster.speed += (thruster.rpm - thruster.speed) * PROPELLER_SPOOL;
             if thruster.speed.abs() < PROPELLER_IDLE && thruster.rpm == 0.0 {
@@ -580,6 +776,18 @@ fn cell_centre(position: [i32; 3], pivot_offset: [f32; 3]) -> Vector3<f32> {
 }
 
 /// Where the blocks of a content are, for the flood fills to find their way.
+pub trait Cells {
+    /// Whether `cell` belongs to the space searched; outside it a flood is
+    /// lost.
+    fn inside(&self, cell: [i32; 3]) -> bool;
+    /// Whether an airtight block seals `cell`.
+    fn sealed(&self, cell: [i32; 3]) -> bool;
+    /// Whether an airtight block sits anywhere above `cell` in its column.
+    fn capped(&self, cell: [i32; 3]) -> bool;
+    /// Whether a block with a collision shape fills `cell`.
+    fn solid(&self, cell: [i32; 3]) -> bool;
+}
+
 struct Layout<'a> {
     grid: HashMap<[i32; 3], &'a Voxel>,
     /// Per column, the highest envelope block. Above it the column is
@@ -621,7 +829,9 @@ impl<'a> Layout<'a> {
             max,
         }
     }
+}
 
+impl Cells for Layout<'_> {
     fn inside(&self, cell: [i32; 3]) -> bool {
         (0..3).all(|axis| cell[axis] >= self.min[axis] && cell[axis] <= self.max[axis])
     }
@@ -654,8 +864,9 @@ struct Flood {
 
 /// The cells reachable from `start` moving up and sideways through cells
 /// that are not sealed and that `blocked` admits. Leaving the content or
-/// reaching under open sky marks the flood as no balloon.
-fn upward_flood(layout: &Layout<'_>, start: [i32; 3], blocked: &dyn Fn([i32; 3]) -> bool) -> Flood {
+/// reaching under open sky marks the flood as no balloon, and ends it at
+/// once: the space searched may be vast, and the verdict is the same.
+fn upward_flood(cells: &impl Cells, start: [i32; 3], blocked: &dyn Fn([i32; 3]) -> bool) -> Flood {
     let mut flood = Flood {
         cells: Vec::new(),
         escaped: false,
@@ -664,15 +875,18 @@ fn upward_flood(layout: &Layout<'_>, start: [i32; 3], blocked: &dyn Fn([i32; 3])
     let mut stack = vec![start];
     let mut seen = HashSet::from([start]);
     while let Some(cell) = stack.pop() {
-        if !layout.inside(cell) {
+        if !cells.inside(cell) {
             flood.escaped = true;
-            continue;
+            return flood;
         }
-        if layout.sealed(cell) || blocked(cell) {
+        if cells.sealed(cell) || blocked(cell) {
             continue;
         }
         flood.cells.push(cell);
-        flood.capped &= layout.capped(cell);
+        if !cells.capped(cell) {
+            flood.capped = false;
+            return flood;
+        }
         let mut above = cell;
         above[1] += 1;
         stack.push(above);
@@ -692,69 +906,80 @@ fn upward_flood(layout: &Layout<'_>, start: [i32; 3], blocked: &dyn Fn([i32; 3])
 /// The cells of the balloon a heater filling from `cast` inflates:
 /// everything reachable upwards and sideways under a roof, plus the pockets
 /// hanging below it. `None` when the space is open to the sky.
-fn balloon_cells(layout: &Layout<'_>, cast: [i32; 3]) -> Option<Vec<[i32; 3]>> {
-    let graph = upward_flood(layout, cast, &|_| false);
+pub fn balloon_cells(cells: &impl Cells, cast: [i32; 3]) -> Option<Vec<[i32; 3]>> {
+    let graph = upward_flood(cells, cast, &|_| false);
     if graph.escaped || !graph.capped {
         return None;
     }
-    let mut cells: HashSet<[i32; 3]> = graph.cells.into_iter().collect();
+    let mut balloon: HashSet<[i32; 3]> = graph.cells.into_iter().collect();
     let mut rejected: HashSet<[i32; 3]> = HashSet::new();
     loop {
         let mut grew = false;
-        let layer: Vec<[i32; 3]> = cells.iter().copied().collect();
+        let layer: Vec<[i32; 3]> = balloon.iter().copied().collect();
         for cell in layer {
             let mut below = cell;
             below[1] -= 1;
-            if !layout.inside(below)
-                || layout.sealed(below)
-                || cells.contains(&below)
+            if !cells.inside(below)
+                || cells.sealed(below)
+                || balloon.contains(&below)
                 || rejected.contains(&below)
             {
                 continue;
             }
-            let in_graph = |at: [i32; 3]| cells.contains(&at);
-            let pocket = upward_flood(layout, below, &in_graph);
+            let in_graph = |at: [i32; 3]| balloon.contains(&at);
+            let pocket = upward_flood(cells, below, &in_graph);
             if pocket.escaped || !pocket.capped {
                 rejected.extend(pocket.cells);
                 continue;
             }
-            cells.extend(pocket.cells);
+            balloon.extend(pocket.cells);
             grew = true;
         }
         if !grew {
             break;
         }
     }
-    Some(cells.into_iter().collect())
+    Some(balloon.into_iter().collect())
 }
 
-/// Every heater's cast: the last cell of its column of air below the
-/// envelope that caps it. Anything with a collision shape above the heater
-/// stops the column, and must be an envelope; otherwise the heater heats
-/// nothing.
+/// The cell a heater at `heater` fills from.
+///
+/// The last cell of its column of air below the first block with a collision
+/// shape above it, which has to be an envelope; `None` when anything else
+/// caps the column, so the heater heats nothing. Aeronautics' raycast,
+/// `hotAirBurnerMaxRange` blocks up.
+pub fn cast_of(cells: &impl Cells, heater: [i32; 3]) -> Option<[i32; 3]> {
+    for step in 1..=HEATER_RANGE {
+        let mut cell = heater;
+        cell[1] += step;
+        if !cells.inside(cell) {
+            return None;
+        }
+        if !cells.solid(cell) {
+            continue;
+        }
+        return cells.sealed(cell).then(|| {
+            cell[1] -= 1;
+            cell
+        });
+    }
+    None
+}
+
+/// Every heater's cast, heaters that are off included, so a heater that
+/// comes on finds its balloon.
 fn casts(layout: &Layout<'_>) -> Vec<Cast> {
     let mut casts = Vec::new();
     for (&position, voxel) in &layout.grid {
         let VoxelKind::Heater { output } = voxel.kind else {
             continue;
         };
-        if output <= 0.0 {
-            continue;
-        }
-        for step in 1..=HEATER_RANGE {
-            let mut cell = position;
-            cell[1] += step;
-            if !layout.inside(cell) {
-                break;
-            }
-            if !layout.solid(cell) {
-                continue;
-            }
-            if layout.sealed(cell) {
-                cell[1] -= 1;
-                casts.push(Cast { cell, output });
-            }
-            break;
+        if let Some(cell) = cast_of(layout, position) {
+            casts.push(Cast {
+                heater: position,
+                cell,
+                output,
+            });
         }
     }
     casts.sort_unstable_by_key(|cast| (cast.cell[1], cast.cell[0], cast.cell[2]));
@@ -1313,6 +1538,64 @@ mod tests {
     }
 
     #[test]
+    fn a_heater_standing_on_a_sealed_floor_heats_the_box_above_it() {
+        // The rig's balloon: a wool floor, the burner standing on it in the
+        // middle, a powered block under the burner, envelope walls and roof.
+        let mut voxels = shell([-2, -1, -2], [2, -1, 2]);
+        voxels.pop();
+        voxels.push(solid(0, -1, 0));
+        for x in -2i32..=2 {
+            for z in -2i32..=2 {
+                for y in 0..=2 {
+                    if x.abs() == 2 || z.abs() == 2 {
+                        voxels.push(wool(x, y, z));
+                    }
+                }
+                voxels.push(wool(x, 3, z));
+            }
+        }
+        voxels.push(heater(0, 0, 0, 500.0));
+        let hot = analysed(voxels);
+        assert_eq!(hot.balloons.len(), 1);
+        assert_eq!(hot.balloons[0].capacity, 26);
+        assert_eq!(hot.balloons[0].target, 26.0);
+    }
+
+    #[test]
+    fn a_heater_inside_a_sealed_box_heats_the_air_above_it() {
+        // Aeronautics' own balloon: a wool floor with the burner standing on
+        // it in the middle, envelope walls and roof over it.
+        let mut voxels = Vec::new();
+        for x in -2i32..=2 {
+            for z in -2i32..=2 {
+                for y in 0..=3 {
+                    let wall = x.abs() == 2 || z.abs() == 2 || y == 3;
+                    if y == 0 || wall {
+                        voxels.push(wool(x, y, z));
+                    }
+                }
+            }
+        }
+        voxels.push(heater(0, 0, 0, 500.0));
+        let hot = analysed(voxels.clone());
+        assert_eq!(hot.balloons.len(), 1);
+        assert_eq!(hot.balloons[0].capacity, 18);
+        assert_eq!(hot.balloons[0].target, 18.0);
+        // A heater that is off still has its balloon, asleep until it comes on.
+        voxels.pop();
+        voxels.push(heater(0, 0, 0, 0.0));
+        let mut cold = analysed(voxels);
+        assert_eq!(cold.balloons.len(), 1);
+        assert_eq!(cold.balloons[0].target, 0.0);
+        cold.advance(0.05);
+        assert!(cold.balloons.is_empty());
+        assert!(cold.set_heater_outputs(&[(([0, 0, 0]), 500.0)]));
+        assert_eq!(cold.balloons.len(), 1);
+        assert_eq!(cold.balloons[0].target, 18.0);
+        assert!(!cold.set_heater_outputs(&[(([0, 0, 0]), 500.0)]));
+    }
+
+    #[test]
     fn a_hole_in_the_roof_leaks_the_whole_balloon() {
         let mut first = analysed(heated_shell());
         first.balloons[0].fill = 26.0;
@@ -1324,7 +1607,9 @@ mod tests {
         let mut leaking = second;
         assert_eq!(leaking.balloons.len(), 1);
         assert_eq!(leaking.balloons[0].capacity, 0);
-        assert!((leaking.balloons[0].fill - 26.0).abs() < 1.0e-4);
+        // The gust costs a cubic metre of the gas.
+        assert!((leaking.balloons[0].fill - 25.0).abs() < 1.0e-4);
+        assert_eq!(leaking.take_leaks().len(), 1);
         for _ in 0..180 {
             leaking.advance(0.05);
         }
