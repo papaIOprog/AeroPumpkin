@@ -16,6 +16,7 @@ pub mod physics_staff;
 pub mod portable_engine;
 pub mod sensor;
 pub mod spring;
+pub mod throttle_lever;
 
 use std::sync::Arc;
 
@@ -60,6 +61,7 @@ pub fn register_blocks(blocks: &mut crate::block::registry::BlockRegistry) {
     blocks.register(handle::HandleBlock);
     blocks.register(directional_gearshift::DirectionalGearshiftBlock);
     blocks.register(portable_engine::PortableEngineBlock);
+    blocks.register(throttle_lever::ThrottleLeverBlock);
     blocks.register(magnet::RedstoneMagnetBlock);
     blocks.register(sensor::AltitudeSensorBlock);
     blocks.register(sensor::GimbalSensorBlock);
@@ -86,6 +88,9 @@ pub(crate) fn create_block_entity(
         portable_engine::ENTITY => Some(Arc::new(portable_engine::PortableEngineBlockEntity::new(
             position,
         ))),
+        throttle_lever::ENTITY => Some(Arc::new(throttle_lever::ThrottleLeverBlockEntity::new(
+            position,
+        ))),
         sensor::ALTITUDE => Some(Arc::new(sensor::AltitudeSensorBlockEntity::new(position))),
         sensor::VELOCITY => Some(Arc::new(sensor::VelocitySensorBlockEntity::new(position))),
         sensor::GIMBAL => Some(Arc::new(sensor::GimbalSensorBlockEntity::new(position))),
@@ -108,6 +113,9 @@ pub(crate) fn block_entity_from_nbt(
         )),
         portable_engine::ENTITY => Some(Arc::new(
             <portable_engine::PortableEngineBlockEntity as BlockEntity>::from_nbt(nbt, position),
+        )),
+        throttle_lever::ENTITY => Some(Arc::new(
+            <throttle_lever::ThrottleLeverBlockEntity as BlockEntity>::from_nbt(nbt, position),
         )),
         sensor::ALTITUDE => Some(Arc::new(
             <sensor::AltitudeSensorBlockEntity as BlockEntity>::from_nbt(nbt, position),
