@@ -366,7 +366,8 @@ impl KineticBlockEntity {
             | Relay::Plain
             | Relay::Clutch
             | Relay::Gearshift
-            | Relay::Gearbox => {}
+            | Relay::Gearbox
+            | Relay::DirectionalGearshift => {}
         }
     }
 
@@ -614,7 +615,11 @@ impl KineticBlockEntity {
                     .collect();
                 nbt.put_list("Instructions", list);
             }
-            Relay::Plain | Relay::Clutch | Relay::Gearshift | Relay::Gearbox => {}
+            Relay::Plain
+            | Relay::Clutch
+            | Relay::Gearshift
+            | Relay::Gearbox
+            | Relay::DirectionalGearshift => {}
         }
     }
 
@@ -654,7 +659,11 @@ impl KineticBlockEntity {
                         .collect();
                 }
             }
-            Relay::Plain | Relay::Clutch | Relay::Gearshift | Relay::Gearbox => {}
+            Relay::Plain
+            | Relay::Clutch
+            | Relay::Gearshift
+            | Relay::Gearbox
+            | Relay::DirectionalGearshift => {}
         }
     }
 

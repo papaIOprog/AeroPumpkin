@@ -245,7 +245,8 @@ fn rotation_of_state(block: &Block, state: BlockStateId) -> Option<Rotation> {
         | "create:mechanical_piston"
         | "create:sticky_mechanical_piston"
         | "create:gantry_carriage"
-        | "create:fluid_valve" => {
+        | "create:fluid_valve"
+        | "simulated:directional_gearshift" => {
             plain(axis_across(facing?, along_first(state)), Shafts::AlongAxis)
         }
         _ => return None,

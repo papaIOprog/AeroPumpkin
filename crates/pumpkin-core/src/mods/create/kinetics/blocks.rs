@@ -171,6 +171,14 @@ fn relay_of(kind: &str) -> Option<(&'static str, Relay)> {
         relays::SPEEDOMETER => (relays::SPEEDOMETER, Relay::SpeedGauge),
         relays::STRESSOMETER => (relays::STRESSOMETER, Relay::StressGauge),
         relays::SEQUENCED_GEARSHIFT => (relays::SEQUENCED_GEARSHIFT, Relay::Sequencer),
+        crate::mods::simulated::directional_gearshift::ENTITY => (
+            crate::mods::simulated::directional_gearshift::ENTITY,
+            Relay::DirectionalGearshift,
+        ),
+        // Aeronautics' envelope-encased shafts are encased shafts under their own names.
+        _ if crate::mods::aeronautics::envelope::is_encased_shaft(kind) => {
+            (Block::from_registry_key(kind)?.name, Relay::Plain)
+        }
         _ => return None,
     })
 }
@@ -335,6 +343,9 @@ pub(super) enum Relay {
     StressGauge,
     /// `SequencedGearshiftBlockEntity`: a programme of steps on redstone.
     Sequencer,
+    /// Simulated's `DirectionalGearshiftBlockEntity`: its two sides choose
+    /// whether the far half turns with the source or against it.
+    DirectionalGearshift,
 }
 
 /// A shaft's, a cogwheel's or a relay's block entity: Create's
@@ -428,7 +439,11 @@ impl KineticEntity for KineticBlockEntity {
     fn halves(&self) -> bool {
         matches!(
             self.relay,
-            Relay::Clutch | Relay::Gearshift | Relay::Gearbox | Relay::Sequencer
+            Relay::Clutch
+                | Relay::Gearshift
+                | Relay::Gearbox
+                | Relay::Sequencer
+                | Relay::DirectionalGearshift
         )
     }
 
@@ -479,6 +494,21 @@ impl KineticEntity for KineticBlockEntity {
                     1.0
                 } else {
                     self.sequencer_modifier()
+                }
+            }
+            // Simulated's `DirectionalGearshiftBlockEntity`: the half the
+            // source turns passes it on, the far half by the sides' power.
+            Relay::DirectionalGearshift => {
+                if face == source {
+                    1.0
+                } else {
+                    let state = world.get_block_state_id(&self.position);
+                    let powered = |name: &str| mods::state_prop(state, name) == Some("true");
+                    match (powered("left_powered"), powered("right_powered")) {
+                        (true, false) => 1.0,
+                        (false, true) => -1.0,
+                        _ => 0.0,
+                    }
                 }
             }
             Relay::Plain

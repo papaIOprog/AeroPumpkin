@@ -7,6 +7,7 @@
 //! clients, inert here.
 
 pub mod directional_axis;
+pub mod directional_gearshift;
 pub mod handle;
 pub mod honey_glue;
 pub mod magnet;
@@ -56,6 +57,7 @@ pub const CONFIGURE_ALTITUDE_SENSOR: &str = "simulated:configure_altitude_sensor
 pub fn register_blocks(blocks: &mut crate::block::registry::BlockRegistry) {
     blocks.register(physics_assembler::PhysicsAssemblerBlock);
     blocks.register(handle::HandleBlock);
+    blocks.register(directional_gearshift::DirectionalGearshiftBlock);
     blocks.register(magnet::RedstoneMagnetBlock);
     blocks.register(sensor::AltitudeSensorBlock);
     blocks.register(sensor::GimbalSensorBlock);
