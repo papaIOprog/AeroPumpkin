@@ -4741,6 +4741,16 @@ impl World {
             )
     }
 
+    /// The centre of the block at `position` as Sable shows it: a sub-level's
+    /// block where its sub-level has it, any other where it lies.
+    #[must_use]
+    pub fn shown_position(&self, position: &BlockPos) -> Vector3<f64> {
+        let parked = position.0.to_f64() + Vector3::new(0.5, 0.5, 0.5);
+        self.lock_sublevels()
+            .parked_to_world(parked)
+            .unwrap_or(parked)
+    }
+
     /// `S:SimBlockEntityConfigurationPacket.handle`: whether the player's
     /// eyes are within `range`² of the bottom middle of the block at
     /// `position`, as they see it.

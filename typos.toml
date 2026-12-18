@@ -10,6 +10,8 @@ undescore = "undescore"
 replaceables = "replaceables"
 convertable = "convertable"
 # Create TrackShape.ND ("nd" = negative diagonal)
+# Simulated packet id `simulated:configure_modulating_linked_reciever`, as the mod spells it
+reciever = "reciever"
 nd = "nd"
 
 [default.extend-identifiers]

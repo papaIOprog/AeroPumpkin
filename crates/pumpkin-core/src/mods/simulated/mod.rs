@@ -11,6 +11,7 @@ pub mod directional_axis;
 pub mod directional_gearshift;
 pub mod handle;
 pub mod honey_glue;
+pub mod linked_receiver;
 pub mod magnet;
 pub mod physics_assembler;
 pub mod physics_staff;
@@ -69,6 +70,8 @@ pub fn register_blocks(blocks: &mut crate::block::registry::BlockRegistry) {
     blocks.register(steering_wheel::SteeringWheelBlock);
     blocks.register(redstone::RedstoneInductorBlock);
     blocks.register(redstone::RedstoneAccumulatorBlock);
+    blocks.register(linked_receiver::DirectionalLinkedReceiverBlock);
+    blocks.register(linked_receiver::ModulatingLinkedReceiverBlock);
     blocks.register(magnet::RedstoneMagnetBlock);
     blocks.register(sensor::AltitudeSensorBlock);
     blocks.register(sensor::GimbalSensorBlock);
@@ -100,6 +103,12 @@ pub(crate) fn create_block_entity(
             position,
         ))),
         auger::ENTITY => Some(Arc::new(auger::AugerShaftBlockEntity::new(position))),
+        linked_receiver::DIRECTIONAL => Some(Arc::new(
+            linked_receiver::LinkedReceiverBlockEntity::new(linked_receiver::DIRECTIONAL, position),
+        )),
+        linked_receiver::MODULATING => Some(Arc::new(
+            linked_receiver::LinkedReceiverBlockEntity::new(linked_receiver::MODULATING, position),
+        )),
         redstone::INDUCTOR => Some(Arc::new(redstone::SimulatedDiodeBlockEntity::new(
             redstone::INDUCTOR,
             position,
@@ -140,6 +149,20 @@ pub(crate) fn block_entity_from_nbt(
         auger::ENTITY => Some(Arc::new(
             <auger::AugerShaftBlockEntity as BlockEntity>::from_nbt(nbt, position),
         )),
+        linked_receiver::DIRECTIONAL => {
+            Some(Arc::new(linked_receiver::LinkedReceiverBlockEntity::read(
+                linked_receiver::DIRECTIONAL,
+                nbt,
+                position,
+            )))
+        }
+        linked_receiver::MODULATING => {
+            Some(Arc::new(linked_receiver::LinkedReceiverBlockEntity::read(
+                linked_receiver::MODULATING,
+                nbt,
+                position,
+            )))
+        }
         redstone::INDUCTOR => Some(Arc::new(redstone::SimulatedDiodeBlockEntity::read(
             redstone::INDUCTOR,
             nbt,

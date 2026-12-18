@@ -68,7 +68,7 @@ pub const LINKED_CONTROLLER_USE_LECTERN: &str = "create:linked_controller_use_le
 
 /// `CLogistics.linkRange` default (256 blocks).
 const LINK_RANGE: f64 = 256.0;
-const LINK_RANGE_SQ: f64 = LINK_RANGE * LINK_RANGE;
+pub(in crate::mods) const LINK_RANGE_SQ: f64 = LINK_RANGE * LINK_RANGE;
 /// `LinkedControllerServerHandler.TIMEOUT` (ticks).
 const MANUAL_TIMEOUT: i32 = 30;
 /// 6 buttons x 2 frequency slots.
@@ -217,24 +217,16 @@ pub fn update_network(world: &Arc<World>, freq: FrequencyPair) {
     });
 
     // Gather live transmitter powers and prune dead entries.
-    let mut live_tx: Vec<(BlockPos, i32)> = Vec::new();
-    let mut dead_tx: Vec<BlockPos> = Vec::new();
-    for pos in tx_positions {
-        if let Some(link) = link_at(world, &pos)
-            && link.is_transmitter()
-            && link.frequency_pair() == freq
-        {
-            live_tx.push((pos, link.transmitted_strength()));
-        } else {
-            dead_tx.push(pos);
-        }
-    }
-    for pos in manual_positions {
-        live_tx.push((pos, 15));
-    }
+    let (live_tx, dead_tx) = live_transmitters_in(world, freq, tx_positions, manual_positions);
 
     let mut dead_rx: Vec<BlockPos> = Vec::new();
     for rx_pos in rx_positions {
+        // Simulated's linked receivers read the transmitters themselves,
+        // each tick, by their angle or distance; they only need to stay
+        // on the network.
+        if crate::mods::simulated::linked_receiver::receiver_at(world, &rx_pos).is_some() {
+            continue;
+        }
         let Some(link) = link_at(world, &rx_pos) else {
             dead_rx.push(rx_pos);
             continue;
@@ -265,6 +257,65 @@ pub fn update_network(world: &Arc<World>, freq: FrequencyPair) {
             }
         });
     }
+}
+
+/// The transmitters of `freq` that stand and give a signal, with their
+/// strength: the registered ones among `tx_positions`, and the handheld
+/// controllers pressed; those gone are `dead`.
+fn live_transmitters_in(
+    world: &Arc<World>,
+    freq: FrequencyPair,
+    tx_positions: Vec<BlockPos>,
+    manual_positions: Vec<BlockPos>,
+) -> (Vec<(BlockPos, i32)>, Vec<BlockPos>) {
+    let mut live_tx: Vec<(BlockPos, i32)> = Vec::new();
+    let mut dead_tx: Vec<BlockPos> = Vec::new();
+    for pos in tx_positions {
+        if let Some(link) = link_at(world, &pos)
+            && link.is_transmitter()
+            && link.frequency_pair() == freq
+        {
+            live_tx.push((pos, link.transmitted_strength()));
+        } else {
+            dead_tx.push(pos);
+        }
+    }
+    for pos in manual_positions {
+        live_tx.push((pos, 15));
+    }
+    (live_tx, dead_tx)
+}
+
+/// The transmitters on `freq` in this dimension that give a signal now,
+/// with their strength.
+pub(in crate::mods) fn live_transmitters(
+    world: &Arc<World>,
+    freq: FrequencyPair,
+) -> Vec<(BlockPos, i32)> {
+    let (tx_positions, manual_positions) = with_network(world, |net| {
+        let tx = net.transmitters.get(&freq).cloned().unwrap_or_default();
+        let mut manual = Vec::new();
+        for entries in net.manual.values() {
+            for e in entries {
+                if e.freq == freq && e.ticks_left > 0 {
+                    manual.push(e.pos);
+                }
+            }
+        }
+        (tx, manual)
+    });
+    live_transmitters_in(world, freq, tx_positions, manual_positions).0
+}
+
+/// A receiver that is not a redstone link joins `freq`'s network.
+pub(in crate::mods) fn register_receiver(world: &World, freq: FrequencyPair, pos: BlockPos) {
+    register_link(world, freq, pos, false);
+}
+
+/// A link or receiver leaves `freq`, which then settles again.
+pub(in crate::mods) fn leave_frequency(world: &Arc<World>, freq: FrequencyPair, pos: BlockPos) {
+    unregister_link(world, freq, pos);
+    update_network(world, freq);
 }
 
 /// Ticks manual handheld/lectern linked controller timeouts once per world tick.
