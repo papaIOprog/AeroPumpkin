@@ -96,6 +96,7 @@ pub fn register_items(items: &mut ItemRegistry) {
     schematics::register_components();
     trains::register_components();
     items.register(super_glue::SuperGlueItem);
+    items.register(wrench::WrenchItem);
     items.register(kinetics::belt::BeltConnectorItem);
     items.register(kinetics::blocks::CogwheelItem::<false>);
     items.register(kinetics::blocks::CogwheelItem::<true>);

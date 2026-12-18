@@ -6,17 +6,20 @@
 use std::sync::Arc;
 
 use pumpkin_data::block_properties::Axis;
+use pumpkin_data::data_component_impl::EquipmentSlot;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::sound::SoundCategory;
 use pumpkin_data::{Block, BlockDirection, BlockStateId, mods};
 use pumpkin_inventory::screen_handler::offer_or_drop_stack;
 use pumpkin_util::math::position::BlockPos;
+use pumpkin_util::math::vector3::Vector3;
 use pumpkin_world::world::BlockFlags;
 
 use crate::block::registry::BlockActionResult;
 use crate::block::{UseWithItemArgs, block_drops};
 use crate::entity::EntityBase;
 use crate::entity::player::Player;
+use crate::item::{ItemBehaviour, ItemMetadata};
 use crate::mods::glue::play_named_sound;
 use crate::mods::is_item;
 use crate::mods::simulated::directional_axis::{direction_name, facing};
@@ -30,6 +33,60 @@ pub const WRENCH: &str = "create:wrench";
 #[must_use]
 pub fn is_wrench(stack: &ItemStack) -> bool {
     is_item(stack, WRENCH)
+}
+
+/// Create's `WrenchItem`.
+///
+/// A wrenchable block's wrench handling runs from the item, so it also runs
+/// where vanilla keeps the block's own use from a sneaking player with
+/// something in hand (`ServerPlayerGameMode.useItemOn`).
+pub struct WrenchItem;
+
+impl ItemMetadata for WrenchItem {
+    fn ids() -> Box<[u16]> {
+        crate::mods::ported_items("create", &[WRENCH])
+    }
+}
+
+impl ItemBehaviour for WrenchItem {
+    fn use_on_block(
+        &self,
+        item: &mut ItemStack,
+        player: &Player,
+        location: BlockPos,
+        face: BlockDirection,
+        cursor_pos: Vector3<f32>,
+        block: &Block,
+        server: &crate::server::Server,
+    ) -> BlockActionResult {
+        // Only a sneaking player's use comes this far: anyone else's turned
+        // the block through its own use already.
+        if !player.get_entity().is_sneaking() {
+            return BlockActionResult::PassToDefaultBlockAction;
+        }
+        let world = player.world();
+        let Some(player) = world.get_player_by_uuid(player.gameprofile.id) else {
+            return BlockActionResult::PassToDefaultBlockAction;
+        };
+        let hit = crate::block::BlockHitResult {
+            face: &face,
+            cursor_pos: &cursor_pos,
+        };
+        world.block_registry.use_with_item(
+            block,
+            &player,
+            &location,
+            &hit,
+            item,
+            &EquipmentSlot::MAIN_HAND,
+            server,
+            &world,
+        )
+    }
+
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
 }
 
 /// `C:WrenchItem.useOn` on a block with an `onWrenched` of its own.
