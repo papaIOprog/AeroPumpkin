@@ -201,6 +201,11 @@ fn rotation_of_state(block: &Block, state: BlockStateId) -> Option<Rotation> {
             },
         ),
         "create:belt" => plain(super::belt::axis(state), Shafts::Belt),
+        // Simulated's `PortableEngineBlock`, a `HorizontalKineticBlock`: a
+        // shaft on the face it looks at.
+        name if crate::mods::simulated::portable_engine::is_engine(name) => {
+            plain(facing?.to_axis(), Shafts::Towards)
+        }
         // `TurntableBlock`: about Y, turned from below.
         "create:turntable" => plain(Axis::Y, Shafts::Down),
         // `ArmBlock`: about Y, driven through its small cogwheel base.

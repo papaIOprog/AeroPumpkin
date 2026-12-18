@@ -13,6 +13,7 @@ pub mod honey_glue;
 pub mod magnet;
 pub mod physics_assembler;
 pub mod physics_staff;
+pub mod portable_engine;
 pub mod sensor;
 pub mod spring;
 
@@ -58,6 +59,7 @@ pub fn register_blocks(blocks: &mut crate::block::registry::BlockRegistry) {
     blocks.register(physics_assembler::PhysicsAssemblerBlock);
     blocks.register(handle::HandleBlock);
     blocks.register(directional_gearshift::DirectionalGearshiftBlock);
+    blocks.register(portable_engine::PortableEngineBlock);
     blocks.register(magnet::RedstoneMagnetBlock);
     blocks.register(sensor::AltitudeSensorBlock);
     blocks.register(sensor::GimbalSensorBlock);
@@ -81,6 +83,9 @@ pub(crate) fn create_block_entity(
     match kind {
         spring::ENTITY => Some(Arc::new(spring::SpringBlockEntity::new(position))),
         magnet::ENTITY => Some(Arc::new(magnet::RedstoneMagnetBlockEntity::new(position))),
+        portable_engine::ENTITY => Some(Arc::new(portable_engine::PortableEngineBlockEntity::new(
+            position,
+        ))),
         sensor::ALTITUDE => Some(Arc::new(sensor::AltitudeSensorBlockEntity::new(position))),
         sensor::VELOCITY => Some(Arc::new(sensor::VelocitySensorBlockEntity::new(position))),
         sensor::GIMBAL => Some(Arc::new(sensor::GimbalSensorBlockEntity::new(position))),
@@ -100,6 +105,9 @@ pub(crate) fn block_entity_from_nbt(
         )),
         magnet::ENTITY => Some(Arc::new(
             <magnet::RedstoneMagnetBlockEntity as BlockEntity>::from_nbt(nbt, position),
+        )),
+        portable_engine::ENTITY => Some(Arc::new(
+            <portable_engine::PortableEngineBlockEntity as BlockEntity>::from_nbt(nbt, position),
         )),
         sensor::ALTITUDE => Some(Arc::new(
             <sensor::AltitudeSensorBlockEntity as BlockEntity>::from_nbt(nbt, position),

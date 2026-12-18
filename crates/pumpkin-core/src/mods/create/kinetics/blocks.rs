@@ -570,7 +570,7 @@ pub(in crate::mods::create) fn set_bracket(
 }
 
 /// Which way a face points along its own axis.
-fn along(face: BlockDirection) -> i32 {
+pub(in crate::mods) fn along(face: BlockDirection) -> i32 {
     let offset = face.to_offset();
     match face.to_axis() {
         Axis::X => offset.x,
@@ -582,7 +582,7 @@ fn along(face: BlockDirection) -> i32 {
 /// `KineticBlockEntity.tick`'s own part, before the pass: the countdown to
 /// the next validation; whether the pass has something to do for the
 /// block.
-pub(in crate::mods::create) const fn count_down(data: &mut KineticData, reactivated: bool) -> bool {
+pub(in crate::mods) const fn count_down(data: &mut KineticData, reactivated: bool) -> bool {
     let look = data.update_speed || data.unjoined || data.network_dirty || reactivated;
     data.validation_countdown -= 1;
     if data.validation_countdown <= 0 {
@@ -882,7 +882,7 @@ pub(in crate::mods::create) fn directional_kinetic_on(args: &OnPlaceArgs<'_>) ->
 
 /// `DirectionalKineticBlock.getPreferredFacing`: the one side the shafts
 /// beside `position` face, when they all lie on one axis.
-pub(in crate::mods::create) fn preferred_facing(
+pub(in crate::mods) fn preferred_facing(
     world: &World,
     position: &BlockPos,
 ) -> Option<BlockDirection> {

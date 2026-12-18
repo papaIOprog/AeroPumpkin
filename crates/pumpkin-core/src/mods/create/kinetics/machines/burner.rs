@@ -59,6 +59,9 @@ const LAZY_TICK_RATE: i32 = 10;
 /// `CreateDataMaps.SUPERHEATED_BLAZE_BURNER_FUELS`, the pack's data map:
 /// its one fuel and the ticks it burns.
 const SUPERHEATED_FUEL: (&str, i32) = ("create:blaze_cake", 3200);
+/// Aeronautics' `neoforge:data_maps/item/furnace_fuels.json`: every
+/// envelope burns as long as a plank.
+const ENVELOPE_BURN_TIME: i32 = 100;
 /// `Iterate.horizontalDirections`.
 const HORIZONTAL: [BlockDirection; 4] = [
     BlockDirection::North,
@@ -311,15 +314,37 @@ fn is_low(remaining: i32) -> bool {
     f64::from(remaining) / f64::from(MAX_HEAT_CAPACITY) < 0.0125
 }
 
+/// `IItemExtension.getBurnTime(RecipeType.SMELTING)`: what a furnace burns
+/// `stack` for, in ticks. Aeronautics' `furnace_fuels` data map has the
+/// envelopes burn, which the dump does not carry.
+#[must_use]
+pub(in crate::mods) fn burn_time(stack: &ItemStack) -> i32 {
+    if crate::mods::aeronautics::envelope::colour_of(stack.item.registry_key).is_some() {
+        return ENVELOPE_BURN_TIME;
+    }
+    stack
+        .get_data_component::<CookingFuelImpl>()
+        .map_or(0, |fuel| i32::from(fuel.get_burn_ticks(false)))
+}
+
+/// The pack's `create:superheated_blaze_burner_fuels` data map: the ticks
+/// `stack` burns superheated, 0 for anything but its one fuel.
+#[must_use]
+pub(in crate::mods) fn superheated_burn_time(stack: &ItemStack) -> i32 {
+    if is_item(stack, SUPERHEATED_FUEL.0) {
+        SUPERHEATED_FUEL.1
+    } else {
+        0
+    }
+}
+
 /// `BlazeBurnerBlockEntity.tryUpdateFuel`'s lookup: the superheated fuel of
 /// the pack's data map, else what a furnace burns.
 fn fuel_of(stack: &ItemStack) -> (FuelType, i32) {
     if is_item(stack, SUPERHEATED_FUEL.0) {
         return (FuelType::Special, SUPERHEATED_FUEL.1);
     }
-    let burn_time = stack
-        .get_data_component::<CookingFuelImpl>()
-        .map_or(0, |fuel| i32::from(fuel.get_burn_ticks(false)));
+    let burn_time = burn_time(stack);
     if burn_time > 0 {
         (FuelType::Normal, burn_time)
     } else {

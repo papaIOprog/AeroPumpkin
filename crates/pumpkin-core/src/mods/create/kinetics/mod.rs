@@ -368,6 +368,11 @@ pub fn of(entity: &Arc<dyn BlockEntity>) -> Option<&dyn KineticEntity> {
     if let Some(belt) = any.downcast_ref::<belt::BeltBlockEntity>() {
         return Some(belt);
     }
+    if let Some(engine) =
+        any.downcast_ref::<crate::mods::simulated::portable_engine::PortableEngineBlockEntity>()
+    {
+        return Some(engine);
+    }
     if let Some(wheel) = any.downcast_ref::<crusher::CrushingWheelBlockEntity>() {
         return Some(wheel);
     }
@@ -854,7 +859,10 @@ fn validate_kinetics(world: &Arc<World>, entity: &Arc<dyn BlockEntity>) {
 }
 
 /// `GeneratingKineticBlockEntity.updateGeneratedRotation`.
-fn update_generated_rotation(world: &Arc<World>, entity: &Arc<dyn BlockEntity>) {
+pub(in crate::mods) fn update_generated_rotation(
+    world: &Arc<World>,
+    entity: &Arc<dyn BlockEntity>,
+) {
     let Some(kinetic) = of(entity) else {
         return;
     };

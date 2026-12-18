@@ -27,7 +27,7 @@ use crate::mods::create::wrench;
 use crate::world::World;
 
 /// The sixteen colours, in `DyeColor`'s order.
-const COLOURS: [&str; 16] = [
+pub(crate) const COLOURS: [&str; 16] = [
     "white",
     "orange",
     "magenta",
@@ -111,7 +111,7 @@ pub fn is_encased_shaft(name: &str) -> bool {
 
 /// `SimItemService.getDyeColor` for the dyes of the pack: the colour of the
 /// dye `stack` holds, if it is one.
-fn dye_colour(stack: &ItemStack) -> Option<&'static str> {
+pub(crate) fn dye_colour(stack: &ItemStack) -> Option<&'static str> {
     let path = stack
         .item
         .registry_key
