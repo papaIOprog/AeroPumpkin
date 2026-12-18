@@ -6,6 +6,7 @@
 //! Simulated's other content is what the profile makes of it: real to the
 //! clients, inert here.
 
+pub mod auger;
 pub mod directional_axis;
 pub mod directional_gearshift;
 pub mod handle;
@@ -62,6 +63,7 @@ pub fn register_blocks(blocks: &mut crate::block::registry::BlockRegistry) {
     blocks.register(directional_gearshift::DirectionalGearshiftBlock);
     blocks.register(portable_engine::PortableEngineBlock);
     blocks.register(throttle_lever::ThrottleLeverBlock);
+    blocks.register(auger::AugerShaftBlock);
     blocks.register(magnet::RedstoneMagnetBlock);
     blocks.register(sensor::AltitudeSensorBlock);
     blocks.register(sensor::GimbalSensorBlock);
@@ -71,6 +73,7 @@ pub fn register_blocks(blocks: &mut crate::block::registry::BlockRegistry) {
 
 /// Registers the behaviours of Simulated's items.
 pub fn register_items(items: &mut ItemRegistry) {
+    items.register(auger::AugerItem);
     items.register(honey_glue::HoneyGlueItem);
     items.register(physics_staff::PhysicsStaffItem);
     items.register(spring::SpringItem);
@@ -91,6 +94,7 @@ pub(crate) fn create_block_entity(
         throttle_lever::ENTITY => Some(Arc::new(throttle_lever::ThrottleLeverBlockEntity::new(
             position,
         ))),
+        auger::ENTITY => Some(Arc::new(auger::AugerShaftBlockEntity::new(position))),
         sensor::ALTITUDE => Some(Arc::new(sensor::AltitudeSensorBlockEntity::new(position))),
         sensor::VELOCITY => Some(Arc::new(sensor::VelocitySensorBlockEntity::new(position))),
         sensor::GIMBAL => Some(Arc::new(sensor::GimbalSensorBlockEntity::new(position))),
@@ -116,6 +120,9 @@ pub(crate) fn block_entity_from_nbt(
         )),
         throttle_lever::ENTITY => Some(Arc::new(
             <throttle_lever::ThrottleLeverBlockEntity as BlockEntity>::from_nbt(nbt, position),
+        )),
+        auger::ENTITY => Some(Arc::new(
+            <auger::AugerShaftBlockEntity as BlockEntity>::from_nbt(nbt, position),
         )),
         sensor::ALTITUDE => Some(Arc::new(
             <sensor::AltitudeSensorBlockEntity as BlockEntity>::from_nbt(nbt, position),

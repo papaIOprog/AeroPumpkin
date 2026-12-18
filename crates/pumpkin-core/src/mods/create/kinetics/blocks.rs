@@ -929,7 +929,7 @@ pub(in crate::mods::create) fn preferred_horizontal_facing(
     preferred
 }
 
-pub(super) const fn axis_name(axis: Axis) -> &'static str {
+pub(in crate::mods) const fn axis_name(axis: Axis) -> &'static str {
     match axis {
         Axis::X => "x",
         Axis::Y => "y",
@@ -1166,7 +1166,7 @@ fn hit_on_shaft(axis: Axis, cursor: Vector3<f32>) -> bool {
 
 /// `IPlacementHelper.orderedByDistance`: directions filtered by `keep`, sorted
 /// closest to `cursor` (relative to block centre) first.
-fn ordered_by_distance(
+pub(in crate::mods) fn ordered_by_distance(
     cursor: Vector3<f32>,
     keep: impl Fn(BlockDirection) -> bool,
 ) -> Vec<BlockDirection> {
@@ -1332,7 +1332,7 @@ impl<const LARGE: bool> ItemBehaviour for CogwheelItem<LARGE> {
 
 /// `IPlacementHelper.placeInWorld`: the block goes where a placement helper
 /// pointed, with its sound, and one leaves the hand unless in creative.
-pub(super) fn place_by_helper(
+pub(in crate::mods) fn place_by_helper(
     world: &Arc<World>,
     player: &Player,
     item: &mut ItemStack,
@@ -1364,7 +1364,7 @@ pub(super) fn place_by_helper(
 }
 
 /// `CEquipment.placementAssistRange`.
-const PLACEMENT_ASSIST_RANGE: i32 = 12;
+pub(in crate::mods) const PLACEMENT_ASSIST_RANGE: i32 = 12;
 
 /// Create's shaft item: a shaft in hand on a shaft goes on at the end of
 /// its line, as `ShaftBlock.PlacementHelper` on `PoleHelper` has it.

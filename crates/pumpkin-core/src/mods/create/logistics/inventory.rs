@@ -350,6 +350,13 @@ pub fn handler_at(world: &Arc<World>, position: &BlockPos) -> Option<Handler> {
     if let Some(belt_handler) = belt::segment_handler(world, position) {
         return Some(belt_handler);
     }
+    // Simulated's auger shaft: its slot, to a side; a cogwheel auger keeps
+    // its slot to itself.
+    if let Some(auger) =
+        downcast_block_entity::<crate::mods::simulated::auger::AugerShaftBlockEntity>(&entity)
+    {
+        return auger.item_handler(world);
+    }
     Arc::clone(&entity)
         .get_inventory()
         .map(|inventory| Arc::new(Container(inventory)) as Handler)
@@ -377,6 +384,7 @@ pub fn has_handler_at(world: &World, position: &BlockPos) -> bool {
         || downcast_block_entity::<super::tunnel::TunnelBlockEntity>(&entity).is_some()
         || downcast_block_entity::<super::postbox::PostboxBlockEntity>(&entity).is_some()
         || downcast_block_entity::<crate::mods::create::fluids::processing::ItemDrainBlockEntity>(&entity).is_some()
+        || downcast_block_entity::<crate::mods::simulated::auger::AugerShaftBlockEntity>(&entity).is_some()
         || entity.get_inventory().is_some()
 }
 

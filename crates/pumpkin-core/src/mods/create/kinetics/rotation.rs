@@ -123,8 +123,11 @@ pub fn rotation(block: &Block, state: BlockStateId) -> Option<Rotation> {
         | "create:encased_chain_drive"
         | "create:adjustable_chain_gearshift"
         | "create:rotation_speed_controller"
-        | "create:rope_pulley" => (Shafts::AlongAxis, Cog::None),
-        "create:cogwheel" => (Shafts::AlongAxis, Cog::Small),
+        | "create:rope_pulley"
+        // Simulated's `AugerShaftBlock`, a `RotatedPillarKineticBlock`.
+        | "simulated:auger_shaft" => (Shafts::AlongAxis, Cog::None),
+        // The `AugerCogBlock` on it is a small cogwheel.
+        "create:cogwheel" | "simulated:auger_cog" => (Shafts::AlongAxis, Cog::Small),
         "create:large_cogwheel" => (Shafts::AlongAxis, Cog::Large),
         "create:andesite_encased_cogwheel" | "create:brass_encased_cogwheel" => {
             (Shafts::EncasedCog, Cog::Small)

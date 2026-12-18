@@ -993,7 +993,11 @@ fn unwrap_encased(args: &UseWithItemArgs<'_>) -> BlockActionResult {
 }
 
 /// `LevelEvent.PARTICLES_DESTROY_BLOCK` for the block that goes.
-fn destroy_particles(world: &Arc<World>, position: &BlockPos, state: BlockStateId) {
+pub(in crate::mods) fn destroy_particles(
+    world: &Arc<World>,
+    position: &BlockPos,
+    state: BlockStateId,
+) {
     let packet = CLevelEvent {
         event: PARTICLES_DESTROY_BLOCK,
         location: *position,
