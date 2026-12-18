@@ -102,12 +102,7 @@ A contraption entity is saved in Create's own NBT, with its blocks, their block 
 | `portable_fluid_interface` | stalls moving contraptions within 1–2 blocks of an unpowered facing stationary PFI and exposes `PfiFluidHandler` to pipes and pumps (`psiTimeout`, comparator output) | partial | mounted fluid storage on contraptions |
 | `*_seat` | a click seats the player, or the mob they lead on a leash, on a `create:seat` entity until they sneak; a mob that can sit lands sitting, a dye recolours the seat; on a moving contraption transfers existing riders onto the contraption, seats clicks via `create:contraption_interact`, syncs `create:contraption_seat_mapping`, auto-dismounts into solid blocks and re-seats on disassembly | ported | |
 
-Aeronautics' propellers are not `create:` blocks and are not counted above; they are tracked here because the propeller bearing is a bearing. They live in `contraption/propeller.rs`, and their physics is handed to the sub-level they stand on by `world/sublevel/propeller.rs`. The physics constants are Aeronautics' server config defaults.
-
-| Blocks | What it does | Status | Needs |
-|:--|:--|:--|:--|
-| `aeronautics:wooden_propeller`, `andesite_propeller`, `smart_propeller` | turned from behind (the smart one from the floor or the ceiling it hangs from), spool towards `speed × 3/10` degrees a tick and push their sub-level back along the way they face, by `1.0 × speed × 10/3` less what its own motion through the air takes and by the air pressure; their airflow pushes entities standing in it, sneaking players less; a wrench on the blades flips `reversed`; the smart one swivels with its sub-level's tilt | ported | |
-| `aeronautics:propeller_bearing`, `gyroscopic_propeller_bearing` | takes the sails in front of it, glued or stuck as any contraption, into an `aeronautics:propeller_bearing_contraption` entity (2 sails or more) that turns the slower the more sails there are; thrust `sails^1.5 × speed × 10/3 × 0.2` along its facing, its airflow pushes entities; the value box picks the thrust direction; it stays assembled when its network stops, and an empty-hand click winds it down to where its sails look the same and places them back; the gyroscopic one turns its thrust with its sub-level's tilt, within 12 degrees, unless powered | ported | |
+Aeronautics' blocks are not `create:` blocks and are not counted above; they are tracked in [aeronautics-blocks.md](aeronautics-blocks.md).
 
 ## Item logistics
 
