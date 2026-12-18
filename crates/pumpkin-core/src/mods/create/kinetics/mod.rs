@@ -377,6 +377,11 @@ pub fn of(entity: &Arc<dyn BlockEntity>) -> Option<&dyn KineticEntity> {
     {
         return Some(auger);
     }
+    if let Some(wheel) =
+        any.downcast_ref::<crate::mods::simulated::steering_wheel::SteeringWheelBlockEntity>()
+    {
+        return Some(wheel);
+    }
     if let Some(wheel) = any.downcast_ref::<crusher::CrushingWheelBlockEntity>() {
         return Some(wheel);
     }

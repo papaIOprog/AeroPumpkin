@@ -4898,7 +4898,7 @@ const fn quarter_turn(at: &Vector3<i32>, axis: Axis) -> Vector3<i32> {
 }
 
 /// `NbtUtils.writeBlockState`.
-pub(in crate::mods::create) fn block_state_to_nbt(id: BlockStateId) -> NbtTag {
+pub(in crate::mods) fn block_state_to_nbt(id: BlockStateId) -> NbtTag {
     let block = Block::from_state_id(id);
     let mut comp = NbtCompound::new();
     let name = if block.name.contains(':') {
@@ -4928,7 +4928,7 @@ pub(in crate::mods::create) fn block_state_to_nbt(id: BlockStateId) -> NbtTag {
 
 /// `NbtUtils.readBlockState`: resolves `Name` and applies known valid
 /// `Properties` without panicking on partial, extra, or unknown keys.
-pub(in crate::mods::create) fn nbt_to_block_state(nbt: &NbtCompound) -> Option<BlockStateId> {
+pub(in crate::mods) fn nbt_to_block_state(nbt: &NbtCompound) -> Option<BlockStateId> {
     let name = nbt.get_string("Name")?;
     let block = Block::from_registry_key(name)
         .or_else(|| name.strip_prefix("minecraft:").and_then(Block::from_name))?;

@@ -17,6 +17,7 @@ pub mod physics_staff;
 pub mod portable_engine;
 pub mod sensor;
 pub mod spring;
+pub mod steering_wheel;
 pub mod throttle_lever;
 
 use std::sync::Arc;
@@ -64,6 +65,7 @@ pub fn register_blocks(blocks: &mut crate::block::registry::BlockRegistry) {
     blocks.register(portable_engine::PortableEngineBlock);
     blocks.register(throttle_lever::ThrottleLeverBlock);
     blocks.register(auger::AugerShaftBlock);
+    blocks.register(steering_wheel::SteeringWheelBlock);
     blocks.register(magnet::RedstoneMagnetBlock);
     blocks.register(sensor::AltitudeSensorBlock);
     blocks.register(sensor::GimbalSensorBlock);
@@ -95,6 +97,9 @@ pub(crate) fn create_block_entity(
             position,
         ))),
         auger::ENTITY => Some(Arc::new(auger::AugerShaftBlockEntity::new(position))),
+        steering_wheel::ENTITY => Some(Arc::new(steering_wheel::SteeringWheelBlockEntity::new(
+            position,
+        ))),
         sensor::ALTITUDE => Some(Arc::new(sensor::AltitudeSensorBlockEntity::new(position))),
         sensor::VELOCITY => Some(Arc::new(sensor::VelocitySensorBlockEntity::new(position))),
         sensor::GIMBAL => Some(Arc::new(sensor::GimbalSensorBlockEntity::new(position))),
@@ -123,6 +128,9 @@ pub(crate) fn block_entity_from_nbt(
         )),
         auger::ENTITY => Some(Arc::new(
             <auger::AugerShaftBlockEntity as BlockEntity>::from_nbt(nbt, position),
+        )),
+        steering_wheel::ENTITY => Some(Arc::new(
+            <steering_wheel::SteeringWheelBlockEntity as BlockEntity>::from_nbt(nbt, position),
         )),
         sensor::ALTITUDE => Some(Arc::new(
             <sensor::AltitudeSensorBlockEntity as BlockEntity>::from_nbt(nbt, position),

@@ -334,7 +334,7 @@ const fn flag_name(value: bool) -> &'static str {
 
 /// Whether `stack` is in the item tag `tag`: the profile's for a mod's
 /// tag, the generated one for vanilla's.
-fn item_in_tag(stack: &ItemStack, tag: &str) -> bool {
+pub(in crate::mods) fn item_in_tag(stack: &ItemStack, tag: &str) -> bool {
     mods::item_has_tag(stack.item, tag)
         || pumpkin_data::tag::get_tag_ids(pumpkin_data::tag::RegistryKey::Item, tag)
             .is_some_and(|ids| ids.contains(&stack.item.id))

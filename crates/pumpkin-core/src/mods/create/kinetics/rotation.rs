@@ -211,6 +211,16 @@ fn rotation_of_state(block: &Block, state: BlockStateId) -> Option<Rotation> {
         }
         // `TurntableBlock`: about Y, turned from below.
         "create:turntable" => plain(Axis::Y, Shafts::Down),
+        // Simulated's `SteeringWheelBlock`: about Y, a shaft below it on the
+        // floor and above it on the ceiling.
+        "simulated:steering_wheel" => plain(
+            Axis::Y,
+            if state_prop(state, "on_floor") == Some("true") {
+                Shafts::Down
+            } else {
+                Shafts::Up
+            },
+        ),
         // `ArmBlock`: about Y, driven through its small cogwheel base.
         "create:mechanical_arm" | "create:mechanical_mixer" => Rotation {
             axis: Axis::Y,
