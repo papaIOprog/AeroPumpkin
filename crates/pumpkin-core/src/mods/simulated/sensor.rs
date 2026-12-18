@@ -134,13 +134,18 @@ impl BlockMetadata for AltitudeSensorBlock {
 impl BlockBehaviour for AltitudeSensorBlock {
     /// `getStateForPlacement`: on the floor, unless the player clicked the
     /// underside of a block, then the ceiling, or a side, then the wall,
-    /// looking out of that side.
+    /// facing the way the player clicked.
     fn on_place(&self, args: OnPlaceArgs<'_>) -> BlockStateId {
         let mut facing = args.player.get_entity().get_horizontal_facing().opposite();
+        // `direction` is the way to the block the sensor goes against, the
+        // other way round from the face the player clicked.
         let face = match args.direction {
-            BlockDirection::Down => "ceiling",
+            BlockDirection::Up => "ceiling",
             direction if direction.is_horizontal() => {
-                facing = direction.to_horizontal_facing().unwrap_or(facing);
+                facing = direction
+                    .opposite()
+                    .to_horizontal_facing()
+                    .unwrap_or(facing);
                 "wall"
             }
             _ => "floor",
