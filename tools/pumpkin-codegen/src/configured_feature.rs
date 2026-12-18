@@ -1078,7 +1078,15 @@ fn value_to_block_state_provider(v: &Value) -> TokenStream {
         let state = value_to_block_state(v);
         return quote! { BlockStateProvider::Simple(SimpleStateProvider { state: #state }) };
     }
-    let type_str = v["type"].as_str().unwrap_or("");
+    // `DiskFeature` reads its `state_provider` with `RuleBasedBlockStateProvider.CODEC`,
+    // which carries no `type`.
+    let rule_based_without_type =
+        v.get("type").is_none() && (v.get("rules").is_some() || v.get("fallback").is_some());
+    let type_str = if rule_based_without_type {
+        "minecraft:rule_based_state_provider"
+    } else {
+        v["type"].as_str().unwrap_or("")
+    };
     match type_str {
         "minecraft:simple_state_provider" | "minecraft:simple" => {
             let state = if v["state"].is_null() {

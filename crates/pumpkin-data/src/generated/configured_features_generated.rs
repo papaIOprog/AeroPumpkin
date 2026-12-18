@@ -1495,8 +1495,11 @@ fn build_configured_features()
     map.insert(
         pumpkin_data::configured_feature::ConfiguredFeature::DiskClay,
         ConfiguredFeature::Disk(crate::generation::feature::features::disk::DiskFeature {
-            state_provider: BlockStateProvider::Simple(SimpleStateProvider {
-                state: pumpkin_data::Block::AIR.default_state,
+            state_provider: BlockStateProvider::Rule(RuleBasedBlockStateProvider {
+                fallback: Some(Box::new(BlockStateProvider::Simple(SimpleStateProvider {
+                    state: pumpkin_data::Block::CLAY.default_state,
+                }))),
+                rules: vec![],
             }),
             target: BlockPredicate::MatchingBlocks(MatchingBlocksBlockPredicate {
                 offset: OffsetBlocksBlockPredicate { offset: None },
@@ -1515,8 +1518,42 @@ fn build_configured_features()
     map.insert(
         pumpkin_data::configured_feature::ConfiguredFeature::DiskGrass,
         ConfiguredFeature::Disk(crate::generation::feature::features::disk::DiskFeature {
-            state_provider: BlockStateProvider::Simple(SimpleStateProvider {
-                state: pumpkin_data::Block::AIR.default_state,
+            state_provider: BlockStateProvider::Rule(RuleBasedBlockStateProvider {
+                fallback: Some(Box::new(BlockStateProvider::Simple(SimpleStateProvider {
+                    state: pumpkin_data::Block::DIRT.default_state,
+                }))),
+                rules: vec![BlockStateRule {
+                    if_true: BlockPredicate::Not(NotBlockPredicate {
+                        predicate: Box::new(BlockPredicate::AnyOf(AnyOfBlockPredicate {
+                            predicates: vec![
+                                BlockPredicate::Solid(SolidBlockPredicate {
+                                    offset: OffsetBlocksBlockPredicate {
+                                        offset: Some(Vector3::new(0i32, 1i32, 0i32)),
+                                    },
+                                }),
+                                BlockPredicate::MatchingFluids(MatchingFluidsBlockPredicate {
+                                    offset: OffsetBlocksBlockPredicate {
+                                        offset: Some(Vector3::new(0i32, 1i32, 0i32)),
+                                    },
+                                    fluids: MatchingBlocksWrapper::Single(
+                                        "minecraft:water".to_string(),
+                                    ),
+                                }),
+                            ],
+                        })),
+                    }),
+                    then: BlockStateProvider::Simple(SimpleStateProvider {
+                        state: {
+                            let mut props = std::collections::HashMap::new();
+                            props.insert("snowy".to_string(), "false".to_string());
+                            BlockStateCodec {
+                                name: &pumpkin_data::Block::GRASS_BLOCK,
+                                properties: Some(props),
+                            }
+                            .get_state()
+                        },
+                    }),
+                }],
             }),
             target: BlockPredicate::MatchingBlocks(MatchingBlocksBlockPredicate {
                 offset: OffsetBlocksBlockPredicate { offset: None },
@@ -1535,8 +1572,11 @@ fn build_configured_features()
     map.insert(
         pumpkin_data::configured_feature::ConfiguredFeature::DiskGravel,
         ConfiguredFeature::Disk(crate::generation::feature::features::disk::DiskFeature {
-            state_provider: BlockStateProvider::Simple(SimpleStateProvider {
-                state: pumpkin_data::Block::AIR.default_state,
+            state_provider: BlockStateProvider::Rule(RuleBasedBlockStateProvider {
+                fallback: Some(Box::new(BlockStateProvider::Simple(SimpleStateProvider {
+                    state: pumpkin_data::Block::GRAVEL.default_state,
+                }))),
+                rules: vec![],
             }),
             target: BlockPredicate::MatchingBlocks(MatchingBlocksBlockPredicate {
                 offset: OffsetBlocksBlockPredicate { offset: None },
@@ -1555,8 +1595,21 @@ fn build_configured_features()
     map.insert(
         pumpkin_data::configured_feature::ConfiguredFeature::DiskSand,
         ConfiguredFeature::Disk(crate::generation::feature::features::disk::DiskFeature {
-            state_provider: BlockStateProvider::Simple(SimpleStateProvider {
-                state: pumpkin_data::Block::AIR.default_state,
+            state_provider: BlockStateProvider::Rule(RuleBasedBlockStateProvider {
+                fallback: Some(Box::new(BlockStateProvider::Simple(SimpleStateProvider {
+                    state: pumpkin_data::Block::SAND.default_state,
+                }))),
+                rules: vec![BlockStateRule {
+                    if_true: BlockPredicate::MatchingBlocks(MatchingBlocksBlockPredicate {
+                        offset: OffsetBlocksBlockPredicate {
+                            offset: Some(Vector3::new(0i32, -1i32, 0i32)),
+                        },
+                        blocks: MatchingBlocksWrapper::Single("minecraft:air".to_string()),
+                    }),
+                    then: BlockStateProvider::Simple(SimpleStateProvider {
+                        state: pumpkin_data::Block::SANDSTONE.default_state,
+                    }),
+                }],
             }),
             target: BlockPredicate::MatchingBlocks(MatchingBlocksBlockPredicate {
                 offset: OffsetBlocksBlockPredicate { offset: None },
@@ -3032,8 +3085,11 @@ fn build_configured_features()
     map.insert(
         pumpkin_data::configured_feature::ConfiguredFeature::IcePatch,
         ConfiguredFeature::Disk(crate::generation::feature::features::disk::DiskFeature {
-            state_provider: BlockStateProvider::Simple(SimpleStateProvider {
-                state: pumpkin_data::Block::AIR.default_state,
+            state_provider: BlockStateProvider::Rule(RuleBasedBlockStateProvider {
+                fallback: Some(Box::new(BlockStateProvider::Simple(SimpleStateProvider {
+                    state: pumpkin_data::Block::PACKED_ICE.default_state,
+                }))),
+                rules: vec![],
             }),
             target: BlockPredicate::MatchingBlocks(MatchingBlocksBlockPredicate {
                 offset: OffsetBlocksBlockPredicate { offset: None },
