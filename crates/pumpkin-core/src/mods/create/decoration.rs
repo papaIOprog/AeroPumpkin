@@ -48,11 +48,11 @@ const PLACEMENT_ASSIST_RANGE: i32 = 12;
 // Property helpers for modded block states.
 // ---------------------------------------------------------------------------
 
-pub(super) fn flag(state: BlockStateId, name: &str) -> bool {
+pub(in crate::mods) fn flag(state: BlockStateId, name: &str) -> bool {
     mods::state_prop(state, name) == Some("true")
 }
 
-pub(super) fn set_flag(
+pub(in crate::mods) fn set_flag(
     block: &Block,
     state: BlockStateId,
     name: &str,
@@ -69,7 +69,7 @@ fn set_prop(block: &Block, state: BlockStateId, name: &str, way: &str) -> Option
     mods::state_with(block, &props).map(|next| next.id)
 }
 
-pub(super) fn set_props(
+pub(in crate::mods) fn set_props(
     block: &Block,
     state: BlockStateId,
     updates: &[(&str, &str)],
@@ -87,14 +87,14 @@ pub(super) fn set_props(
     mods::state_with(block, &props).map_or(state, |next| next.id)
 }
 
-pub(super) fn facing_of(state: BlockStateId) -> Option<BlockDirection> {
+pub(in crate::mods) fn facing_of(state: BlockStateId) -> Option<BlockDirection> {
     let name = mods::state_prop(state, "facing")?;
     BlockDirection::all()
         .into_iter()
         .find(|direction| direction_name(*direction) == name)
 }
 
-pub(super) const fn direction_name(direction: BlockDirection) -> &'static str {
+pub(in crate::mods) const fn direction_name(direction: BlockDirection) -> &'static str {
     match direction {
         BlockDirection::Up => "up",
         BlockDirection::Down => "down",
@@ -126,7 +126,7 @@ fn axis_prop(state: BlockStateId) -> Option<Axis> {
     mods::state_prop(state, "axis").and_then(axis_of)
 }
 
-pub(super) const fn bool_str(v: bool) -> &'static str {
+pub(in crate::mods) const fn bool_str(v: bool) -> &'static str {
     if v { "true" } else { "false" }
 }
 

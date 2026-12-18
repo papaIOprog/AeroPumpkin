@@ -59,13 +59,19 @@ pub fn facing(state: BlockStateId) -> Option<BlockDirection> {
     facing_of(state)
 }
 
-/// Whether `block` is one of Create's diodes, which vanilla's `DiodeBlock`
+/// Whether `block` is one of Create's or Simulated's diodes, which vanilla's `DiodeBlock`
 /// counts among its own for locking and priority.
 #[must_use]
 pub fn is_diode(block: &Block) -> bool {
     matches!(
         block.name,
-        PULSE_REPEATER | PULSE_EXTENDER | PULSE_TIMER | POWERED_LATCH | POWERED_TOGGLE_LATCH
+        PULSE_REPEATER
+            | PULSE_EXTENDER
+            | PULSE_TIMER
+            | POWERED_LATCH
+            | POWERED_TOGGLE_LATCH
+            | "simulated:redstone_inductor"
+            | "simulated:redstone_accumulator"
     )
 }
 
@@ -545,7 +551,7 @@ impl BlockBehaviour for RoseQuartzLampBlock {
 
 /// `DiodeBlock.getStateForPlacement`: the input is on the side the player
 /// stands on.
-fn diode_on_place(args: &OnPlaceArgs<'_>) -> BlockStateId {
+pub(in crate::mods) fn diode_on_place(args: &OnPlaceArgs<'_>) -> BlockStateId {
     let facing = args
         .player
         .get_entity()
@@ -560,14 +566,14 @@ fn diode_on_place(args: &OnPlaceArgs<'_>) -> BlockStateId {
 }
 
 /// `DiodeBlock.canSurvive`: on a block with a sturdy top.
-fn diode_survives(world: &dyn BlockAccessor, pos: &BlockPos) -> bool {
+pub(in crate::mods) fn diode_survives(world: &dyn BlockAccessor, pos: &BlockPos) -> bool {
     world
         .get_block_state(&pos.down())
         .is_side_solid(BlockDirection::Up)
 }
 
 /// `DiodeBlock.getInputSignal`: the signal behind the diode.
-fn input_signal(world: &World, pos: &BlockPos, state: BlockStateId) -> u8 {
+pub(in crate::mods) fn input_signal(world: &World, pos: &BlockPos, state: BlockStateId) -> u8 {
     let Some(facing) = facing_of(state) else {
         return 0;
     };
@@ -596,7 +602,12 @@ fn prioritizes(world: &World, pos: &BlockPos, state: BlockStateId) -> bool {
 
 /// `DiodeBlock.updateNeighborsInFront`: the block the diode gives its output
 /// to, and that block's other neighbours.
-fn update_target(world: &Arc<World>, pos: &BlockPos, state: BlockStateId, block: &Block) {
+pub(in crate::mods) fn update_target(
+    world: &Arc<World>,
+    pos: &BlockPos,
+    state: BlockStateId,
+    block: &Block,
+) {
     let Some(facing) = facing_of(state) else {
         return;
     };
@@ -613,7 +624,7 @@ fn set_diode_state(world: &Arc<World>, pos: &BlockPos, block: &Block, next: Bloc
 }
 
 /// `DiodeBlock.setPlacedBy`: a diode placed into a signal turns on.
-fn diode_set_placed_by(args: &PlayerPlacedArgs<'_>) {
+pub(in crate::mods) fn diode_set_placed_by(args: &PlayerPlacedArgs<'_>) {
     if input_signal(args.world, args.position, args.state_id) > 0 {
         args.world
             .schedule_block_tick(args.block, *args.position, 1, TickPriority::Normal);
@@ -621,7 +632,7 @@ fn diode_set_placed_by(args: &PlayerPlacedArgs<'_>) {
 }
 
 /// `DiodeBlock.onRemove`.
-fn diode_state_replaced(args: &OnStateReplacedArgs<'_>) {
+pub(in crate::mods) fn diode_state_replaced(args: &OnStateReplacedArgs<'_>) {
     if !args.moved && Block::from_state_id(args.old_state_id) != args.block {
         update_target(args.world, args.position, args.old_state_id, args.block);
     }
@@ -629,7 +640,7 @@ fn diode_state_replaced(args: &OnStateReplacedArgs<'_>) {
 
 /// `DiodeBlock.neighborChanged`: a diode that lost its floor drops; one whose
 /// input changed follows it after its delay.
-fn diode_neighbor_changed(
+pub(in crate::mods) fn diode_neighbor_changed(
     args: &OnNeighborUpdateArgs<'_>,
     check: impl FnOnce(&Arc<World>, &BlockPos, &Block, BlockStateId),
 ) {
@@ -647,7 +658,7 @@ fn diode_neighbor_changed(
 }
 
 /// `DiodeBlock.checkTickOnNeighbor`.
-fn check_tick_on_neighbor(
+pub(in crate::mods) fn check_tick_on_neighbor(
     world: &Arc<World>,
     pos: &BlockPos,
     block: &Block,
@@ -671,7 +682,7 @@ fn check_tick_on_neighbor(
 
 /// `DiodeBlock.tick`: the diode follows its input; one that turns on after
 /// its pulse ended turns off again `delay` ticks later.
-fn follow_input(args: &OnScheduledTickArgs<'_>, delay: u8) {
+pub(in crate::mods) fn follow_input(args: &OnScheduledTickArgs<'_>, delay: u8) {
     let (block, state) = args.world.get_block_and_state(args.position);
     let powered = flag(state.id, "powered");
     let should = input_signal(args.world, args.position, state.id) > 0;
@@ -695,7 +706,7 @@ const fn signal(on: bool) -> u8 {
 
 /// A diode's `getSignal`: the output when the reader is on the output side,
 /// opposite `facing`, and nothing anywhere else.
-fn output_towards(args: &GetRedstonePowerArgs<'_>, output: u8) -> u8 {
+pub(in crate::mods) fn output_towards(args: &GetRedstonePowerArgs<'_>, output: u8) -> u8 {
     if facing_of(args.state.id) == Some(args.direction) {
         output
     } else {

@@ -15,6 +15,7 @@ pub mod magnet;
 pub mod physics_assembler;
 pub mod physics_staff;
 pub mod portable_engine;
+pub mod redstone;
 pub mod sensor;
 pub mod spring;
 pub mod steering_wheel;
@@ -66,6 +67,8 @@ pub fn register_blocks(blocks: &mut crate::block::registry::BlockRegistry) {
     blocks.register(throttle_lever::ThrottleLeverBlock);
     blocks.register(auger::AugerShaftBlock);
     blocks.register(steering_wheel::SteeringWheelBlock);
+    blocks.register(redstone::RedstoneInductorBlock);
+    blocks.register(redstone::RedstoneAccumulatorBlock);
     blocks.register(magnet::RedstoneMagnetBlock);
     blocks.register(sensor::AltitudeSensorBlock);
     blocks.register(sensor::GimbalSensorBlock);
@@ -97,6 +100,14 @@ pub(crate) fn create_block_entity(
             position,
         ))),
         auger::ENTITY => Some(Arc::new(auger::AugerShaftBlockEntity::new(position))),
+        redstone::INDUCTOR => Some(Arc::new(redstone::SimulatedDiodeBlockEntity::new(
+            redstone::INDUCTOR,
+            position,
+        ))),
+        redstone::ACCUMULATOR => Some(Arc::new(redstone::SimulatedDiodeBlockEntity::new(
+            redstone::ACCUMULATOR,
+            position,
+        ))),
         steering_wheel::ENTITY => Some(Arc::new(steering_wheel::SteeringWheelBlockEntity::new(
             position,
         ))),
@@ -129,6 +140,16 @@ pub(crate) fn block_entity_from_nbt(
         auger::ENTITY => Some(Arc::new(
             <auger::AugerShaftBlockEntity as BlockEntity>::from_nbt(nbt, position),
         )),
+        redstone::INDUCTOR => Some(Arc::new(redstone::SimulatedDiodeBlockEntity::read(
+            redstone::INDUCTOR,
+            nbt,
+            position,
+        ))),
+        redstone::ACCUMULATOR => Some(Arc::new(redstone::SimulatedDiodeBlockEntity::read(
+            redstone::ACCUMULATOR,
+            nbt,
+            position,
+        ))),
         steering_wheel::ENTITY => Some(Arc::new(
             <steering_wheel::SteeringWheelBlockEntity as BlockEntity>::from_nbt(nbt, position),
         )),
