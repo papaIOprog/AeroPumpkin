@@ -324,6 +324,21 @@ use pumpkin_data::potion::Effect;
 const MAX_CACHED_SIGNATURES: u8 = 128; // Vanilla: 128
 const MAX_PREVIOUS_MESSAGES: u8 = 20; // Vanilla: 20
 
+/// `GlobalPos.CODEC` of a last death location: `{ dim, pos }`.
+fn death_location_tag(death: &DeathLocation) -> NbtCompound {
+    let mut location = NbtCompound::new();
+    location.put_string("dim", death.dimension.clone());
+    location.put(
+        "pos",
+        NbtTag::IntArray(vec![
+            death.position.0.x,
+            death.position.0.y,
+            death.position.0.z,
+        ]),
+    );
+    location
+}
+
 fn write_root_vehicle(nbt: &mut NbtCompound, uuid: Uuid) {
     let value = uuid.as_u128();
     let mut root_vehicle = NbtCompound::new();
@@ -400,6 +415,13 @@ pub enum PlayerWeather {
 pub enum SpamType {
     Chat,
     Command,
+}
+
+/// `GlobalPos`: the level, by its `minecraft:dimension` name, and the block.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeathLocation {
+    pub dimension: String,
+    pub position: BlockPos,
 }
 
 pub struct Player {
@@ -536,6 +558,8 @@ pub struct Player {
     pub seen_credits: AtomicBool,
     pub warden_spawn_tracker: std::sync::Mutex<WardenSpawnTracker>,
     pub score: AtomicI32,
+    /// `lastDeathLocation`, where the recovery compass points.
+    pub last_death_location: Mutex<Option<DeathLocation>>,
     pub spawn_extra_particles_on_fall: AtomicBool,
     /// Inbound packets waiting to be processed during player tick.
     pub inbound_packets: SegQueue<RawPacket>,
@@ -838,6 +862,7 @@ impl Player {
             seen_credits: AtomicBool::new(false),
             warden_spawn_tracker: std::sync::Mutex::new(WardenSpawnTracker::default()),
             score: AtomicI32::new(0),
+            last_death_location: Mutex::new(None),
             spawn_extra_particles_on_fall: AtomicBool::new(false),
             inbound_packets: SegQueue::new(),
         }
@@ -4469,6 +4494,18 @@ impl Player {
         self.living_entity.damage(self, amount, DamageType::GENERIC)
     }
 
+    /// `addAdditionalSaveData`: `LastDeathLocation`.
+    fn write_death_location(&self, nbt: &mut NbtCompound) {
+        if let Some(death) = self
+            .last_death_location
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+        {
+            nbt.put_compound("LastDeathLocation", death_location_tag(death));
+        }
+    }
+
     pub fn kill(&self) {
         use pumpkin_data::damage::DamageType;
         let health = self.living_entity.health.load();
@@ -7204,6 +7241,7 @@ impl EntityBase for Player {
         nbt.put_int("XpSeed", self.enchantment_seed.load(Ordering::Relaxed));
         nbt.put_int("Score", self.score.load(Ordering::Relaxed));
         nbt.put_short("SleepTimer", self.sleeping_since.load().unwrap_or(0) as i16);
+        self.write_death_location(nbt);
 
         nbt.put_int("playerGameType", self.gamemode.load() as i32);
         if let Some(previous_gamemode) = self.previous_gamemode.load() {
@@ -7329,6 +7367,21 @@ impl EntityBase for Player {
 
         self.score
             .store(nbt.get_int("Score").unwrap_or(0), Ordering::Relaxed);
+        *self
+            .last_death_location
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            nbt.get_compound("LastDeathLocation").and_then(|location| {
+                let dimension = location.get_string("dim")?;
+                let coords = location.get_int_array("pos")?;
+                let [x, y, z] = coords[..] else {
+                    return None;
+                };
+                Some(DeathLocation {
+                    dimension: dimension.to_owned(),
+                    position: BlockPos(Vector3::new(x, y, z)),
+                })
+            });
         if let Some(sleep_timer) = nbt.get_short("SleepTimer")
             && sleep_timer > 0
         {

@@ -15,6 +15,7 @@ pub mod laser;
 pub mod linked_receiver;
 pub mod magnet;
 pub mod nameplate;
+pub mod nav_table;
 pub mod physics_assembler;
 pub mod physics_staff;
 pub mod portable_engine;
@@ -78,6 +79,7 @@ pub fn register_blocks(blocks: &mut crate::block::registry::BlockRegistry) {
     blocks.register(laser::LaserPointerBlock);
     blocks.register(laser::LaserSensorBlock);
     blocks.register(laser::OpticalSensorBlock);
+    blocks.register(nav_table::NavTableBlock);
     blocks.register(magnet::RedstoneMagnetBlock);
     blocks.register(sensor::AltitudeSensorBlock);
     blocks.register(sensor::GimbalSensorBlock);
@@ -85,12 +87,14 @@ pub fn register_blocks(blocks: &mut crate::block::registry::BlockRegistry) {
     blocks.register(spring::SpringBlock);
 }
 
-/// Registers the behaviours of Simulated's items.
+/// Registers the behaviours of Simulated's items, and how the data
+/// components its items carry travel.
 pub fn register_items(items: &mut ItemRegistry) {
     items.register(auger::AugerItem);
     items.register(honey_glue::HoneyGlueItem);
     items.register(physics_staff::PhysicsStaffItem);
     items.register(spring::SpringItem);
+    nav_table::register_components();
 }
 
 /// The block entity of the mod's type `kind` (`namespace:path`) whose
@@ -122,6 +126,7 @@ pub(crate) fn create_block_entity(
             laser::OPTICAL,
             position,
         ))),
+        nav_table::ENTITY => Some(Arc::new(nav_table::NavTableBlockEntity::new(position))),
         linked_receiver::DIRECTIONAL => Some(Arc::new(
             linked_receiver::LinkedReceiverBlockEntity::new(linked_receiver::DIRECTIONAL, position),
         )),
@@ -182,6 +187,9 @@ pub(crate) fn block_entity_from_nbt(
             laser::OPTICAL,
             nbt,
             position,
+        ))),
+        nav_table::ENTITY => Some(Arc::new(nav_table::NavTableBlockEntity::read(
+            nbt, position,
         ))),
         nameplate::ENTITY => Some(Arc::new(
             <nameplate::NameplateBlockEntity as BlockEntity>::from_nbt(nbt, position),

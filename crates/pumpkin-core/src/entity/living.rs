@@ -2026,6 +2026,21 @@ impl LivingEntity {
                 return;
             }
 
+            // `Player.die` remembers where the player died, for the recovery compass.
+            if let Some(player) = dyn_self
+                .cast_any()
+                .downcast_ref::<crate::entity::player::Player>()
+            {
+                *player
+                    .last_death_location
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                    Some(crate::entity::player::DeathLocation {
+                        dimension: world.dimension.minecraft_name.to_owned(),
+                        position: self.entity.block_pos.load(),
+                    });
+            }
+
             self.update_death_stats(&*dyn_self, killer);
 
             // Plays the death sound

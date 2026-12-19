@@ -88,6 +88,10 @@ pub enum ModdedComponentCodec {
     IntBe,
     /// `UUIDUtil.CODEC` (`IntArray[4]`) with `UUIDUtil.STREAM_CODEC` (two `i64` BE, `create:toolbox_uuid`).
     Uuid,
+    /// `GlobalPos.CODEC` (`{ dim, pos }`) with `GlobalPos.STREAM_CODEC` (the
+    /// `minecraft:dimension` id as a varint, then a packed `BlockPos`;
+    /// `simulated:last_player_death_location`).
+    GlobalPos,
     /// `Vec3i.CODEC` (`IntArray[3]`) with `CatnipStreamCodecs.VEC3I` (three `i32` BE, `create:schematic_bounds`).
     Vec3i,
     /// `ClickToLinkData` (`create:click_to_link_data`): `{ selected_pos, selected_dim }` / `BlockPos + ResourceLocation`.
@@ -180,6 +184,14 @@ impl ModdedComponentCodec {
                     (lsb >> 32) as i32,
                     lsb as i32,
                 ]))
+            }
+            Self::GlobalPos => {
+                let id = from.get_var_int()?.0;
+                let pos = BlockPos::from_i64(from.get_i64_be()?);
+                let mut tag = NbtCompound::new();
+                tag.put_string("dim", dimension_name(id).to_owned());
+                tag.put("pos", NbtTag::IntArray(vec![pos.0.x, pos.0.y, pos.0.z]));
+                Ok(NbtTag::Compound(tag))
             }
             Self::Vec3i => {
                 let x = from.get_i32_be()?;
@@ -428,6 +440,27 @@ impl ModdedComponentCodec {
                 let lsb = (i64::from(c) << 32) | (i64::from(d) & 0xFFFF_FFFF);
                 to.write_i64_be(msb)?;
                 to.write_i64_be(lsb)
+            }
+            Self::GlobalPos => {
+                let NbtTag::Compound(tag) = value else {
+                    return Err(WritingError::Message(
+                        "A GlobalPos component holds a compound".into(),
+                    ));
+                };
+                let pos = tag
+                    .get_int_array("pos")
+                    .filter(|coords| coords.len() == 3)
+                    .ok_or_else(|| {
+                        WritingError::Message("A GlobalPos component holds a pos".into())
+                    })?;
+                let [x, y, z] = pos[..] else {
+                    return Err(WritingError::Message(
+                        "A GlobalPos component holds a pos".into(),
+                    ));
+                };
+                let id = dimension_id(tag.get_string("dim").unwrap_or("minecraft:overworld"));
+                to.put_var_int(&VarInt(id))?;
+                to.write_i64_be(BlockPos(Vector3::new(x, y, z)).as_long())
             }
             Self::Vec3i => {
                 let NbtTag::IntArray(coords) = value else {
@@ -860,6 +893,25 @@ fn lookup(name: &str) -> Option<ModdedComponentCodec> {
         .iter()
         .find(|(known, _)| *known == name)
         .map(|(_, codec)| *codec)
+}
+
+/// The name of the `minecraft:dimension` entry with the synced id `id`, as
+/// vanilla's three levels are registered.
+const fn dimension_name(id: i32) -> &'static str {
+    match id {
+        1 => "minecraft:the_nether",
+        2 => "minecraft:the_end",
+        _ => "minecraft:overworld",
+    }
+}
+
+/// The synced `minecraft:dimension` id of the level `name`.
+fn dimension_id(name: &str) -> i32 {
+    match name {
+        "minecraft:the_nether" => 1,
+        "minecraft:the_end" => 2,
+        _ => 0,
+    }
 }
 
 pub(crate) fn read(name: &str, from: &mut impl NetworkReadExt) -> Result<NbtTag, ReadingError> {
