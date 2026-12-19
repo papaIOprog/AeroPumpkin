@@ -142,6 +142,9 @@ struct DimensionNetwork {
     receivers: HashMap<FrequencyPair, Vec<BlockPos>>,
     /// Active handheld/lectern controller button presses per player UUID.
     manual: HashMap<Uuid, Vec<ManualEntry>>,
+    /// Simulated's typewriters with a key pressed on each frequency pair,
+    /// which transmit 15 from the typewriter until it is released.
+    typing: HashMap<FrequencyPair, Vec<BlockPos>>,
 }
 
 static NETWORKS: OnceLock<DashMap<String, Mutex<DimensionNetwork>>> = OnceLock::new();
@@ -202,22 +205,30 @@ fn unregister_link(world: &World, freq: FrequencyPair, pos: BlockPos) {
 
 /// Recomputes received power for every receiver on `freq` within 256 blocks.
 pub fn update_network(world: &Arc<World>, freq: FrequencyPair) {
-    let (tx_positions, rx_positions, manual_positions) = with_network(world, |net| {
-        let tx = net.transmitters.get(&freq).cloned().unwrap_or_default();
-        let rx = net.receivers.get(&freq).cloned().unwrap_or_default();
-        let mut manual = Vec::new();
-        for entries in net.manual.values() {
-            for e in entries {
-                if e.freq == freq && e.ticks_left > 0 {
-                    manual.push(e.pos);
+    let (tx_positions, rx_positions, manual_positions, typing_positions) =
+        with_network(world, |net| {
+            let tx = net.transmitters.get(&freq).cloned().unwrap_or_default();
+            let rx = net.receivers.get(&freq).cloned().unwrap_or_default();
+            let typing = net.typing.get(&freq).cloned().unwrap_or_default();
+            let mut manual = Vec::new();
+            for entries in net.manual.values() {
+                for e in entries {
+                    if e.freq == freq && e.ticks_left > 0 {
+                        manual.push(e.pos);
+                    }
                 }
             }
-        }
-        (tx, rx, manual)
-    });
+            (tx, rx, manual, typing)
+        });
 
     // Gather live transmitter powers and prune dead entries.
-    let (live_tx, dead_tx) = live_transmitters_in(world, freq, tx_positions, manual_positions);
+    let (live_tx, dead_tx) = live_transmitters_in(
+        world,
+        freq,
+        tx_positions,
+        manual_positions,
+        typing_positions,
+    );
 
     let mut dead_rx: Vec<BlockPos> = Vec::new();
     for rx_pos in rx_positions {
@@ -252,6 +263,9 @@ pub fn update_network(world: &Arc<World>, freq: FrequencyPair) {
             if let Some(list) = net.transmitters.get_mut(&freq) {
                 list.retain(|p| !dead_tx.contains(p));
             }
+            if let Some(list) = net.typing.get_mut(&freq) {
+                list.retain(|p| !dead_tx.contains(p));
+            }
             if let Some(list) = net.receivers.get_mut(&freq) {
                 list.retain(|p| !dead_rx.contains(p));
             }
@@ -260,13 +274,15 @@ pub fn update_network(world: &Arc<World>, freq: FrequencyPair) {
 }
 
 /// The transmitters of `freq` that stand and give a signal, with their
-/// strength: the registered ones among `tx_positions`, and the handheld
-/// controllers pressed; those gone are `dead`.
+/// strength: the registered ones among `tx_positions`, the handheld
+/// controllers pressed, and the typewriter keys pressed; those gone are
+/// `dead`.
 fn live_transmitters_in(
     world: &Arc<World>,
     freq: FrequencyPair,
     tx_positions: Vec<BlockPos>,
     manual_positions: Vec<BlockPos>,
+    typing_positions: Vec<BlockPos>,
 ) -> (Vec<(BlockPos, i32)>, Vec<BlockPos>) {
     let mut live_tx: Vec<(BlockPos, i32)> = Vec::new();
     let mut dead_tx: Vec<BlockPos> = Vec::new();
@@ -283,6 +299,13 @@ fn live_transmitters_in(
     for pos in manual_positions {
         live_tx.push((pos, 15));
     }
+    for pos in typing_positions {
+        if crate::mods::simulated::typewriter::typing_at(world, &pos, freq) {
+            live_tx.push((pos, 15));
+        } else {
+            dead_tx.push(pos);
+        }
+    }
     (live_tx, dead_tx)
 }
 
@@ -292,8 +315,9 @@ pub(in crate::mods) fn live_transmitters(
     world: &Arc<World>,
     freq: FrequencyPair,
 ) -> Vec<(BlockPos, i32)> {
-    let (tx_positions, manual_positions) = with_network(world, |net| {
+    let (tx_positions, manual_positions, typing_positions) = with_network(world, |net| {
         let tx = net.transmitters.get(&freq).cloned().unwrap_or_default();
+        let typing = net.typing.get(&freq).cloned().unwrap_or_default();
         let mut manual = Vec::new();
         for entries in net.manual.values() {
             for e in entries {
@@ -302,9 +326,37 @@ pub(in crate::mods) fn live_transmitters(
                 }
             }
         }
-        (tx, manual)
+        (tx, manual, typing)
     });
-    live_transmitters_in(world, freq, tx_positions, manual_positions).0
+    live_transmitters_in(
+        world,
+        freq,
+        tx_positions,
+        manual_positions,
+        typing_positions,
+    )
+    .0
+}
+
+/// A typewriter key on `freq` is pressed at `pos`, or let go: the network
+/// settles again.
+pub(in crate::mods) fn set_typing(
+    world: &Arc<World>,
+    freq: FrequencyPair,
+    pos: BlockPos,
+    active: bool,
+) {
+    with_network(world, |net| {
+        let list = net.typing.entry(freq).or_default();
+        if active {
+            if !list.contains(&pos) {
+                list.push(pos);
+            }
+        } else {
+            list.retain(|&p| p != pos);
+        }
+    });
+    update_network(world, freq);
 }
 
 /// A receiver that is not a redstone link joins `freq`'s network.

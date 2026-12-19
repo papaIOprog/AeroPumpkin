@@ -1381,6 +1381,16 @@ impl JavaClient {
                     crate::mods::simulated::nameplate::change_name(player, payload.data);
                 } else if channel_str == crate::mods::simulated::linked_receiver::CONFIGURE {
                     crate::mods::simulated::linked_receiver::configure(player, payload.data);
+                } else if channel_str == crate::mods::simulated::typewriter::KEY_INTERACTION {
+                    crate::mods::simulated::typewriter::key_interaction(player, payload.data);
+                } else if channel_str == crate::mods::simulated::typewriter::DISCONNECT {
+                    crate::mods::simulated::typewriter::disconnect(player, payload.data);
+                } else if channel_str == crate::mods::simulated::typewriter::SAVE {
+                    crate::mods::simulated::typewriter::save(player, payload.data);
+                } else if channel_str == crate::mods::simulated::typewriter::MODIFY_SLOTS {
+                    crate::mods::simulated::typewriter::modify_slots(player, payload.data);
+                } else if channel_str == crate::mods::simulated::typewriter::BIND_ITEM {
+                    crate::mods::simulated::typewriter::bind_item(player, payload.data);
                 } else if channel_str == crate::mods::simulated::steering_wheel::UPDATE {
                     crate::mods::simulated::steering_wheel::update(player, payload.data);
                 } else if channel_str == crate::mods::simulated::throttle_lever::SIGNAL {

@@ -355,14 +355,14 @@ impl BlockEntity for RedstoneRequesterBlockEntity {
 }
 
 /// Ghost slot inside `RedstoneRequesterMenu` / `FactoryPanelSetItemMenu`.
-pub(in crate::mods::create) struct GhostSlot {
+pub(in crate::mods) struct GhostSlot {
     inventory: Arc<dyn Inventory>,
     index: usize,
     id: AtomicU8,
 }
 
 impl GhostSlot {
-    pub(in crate::mods::create) const fn new(inventory: Arc<dyn Inventory>, index: usize) -> Self {
+    pub(in crate::mods) const fn new(inventory: Arc<dyn Inventory>, index: usize) -> Self {
         Self {
             inventory,
             index,

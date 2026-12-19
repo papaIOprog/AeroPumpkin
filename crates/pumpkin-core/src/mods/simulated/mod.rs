@@ -24,6 +24,7 @@ pub mod sensor;
 pub mod spring;
 pub mod steering_wheel;
 pub mod throttle_lever;
+pub mod typewriter;
 
 use std::sync::Arc;
 
@@ -80,6 +81,7 @@ pub fn register_blocks(blocks: &mut crate::block::registry::BlockRegistry) {
     blocks.register(laser::LaserSensorBlock);
     blocks.register(laser::OpticalSensorBlock);
     blocks.register(nav_table::NavTableBlock);
+    blocks.register(typewriter::LinkedTypewriterBlock);
     blocks.register(magnet::RedstoneMagnetBlock);
     blocks.register(sensor::AltitudeSensorBlock);
     blocks.register(sensor::GimbalSensorBlock);
@@ -127,6 +129,9 @@ pub(crate) fn create_block_entity(
             position,
         ))),
         nav_table::ENTITY => Some(Arc::new(nav_table::NavTableBlockEntity::new(position))),
+        typewriter::ENTITY => Some(Arc::new(typewriter::LinkedTypewriterBlockEntity::new(
+            position,
+        ))),
         linked_receiver::DIRECTIONAL => Some(Arc::new(
             linked_receiver::LinkedReceiverBlockEntity::new(linked_receiver::DIRECTIONAL, position),
         )),
@@ -189,6 +194,9 @@ pub(crate) fn block_entity_from_nbt(
             position,
         ))),
         nav_table::ENTITY => Some(Arc::new(nav_table::NavTableBlockEntity::read(
+            nbt, position,
+        ))),
+        typewriter::ENTITY => Some(Arc::new(typewriter::LinkedTypewriterBlockEntity::read(
             nbt, position,
         ))),
         nameplate::ENTITY => Some(Arc::new(
