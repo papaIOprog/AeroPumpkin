@@ -1188,7 +1188,7 @@ pub(in crate::mods) fn ordered_by_distance(
     dirs.into_iter().map(|(d, _)| d).collect()
 }
 
-fn is_replaceable(world: &World, pos: BlockPos) -> bool {
+pub(in crate::mods) fn is_replaceable(world: &World, pos: BlockPos) -> bool {
     let (_, state) = world.get_block_and_state(&pos);
     state.is_air() || state.replaceable()
 }

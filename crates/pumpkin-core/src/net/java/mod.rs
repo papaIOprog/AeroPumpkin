@@ -1377,6 +1377,8 @@ impl JavaClient {
                     crate::mods::aeronautics::levitite::crystallize_from_item(player, payload.data);
                 } else if channel_str == crate::mods::simulated::CONFIGURE_ALTITUDE_SENSOR {
                     crate::mods::simulated::sensor::configure_altitude(player, payload.data);
+                } else if channel_str == crate::mods::simulated::nameplate::CHANGE_NAME {
+                    crate::mods::simulated::nameplate::change_name(player, payload.data);
                 } else if channel_str == crate::mods::simulated::linked_receiver::CONFIGURE {
                     crate::mods::simulated::linked_receiver::configure(player, payload.data);
                 } else if channel_str == crate::mods::simulated::steering_wheel::UPDATE {
