@@ -11,6 +11,7 @@ pub mod directional_axis;
 pub mod directional_gearshift;
 pub mod handle;
 pub mod honey_glue;
+pub mod laser;
 pub mod linked_receiver;
 pub mod magnet;
 pub mod nameplate;
@@ -74,6 +75,9 @@ pub fn register_blocks(blocks: &mut crate::block::registry::BlockRegistry) {
     blocks.register(linked_receiver::DirectionalLinkedReceiverBlock);
     blocks.register(linked_receiver::ModulatingLinkedReceiverBlock);
     blocks.register(nameplate::NameplateBlock);
+    blocks.register(laser::LaserPointerBlock);
+    blocks.register(laser::LaserSensorBlock);
+    blocks.register(laser::OpticalSensorBlock);
     blocks.register(magnet::RedstoneMagnetBlock);
     blocks.register(sensor::AltitudeSensorBlock);
     blocks.register(sensor::GimbalSensorBlock);
@@ -106,6 +110,18 @@ pub(crate) fn create_block_entity(
         ))),
         auger::ENTITY => Some(Arc::new(auger::AugerShaftBlockEntity::new(position))),
         nameplate::ENTITY => Some(Arc::new(nameplate::NameplateBlockEntity::new(position))),
+        laser::POINTER => Some(Arc::new(laser::LaserBlockEntity::new(
+            laser::POINTER,
+            position,
+        ))),
+        laser::SENSOR_ENTITY => Some(Arc::new(laser::LaserBlockEntity::new(
+            laser::SENSOR_ENTITY,
+            position,
+        ))),
+        laser::OPTICAL => Some(Arc::new(laser::LaserBlockEntity::new(
+            laser::OPTICAL,
+            position,
+        ))),
         linked_receiver::DIRECTIONAL => Some(Arc::new(
             linked_receiver::LinkedReceiverBlockEntity::new(linked_receiver::DIRECTIONAL, position),
         )),
@@ -152,6 +168,21 @@ pub(crate) fn block_entity_from_nbt(
         auger::ENTITY => Some(Arc::new(
             <auger::AugerShaftBlockEntity as BlockEntity>::from_nbt(nbt, position),
         )),
+        laser::POINTER => Some(Arc::new(laser::LaserBlockEntity::read(
+            laser::POINTER,
+            nbt,
+            position,
+        ))),
+        laser::SENSOR_ENTITY => Some(Arc::new(laser::LaserBlockEntity::read(
+            laser::SENSOR_ENTITY,
+            nbt,
+            position,
+        ))),
+        laser::OPTICAL => Some(Arc::new(laser::LaserBlockEntity::read(
+            laser::OPTICAL,
+            nbt,
+            position,
+        ))),
         nameplate::ENTITY => Some(Arc::new(
             <nameplate::NameplateBlockEntity as BlockEntity>::from_nbt(nbt, position),
         )),
