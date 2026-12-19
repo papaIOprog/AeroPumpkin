@@ -66,6 +66,10 @@ const ENVELOPES: [&str; 16] = [
     "aeronautics:black_envelope",
 ];
 
+/// The block entity type of `AeroBlocks.ENVELOPE_ENCASED_SHAFTS`, one for all
+/// their colours.
+pub const ENCASED_SHAFT_ENTITY: &str = "aeronautics:envelope_encased_shaft";
+
 /// `AeroBlocks.ENVELOPE_ENCASED_SHAFTS`.
 const ENCASED_SHAFTS: [&str; 16] = [
     "aeronautics:white_envelope_encased_shaft",

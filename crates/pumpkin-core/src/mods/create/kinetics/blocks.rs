@@ -175,10 +175,12 @@ fn relay_of(kind: &str) -> Option<(&'static str, Relay)> {
             crate::mods::simulated::directional_gearshift::ENTITY,
             Relay::DirectionalGearshift,
         ),
-        // Aeronautics' envelope-encased shafts are encased shafts under their own names.
-        _ if crate::mods::aeronautics::envelope::is_encased_shaft(kind) => {
-            (Block::from_registry_key(kind)?.name, Relay::Plain)
-        }
+        // Aeronautics' envelope-encased shafts are encased shafts under a
+        // type name of their own, the same for all their colours.
+        crate::mods::aeronautics::envelope::ENCASED_SHAFT_ENTITY => (
+            crate::mods::aeronautics::envelope::ENCASED_SHAFT_ENTITY,
+            Relay::Plain,
+        ),
         _ => return None,
     })
 }
