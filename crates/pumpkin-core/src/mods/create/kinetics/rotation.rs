@@ -151,10 +151,9 @@ fn rotation_of_state(block: &Block, state: BlockStateId) -> Option<Rotation> {
     };
     let facing = facing(state);
     // The valve handles turn as the hand crank does.
-    let name = if block.name.ends_with("_valve_handle") {
-        "create:hand_crank"
-    } else {
-        block.name
+    let name = match block.name {
+        n if n.ends_with("_valve_handle") => "create:hand_crank",
+        n => n,
     };
     Some(match name {
         "create:creative_motor" => plain(facing?.to_axis(), Shafts::Towards),
@@ -267,6 +266,9 @@ fn rotation_of_state(block: &Block, state: BlockStateId) -> Option<Rotation> {
         | "simulated:directional_gearshift" => {
             plain(axis_across(facing?, along_first(state)), Shafts::AlongAxis)
         }
+        // Simulated's `TorsionSpringBlock`: turned from behind, about the way
+        // it faces; its output shaft is the second cell, `TorsionOutput`.
+        "simulated:torsion_spring" => plain(facing?.to_axis(), Shafts::Behind),
         _ => return None,
     })
 }
@@ -499,16 +501,23 @@ pub fn speed_modifier(
     from: &Arc<dyn BlockEntity>,
     to: &Arc<dyn BlockEntity>,
 ) -> f32 {
-    let from_position = from.get_position();
-    let to_position = to.get_position();
+    let from_position = kinetics::plain_position(&from.get_position());
+    let to_position = kinetics::plain_position(&to.get_position());
     let (from_block, from_state) = world.get_block_and_state(&from_position);
     let (to_block, to_state) = world.get_block_and_state(&to_position);
-    let Some(from_rotation) = rotation(from_block, from_state.id) else {
+    let Some(from_rotation) = cell_rotation(from, (from_block, from_state.id)) else {
         return 0.0;
     };
-    let Some(to_rotation) = rotation(to_block, to_state.id) else {
+    let Some(to_rotation) = cell_rotation(to, (to_block, to_state.id)) else {
         return 0.0;
     };
+    // The two cells of an `ExtraKinetics` block turn each other by what the
+    // block says, with no shafts between them.
+    if from_position == to_position {
+        return kinetics::of(from)
+            .and_then(|kinetic| kinetic.propagate_to_extra(world, from, to))
+            .unwrap_or(0.0);
+    }
     let diff = to_position.0.sub(&from_position.0);
     let direction = nearest(diff);
     let aligned = [Axis::X, Axis::Y, Axis::Z]
@@ -685,9 +694,13 @@ fn conveyed_speed(
     from: &Arc<dyn BlockEntity>,
     to: &Arc<dyn BlockEntity>,
 ) -> f32 {
-    let (from_block, from_state) = world.get_block_and_state(&from.get_position());
-    let (to_block, to_state) = world.get_block_and_state(&to.get_position());
-    let diff = to.get_position().0.sub(&from.get_position().0);
+    let (from_block, from_state) =
+        world.get_block_and_state(&kinetics::plain_position(&from.get_position()));
+    let (to_block, to_state) =
+        world.get_block_and_state(&kinetics::plain_position(&to.get_position()));
+    let diff = kinetics::plain_position(&to.get_position())
+        .0
+        .sub(&kinetics::plain_position(&from.get_position()).0);
     // Rotation Speed Controller <-> Large Gear
     if large_cog_to_speed_controller((from_block, from_state.id), (to_block, to_state.id), diff) {
         return super::relays::controller_conveyed_speed(from, to, true);
@@ -708,12 +721,16 @@ pub fn connected(
     from: &Arc<dyn BlockEntity>,
     to: &Arc<dyn BlockEntity>,
 ) -> bool {
-    let (from_block, from_state) = world.get_block_and_state(&from.get_position());
-    let (to_block, to_state) = world.get_block_and_state(&to.get_position());
+    let (from_block, from_state) =
+        world.get_block_and_state(&kinetics::plain_position(&from.get_position()));
+    let (to_block, to_state) =
+        world.get_block_and_state(&kinetics::plain_position(&to.get_position()));
     large_cog_to_speed_controller(
         (from_block, from_state.id),
         (to_block, to_state.id),
-        to.get_position().0.sub(&from.get_position().0),
+        kinetics::plain_position(&to.get_position())
+            .0
+            .sub(&kinetics::plain_position(&from.get_position()).0),
     ) || speed_modifier(world, from, to) != 0.0
 }
 
@@ -729,11 +746,20 @@ pub(crate) fn is_chain_drive(block: &Block) -> bool {
 /// `getPotentialNeighbourLocations`: the six sides, and for a cogwheel the
 /// diagonals its teeth reach.
 pub fn potential_neighbours(world: &Arc<World>, position: &BlockPos) -> Vec<BlockPos> {
+    let position = &kinetics::plain_position(position);
     let mut neighbours = Vec::new();
     for direction in BlockDirection::all() {
         let relative = position.offset(direction.to_offset());
         if world.level.is_chunk_loaded(&relative.chunk_position()) {
             neighbours.push(relative);
+            // An `ExtraKinetics` block beside it is reached through its
+            // second cell as well.
+            if let Some(neighbour) = world.get_block_entity(&relative)
+                && kinetics::of(&neighbour)
+                    .is_some_and(|kinetic| kinetic.extra_kinetics().is_some())
+            {
+                neighbours.push(kinetics::extra_position(&relative));
+            }
         }
     }
     let (block, state) = world.get_block_and_state(position);
@@ -748,19 +774,19 @@ pub fn potential_neighbours(world: &Arc<World>, position: &BlockPos) -> Vec<Bloc
             pumpkin_data::mods::state_prop(state.id, "slope"),
             Some("upward" | "downward")
         );
-    let every_diagonal = rotation.cog == Cog::Large;
-    if rotation.cog != Cog::None || sloped_belt {
-        for x in -1..=1 {
-            for y in -1..=1 {
-                for z in -1..=1 {
-                    let offset = Vector3::new(x, y, z);
-                    let in_plane = along(rotation.axis, offset) == 0;
-                    if x * x + y * y + z * z == 2 && (in_plane || every_diagonal) {
-                        neighbours.push(position.offset(offset));
-                    }
-                }
-            }
+    if sloped_belt {
+        for diagonal in diagonals(
+            position,
+            Rotation {
+                axis: rotation.axis,
+                shafts: Shafts::None,
+                cog: Cog::Small,
+            },
+        ) {
+            neighbours.push(diagonal);
         }
+    } else if rotation.cog != Cog::None {
+        neighbours.extend(diagonals(position, rotation));
     }
     if block.name == super::chain_conveyor::CHAIN_CONVEYOR
         && let Some(conveyor) = super::chain_conveyor::conveyor_at(world, position)
@@ -774,12 +800,62 @@ pub fn potential_neighbours(world: &Arc<World>, position: &BlockPos) -> Vec<Bloc
     neighbours
 }
 
+/// `addPropagationLocations`: the diagonals a cog's teeth reach, in the
+/// plane it turns in for a small one, all of them for a large one.
+fn diagonals(position: &BlockPos, rotation: Rotation) -> Vec<BlockPos> {
+    let every = rotation.cog == Cog::Large;
+    let mut diagonals = Vec::new();
+    for x in -1..=1 {
+        for y in -1..=1 {
+            for z in -1..=1 {
+                let offset = Vector3::new(x, y, z);
+                let in_plane = along(rotation.axis, offset) == 0;
+                if x * x + y * y + z * z == 2 && (in_plane || every) {
+                    diagonals.push(position.offset(offset));
+                }
+            }
+        }
+    }
+    diagonals
+}
+
+/// `IRotate` of a kinetic cell: its own when it is an `ExtraKinetics`
+/// block's second cell, else its block's.
+fn cell_rotation(entity: &Arc<dyn BlockEntity>, block: (&Block, BlockStateId)) -> Option<Rotation> {
+    kinetics::of(entity)
+        .and_then(|kinetic| kinetic.cell_rotation(block.1))
+        .or_else(|| rotation(block.0, block.1))
+}
+
 /// `getConnectedNeighbours`.
 fn connected_neighbours(
     world: &Arc<World>,
     entity: &Arc<dyn BlockEntity>,
 ) -> Vec<(BlockPos, Arc<dyn BlockEntity>)> {
-    potential_neighbours(world, &entity.get_position())
+    let own = entity.get_position();
+    let mut positions = potential_neighbours(world, &own);
+    let (block, state) = world.get_block_and_state(&kinetics::plain_position(&own));
+    // A cell's cog reaches its diagonals as its block's would, by its own
+    // configuration; and the second cell of its own block turns with it when
+    // the block says the two are connected.
+    if let Some(cell) = cell_rotation(entity, (block, state.id))
+        && cell.cog != Cog::None
+        && rotation(block, state.id).is_none_or(|block_rotation| block_rotation.cog == Cog::None)
+    {
+        for diagonal in diagonals(&kinetics::plain_position(&own), cell) {
+            if !positions.contains(&diagonal) {
+                positions.push(diagonal);
+            }
+        }
+    }
+    if !kinetics::is_extra(&own)
+        && let Some(kinetic) = kinetics::of(entity)
+        && kinetic.connects_extra()
+        && let Some(extra) = kinetic.extra_kinetics()
+    {
+        positions.push(extra.get_position());
+    }
+    positions
         .into_iter()
         .filter_map(|position| {
             let neighbour = kinetics::at(world, &position)?;
@@ -896,7 +972,7 @@ fn settle(
         kinetics::set_source(world, from, to_position);
         kinetics::set_speed(from, opposite_speed);
         kinetics::on_speed_changed(world, from, previous);
-        world.update_block_entity(from);
+        kinetics::sync(world, from);
         return Step::Through(*from_position);
     }
     if new_speed.abs() < to_data.speed.abs() {
@@ -907,7 +983,7 @@ fn settle(
         kinetics::set_speed(to, new_speed);
         kinetics::set_source(world, to, from_position);
         kinetics::on_speed_changed(world, to, previous);
-        world.update_block_entity(to);
+        kinetics::sync(world, to);
         return Step::Through(*to_position);
     }
     if from_data.network.is_some() && from_data.network != to_data.network {
@@ -918,7 +994,7 @@ fn settle(
         kinetics::set_source(world, to, from_position);
         kinetics::set_speed(to, conveyed_speed(world, from, to));
         kinetics::on_speed_changed(world, to, previous);
-        world.update_block_entity(to);
+        kinetics::sync(world, to);
         return Step::Through(*to_position);
     }
     let epsilon = to_data.speed.abs() / 256.0 / 256.0;
@@ -943,7 +1019,7 @@ pub fn propagate_missing_source(world: &Arc<World>, position: &BlockPos) {
             continue;
         };
         kinetics::remove_source(world, &entity);
-        world.update_block_entity(&entity);
+        kinetics::sync(world, &entity);
         for (neighbour_position, neighbour) in connected_neighbours(world, &entity) {
             let data = kinetics::data(&neighbour);
             if Some(neighbour_position) == missing || data.source.is_none() {

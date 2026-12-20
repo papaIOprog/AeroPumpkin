@@ -29,6 +29,7 @@ use pumpkin_data::{BlockDirection, BlockStateId};
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_nbt::tag::NbtTag;
 use pumpkin_util::math::position::BlockPos;
+use pumpkin_util::math::vector3::Vector3;
 use pumpkin_world::tick::TickPriority;
 use pumpkin_world::world::BlockFlags;
 
@@ -270,6 +271,32 @@ pub trait KineticEntity: BlockEntity {
     fn copies_sequence(&self) -> bool {
         true
     }
+    /// Simulated's `ExtraKinetics.getExtraKinetics`: the block's second
+    /// kinetic cell, keyed by `extra_position`.
+    fn extra_kinetics(&self) -> Option<Arc<dyn BlockEntity>> {
+        None
+    }
+    /// How this cell's shafts and cogs lie when not by its block's name: the
+    /// `getExtraKineticsRotationConfiguration` of an `ExtraKinetics` block's
+    /// second cell.
+    fn cell_rotation(&self, _state: BlockStateId) -> Option<rotation::Rotation> {
+        None
+    }
+    /// `ExtraKinetics.shouldConnectExtraKinetics`: whether a block's two
+    /// cells turn each other.
+    fn connects_extra(&self) -> bool {
+        false
+    }
+    /// `propagateRotationTo` from this cell to the other cell of its
+    /// `ExtraKinetics` block; `None` for any other pair.
+    fn propagate_to_extra(
+        &self,
+        _world: &Arc<World>,
+        _entity: &Arc<dyn BlockEntity>,
+        _to: &Arc<dyn BlockEntity>,
+    ) -> Option<f32> {
+        None
+    }
 }
 
 /// `BeltProcessingBehaviour.ProcessingResult`.
@@ -488,12 +515,57 @@ pub fn of(entity: &Arc<dyn BlockEntity>) -> Option<&dyn KineticEntity> {
         .map(|motor| motor as &dyn KineticEntity)
 }
 
-/// The kinetic block entity at `position`, if any.
+/// Simulated's `ExtraBlockPos`: an `ExtraKinetics` block's second cell is
+/// keyed by its block's position lifted this far above the world.
+const EXTRA_Y: i32 = 1 << 24;
+
+/// The key of the second cell of the `ExtraKinetics` block at `position`.
+#[must_use]
+pub(crate) fn extra_position(position: &BlockPos) -> BlockPos {
+    BlockPos(position.0 + Vector3::new(0, EXTRA_Y, 0))
+}
+
+/// Whether `position` keys an `ExtraKinetics` block's second cell.
+#[must_use]
+pub(crate) const fn is_extra(position: &BlockPos) -> bool {
+    position.0.y >= EXTRA_Y
+}
+
+/// The block a kinetic cell's key stands for: itself, or for a second cell
+/// the block it is part of.
+#[must_use]
+pub(crate) fn plain_position(position: &BlockPos) -> BlockPos {
+    if is_extra(position) {
+        BlockPos(position.0 - Vector3::new(0, EXTRA_Y, 0))
+    } else {
+        *position
+    }
+}
+
+/// The kinetic cell at `position`: a block entity's, or for an
+/// `ExtraBlockPos` the second cell of the block entity there.
 #[must_use]
 pub fn at(world: &Arc<World>, position: &BlockPos) -> Option<Arc<dyn BlockEntity>> {
-    world
-        .get_block_entity(position)
-        .filter(|entity| of(entity).is_some())
+    let entity = world.get_block_entity(&plain_position(position))?;
+    let kinetic = of(&entity)?;
+    if is_extra(position) {
+        kinetic.extra_kinetics()
+    } else {
+        Some(entity)
+    }
+}
+
+/// `sendData` for a kinetic cell: the block's own entity, whichever of its
+/// cells changed, since a second cell has no block of its own.
+pub(in crate::mods::create) fn sync(world: &Arc<World>, entity: &Arc<dyn BlockEntity>) {
+    let position = entity.get_position();
+    if is_extra(&position) {
+        if let Some(block) = world.get_block_entity(&plain_position(&position)) {
+            world.update_block_entity(&block);
+        }
+    } else {
+        world.update_block_entity(entity);
+    }
 }
 
 /// The kinetics of a block entity known to be one of theirs.
@@ -569,7 +641,7 @@ fn update_from_network(
     }
     if changed {
         on_speed_changed(world, entity, previous);
-        world.update_block_entity(entity);
+        sync(world, entity);
     }
 }
 
@@ -598,7 +670,7 @@ pub(crate) fn set_source(world: &Arc<World>, entity: &Arc<dyn BlockEntity>, sour
     let Some(kinetic) = of(entity) else {
         return;
     };
-    let source_network = world.get_block_entity(source).and_then(|source| {
+    let source_network = at(world, source).and_then(|source| {
         of(&source).map(|_| {
             let data = data(&source);
             (data.network, speed(&source).unwrap_or(0.0), data.sequence)
@@ -700,6 +772,23 @@ pub fn reset(world: &World, position: &BlockPos) {
         data.update_speed = true;
         data.unjoined = true;
     });
+    // Simulated's `KineticBlockMixin`, at the tail of
+    // `updateIndirectNeighbourShapes`: an `ExtraKinetics` block's second cell
+    // goes the same way, and a generator makes its speed again.
+    if let Some(extra) = of(&entity).and_then(KineticEntity::extra_kinetics) {
+        edit(&extra, |data| {
+            data.speed = 0.0;
+            data.source = None;
+            data.network = None;
+            data.update_speed = true;
+            data.unjoined = true;
+        });
+        if let Some(kinetic) = of(&extra)
+            && kinetic.is_generator()
+        {
+            kinetic.request_reactivation();
+        }
+    }
 }
 
 /// `attachKinetics`: the block stops waiting for the pass and is looked at
@@ -853,9 +942,11 @@ fn validate_kinetics(world: &Arc<World>, entity: &Arc<dyn BlockEntity>) {
     if let Some(source) = data.source {
         if data.network.is_none() {
             remove_source(world, entity);
-        } else if world.level.is_chunk_loaded(&source.chunk_position()) {
-            let turned = world
-                .get_block_entity(&source)
+        } else if world
+            .level
+            .is_chunk_loaded(&plain_position(&source).chunk_position())
+        {
+            let turned = at(world, &source)
                 .is_some_and(|source| speed(&source).is_some_and(|speed| speed != 0.0));
             if !turned {
                 remove_source(world, entity);
@@ -895,7 +986,7 @@ pub(in crate::mods) fn update_generated_rotation(
         kinetics.update_network(world, network);
     }
     on_speed_changed(world, entity, previous);
-    world.update_block_entity(entity);
+    sync(world, entity);
 }
 
 /// `GeneratingKineticBlockEntity.applyNewSpeed`.
@@ -924,7 +1015,11 @@ fn apply_new_speed(world: &Arc<World>, entity: &Arc<dyn BlockEntity>, speed: f32
     } else if has_source {
         if previous.abs() >= speed.abs() {
             if previous.signum() != speed.signum() {
-                world.break_block(&entity.get_position(), None, BlockFlags::NOTIFY_ALL);
+                world.break_block(
+                    &plain_position(&entity.get_position()),
+                    None,
+                    BlockFlags::NOTIFY_ALL,
+                );
             }
         } else {
             detach_entity(world, entity);
