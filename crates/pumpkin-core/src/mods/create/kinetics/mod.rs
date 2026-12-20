@@ -871,9 +871,10 @@ pub fn detach(world: &Arc<World>, position: &BlockPos) {
 /// `handleRemoved`'s second half: the neighbours that took their speed from
 /// `gone` look for another source.
 fn missing_sources(world: &Arc<World>, gone: &BlockPos) {
-    let neighbours = at(world, gone)
-        .map(|entity| rotation::neighbour_positions(world, &entity))
-        .unwrap_or_else(|| rotation::potential_neighbours(world, gone));
+    let neighbours = at(world, gone).map_or_else(
+        || rotation::potential_neighbours(world, gone),
+        |entity| rotation::neighbour_positions(world, &entity),
+    );
     for neighbour in neighbours {
         if let Some(entity) = at(world, &neighbour)
             && data(&entity).source == Some(*gone)
@@ -901,6 +902,17 @@ pub fn removed(world: &Arc<World>, entity: &Arc<dyn BlockEntity>) {
     detach(world, &position);
 }
 
+/// What the kinetic pass has yet to do for one cell.
+struct Marked {
+    position: BlockPos,
+    entity: Arc<dyn BlockEntity>,
+    attach_now: bool,
+    validate: bool,
+    dirty: bool,
+    reactivate: bool,
+    unjoined: bool,
+}
+
 /// `KineticBlockEntity.tick`, the server's part, for every kinetic block
 /// the last pass marked.
 ///
@@ -920,16 +932,6 @@ pub fn tick(world: &Arc<World>) {
     );
     attention.sort_unstable_by_key(|position| (position.as_long(), is_extra(position)));
     attention.dedup();
-    /// What the pass has yet to do for one cell.
-    struct Marked {
-        position: BlockPos,
-        entity: Arc<dyn BlockEntity>,
-        attach_now: bool,
-        validate: bool,
-        dirty: bool,
-        reactivate: bool,
-        unjoined: bool,
-    }
     let mut marked = Vec::with_capacity(attention.len());
     for position in attention {
         let Some(entity) = at(world, &position) else {

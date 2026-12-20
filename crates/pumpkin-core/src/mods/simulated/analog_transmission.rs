@@ -71,11 +71,10 @@ impl AnalogTransmissionBlockEntity {
 
     pub(in crate::mods::simulated) fn read(nbt: &NbtCompound, position: BlockPos) -> Self {
         let transmission = Self::new(position);
-        {
-            let mut data = transmission.lock();
-            data.signal = u8::try_from(nbt.get_int("Signal").unwrap_or(0)).unwrap_or(0);
-            data.oversaturated = nbt.get_bool("Oversaturated").unwrap_or(false);
-        }
+        let mut data = transmission.lock();
+        data.signal = u8::try_from(nbt.get_int("Signal").unwrap_or(0)).unwrap_or(0);
+        data.oversaturated = nbt.get_bool("Oversaturated").unwrap_or(false);
+        drop(data);
         *transmission.lock_kinetic() = kinetics::read_nbt(nbt);
         if let Some(cogwheel) = nbt.get_compound(COGWHEEL_TAG) {
             *transmission.cogwheel.lock_kinetic() = kinetics::read_nbt(cogwheel);
@@ -102,8 +101,8 @@ impl AnalogTransmissionBlockEntity {
 
     /// `getRotationModifier`: how fast the cogwheel turns beside the shaft
     /// for a signal above none.
-    fn rotation_modifier(&self, signal: u8) -> f32 {
-        1.0 - (f32::from(signal) + 1.0) / 16.0
+    const fn rotation_modifier(signal: u8) -> f32 {
+        1.0 - (signal as f32 + 1.0) / 16.0
     }
 
     /// `propagateRotationTo`, from either of the block's cells to the other:
@@ -112,16 +111,17 @@ impl AnalogTransmissionBlockEntity {
     fn propagate_rotation_to(&self, to: &Arc<dyn BlockEntity>) -> f32 {
         // The cogwheel's `getTheoreticalSpeed`, read before the lock below.
         let cogwheel_speed = self.cogwheel.lock_kinetic().speed;
+        let to_cogwheel = to
+            .as_any()
+            .downcast_ref::<AnalogCogwheel>()
+            .is_some_and(|cogwheel| std::ptr::eq(cogwheel, Arc::as_ptr(&self.cogwheel)));
         let mut data = self.lock();
         let signal = data.signal;
         if signal == SIGNAL_APART {
             data.oversaturated = false;
             return 0.0;
         }
-        if std::ptr::eq(
-            Arc::as_ptr(to).cast::<AnalogCogwheel>(),
-            Arc::as_ptr(&self.cogwheel),
-        ) {
+        if to_cogwheel {
             // Reduce speed.
             if data.oversaturated {
                 return 0.0;
@@ -129,14 +129,14 @@ impl AnalogTransmissionBlockEntity {
             if signal == 0 {
                 1.0
             } else {
-                self.rotation_modifier(signal)
+                Self::rotation_modifier(signal)
             }
         } else {
             // Increase speed.
             let modifier = if signal == 0 {
                 1.0
             } else {
-                1.0 / self.rotation_modifier(signal)
+                1.0 / Self::rotation_modifier(signal)
             };
             if cogwheel_speed.abs() * modifier > kinetics::MAX_ROTATION_SPEED {
                 data.oversaturated = true;
