@@ -14,6 +14,7 @@
 pub mod aero;
 pub mod attachment;
 mod magnet;
+mod merging_glue;
 pub(crate) mod propeller;
 pub mod sable;
 mod spring;
@@ -716,6 +717,8 @@ pub struct SubLevelManager {
     /// Gas the world's balloons brought into each sub-level at assembly,
     /// by the cell each filled from, for its content once it is parked.
     pending_seeds: FxHashMap<u32, Vec<([i32; 3], f32)>>,
+    /// The merges the merging glues asked for, laid out next tick.
+    merges: Vec<merging_glue::MergeRequest>,
 }
 
 /// How many ticks a player's word that they hold a handle counts for:
@@ -766,6 +769,7 @@ impl SubLevelManager {
             holding: FxHashMap::default(),
             staff_news: StaffNews::default(),
             pending_seeds: FxHashMap::default(),
+            merges: Vec::new(),
         }
     }
 
@@ -2500,7 +2504,7 @@ pub(crate) fn rotate(quaternion: [f32; 4], vector: Vector3<f64>) -> Vector3<f64>
 }
 
 impl World {
-    fn lock_sublevels(&self) -> std::sync::MutexGuard<'_, SubLevelManager> {
+    pub(crate) fn lock_sublevels(&self) -> std::sync::MutexGuard<'_, SubLevelManager> {
         self.sublevels
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -2584,8 +2588,9 @@ impl World {
         let springs = self.spring_links();
         let magnets = self.magnet_pairs();
         let thrusts = self.propeller_thrusts();
+        let merges = self.merging_glue_links();
         self.push_propeller_air();
-        let (dirty, requests, step, news) = {
+        let (dirty, requests, step, news, laid) = {
             let mut manager = self.lock_sublevels();
             self.has_sublevels
                 .store(!manager.is_empty(), std::sync::atomic::Ordering::Relaxed);
@@ -2603,16 +2608,22 @@ impl World {
             manager.set_springs(&springs.links);
             manager.physics.set_magnets(&magnets);
             manager.physics.set_thrusts(&thrusts);
+            manager.physics.set_merges(&merges);
             let (requests, step) = manager.step_physics();
             (
                 manager.take_dirty(),
                 requests,
                 step,
                 manager.take_staff_news(),
+                manager.take_merges(),
             )
         };
         for id in dirty {
             self.rescan_sublevel(id);
+        }
+        for request in laid {
+            let world = Arc::clone(self);
+            tokio::spawn(async move { world.merge_plot(request).await });
         }
         for (id, request) in requests {
             let world = Arc::clone(self);

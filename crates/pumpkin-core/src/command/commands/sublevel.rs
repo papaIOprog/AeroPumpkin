@@ -373,6 +373,22 @@ impl CommandExecutor for InfoExecutor {
             )),
             false,
         );
+        // Where its plot sits, for the packets a Sable client would send.
+        let manager = world
+            .sublevels
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(pivot) = manager.pivot_of(id)
+            && let Some(pose) = manager.pose_of(id)
+        {
+            context.source.send_feedback(
+                green(format!(
+                    "  pivot ({:.3}, {:.3}, {:.3}) parked at ({:.3}, {:.3}, {:.3})",
+                    pose.position[0], pose.position[1], pose.position[2], pivot.x, pivot.y, pivot.z
+                )),
+                false,
+            );
+        }
         Ok(1)
     }
 }

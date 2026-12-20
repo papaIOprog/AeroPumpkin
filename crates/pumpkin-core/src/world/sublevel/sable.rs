@@ -82,8 +82,68 @@ impl Pose {
 
 /// Angle between two unit quaternions, in radians.
 fn quaternion_angle(a: [f32; 4], b: [f32; 4]) -> f64 {
+    2.0 * f64::from(quaternion_cos(a, b).abs().acos())
+}
+
+/// The dot product of two unit quaternions, clamped to a cosine.
+fn quaternion_cos(a: [f32; 4], b: [f32; 4]) -> f32 {
     let dot: f32 = a.iter().zip(b.iter()).map(|(x, y)| x * y).sum();
-    2.0 * f64::from(dot.abs().clamp(0.0, 1.0)).acos()
+    dot.clamp(-1.0, 1.0)
+}
+
+/// The Hamilton product `a * b`, both `(x, y, z, w)`.
+pub(crate) fn hamilton(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
+    let [ax, ay, az, aw] = a;
+    let [bx, by, bz, bw] = b;
+    [
+        aw * bx + ax * bw + ay * bz - az * by,
+        aw * by - ax * bz + ay * bw + az * bx,
+        aw * bz + ax * by - ay * bx + az * bw,
+        aw * bw - ax * bx - ay * by - az * bz,
+    ]
+}
+
+/// The conjugate of a unit quaternion `(x, y, z, w)`, which turns it back.
+pub(crate) fn conjugate(q: [f32; 4]) -> [f32; 4] {
+    [-q[0], -q[1], -q[2], q[3]]
+}
+
+/// `Quaterniond.slerp`: the unit quaternion `t` of the way from `a` to `b`,
+/// both `(x, y, z, w)`, along the shorter arc.
+pub(crate) fn slerp(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] {
+    let cos = quaternion_cos(a, b);
+    let b = if cos < 0.0 {
+        [-b[0], -b[1], -b[2], -b[3]]
+    } else {
+        b
+    };
+    let cos = cos.abs();
+    if cos > 1.0 - 1.0e-5 {
+        let sum = std::array::from_fn::<f32, 4, _>(|axis| a[axis] + t * (b[axis] - a[axis]));
+        return normalize(sum);
+    }
+    let theta = cos.acos();
+    let sin_theta = theta.sin();
+    let scale_a = ((1.0 - t) * theta).sin() / sin_theta;
+    let scale_b = (t * theta).sin() / sin_theta;
+    std::array::from_fn(|axis| scale_a * a[axis] + scale_b * b[axis])
+}
+
+/// A unit quaternion of `angle` radians about up, JOML's `rotateY`.
+pub(crate) fn about_y(angle: f32) -> [f32; 4] {
+    [0.0, (angle * 0.5).sin(), 0.0, (angle * 0.5).cos()]
+}
+
+/// The yaw of a unit quaternion `(x, y, z, w)`: `SimMathUtils.getClosestYaw`,
+/// twice the angle its up component makes with its real one, between minus
+/// and plus a half turn.
+pub(crate) fn yaw(q: [f32; 4]) -> f32 {
+    2.0 * (-q[1]).atan2(q[3])
+}
+
+fn normalize(q: [f32; 4]) -> [f32; 4] {
+    let length = q.iter().map(|value| value * value).sum::<f32>().sqrt();
+    q.map(|value| value / length)
 }
 
 /// One moving sub-level in a snapshot.

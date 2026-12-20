@@ -15,6 +15,7 @@ pub mod honey_glue;
 pub mod laser;
 pub mod linked_receiver;
 pub mod magnet;
+pub mod merging_glue;
 pub mod nameplate;
 pub mod nav_table;
 pub mod physics_assembler;
@@ -62,6 +63,9 @@ pub const UPDATE_PLAYER_HANDLE: &str = "simulated:update_player_handle";
 pub const PLAYERS_HOLDING_HANDLES: &str = "simulated:players_holding_handles";
 /// `S:PlaceSpringPacket`: the player linked two blocks with a spring.
 pub const PLACE_SPRING: &str = "simulated:place_spring";
+/// `S:PlaceMergingGluePacket`: the player linked two sub-levels with
+/// merging glue.
+pub const PLACE_MERGING_GLUE: &str = "simulated:place_merging_glue";
 /// `S:ConfigureAltitudeSensorPacket`: the sensor's range, from its screen.
 pub const CONFIGURE_ALTITUDE_SENSOR: &str = "simulated:configure_altitude_sensor";
 
@@ -86,6 +90,7 @@ pub fn register_blocks(blocks: &mut crate::block::registry::BlockRegistry) {
     blocks.register(typewriter::LinkedTypewriterBlock);
     blocks.register(torsion_spring::TorsionSpringBlock);
     blocks.register(analog_transmission::AnalogTransmissionBlock);
+    blocks.register(merging_glue::MergingGlueBlock);
     blocks.register(magnet::RedstoneMagnetBlock);
     blocks.register(sensor::AltitudeSensorBlock);
     blocks.register(sensor::GimbalSensorBlock);
@@ -142,6 +147,9 @@ pub(crate) fn create_block_entity(
         analog_transmission::ENTITY => Some(Arc::new(
             analog_transmission::AnalogTransmissionBlockEntity::new(position),
         )),
+        merging_glue::ENTITY => Some(Arc::new(merging_glue::MergingGlueBlockEntity::new(
+            position,
+        ))),
         linked_receiver::DIRECTIONAL => Some(Arc::new(
             linked_receiver::LinkedReceiverBlockEntity::new(linked_receiver::DIRECTIONAL, position),
         )),
@@ -214,6 +222,9 @@ pub(crate) fn block_entity_from_nbt(
         ))),
         analog_transmission::ENTITY => Some(Arc::new(
             analog_transmission::AnalogTransmissionBlockEntity::read(nbt, position),
+        )),
+        merging_glue::ENTITY => Some(Arc::new(
+            <merging_glue::MergingGlueBlockEntity as BlockEntity>::from_nbt(nbt, position),
         )),
         nameplate::ENTITY => Some(Arc::new(
             <nameplate::NameplateBlockEntity as BlockEntity>::from_nbt(nbt, position),

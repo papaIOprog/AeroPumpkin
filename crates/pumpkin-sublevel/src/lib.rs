@@ -346,6 +346,20 @@ const PULL_ANGULAR_DAMPING: f32 = 4.5;
 /// with, whatever the sub-level weighs.
 const PULL_MAX_FORCE: f32 = 120.0;
 
+/// The merging glue's spring: Sable's fixed constraint gives its joint a
+/// natural frequency of 550 Hz and a damping ratio of 4, which keeps the
+/// partner glued to where the glue draws it. Upstream rapier has no spring
+/// per joint, so the motors stand in: stiff enough to follow the glue's
+/// drawing within its ten ticks, damped about critically, and pulling with
+/// at most so much acceleration times the two bodies' reduced mass, so
+/// that a piece drawn in through the ground cannot push the other through
+/// it.
+const MERGE_STIFFNESS: f32 = 2400.0;
+const MERGE_DAMPING: f32 = 100.0;
+const MERGE_TURN_STIFFNESS: f32 = 400.0;
+const MERGE_TURN_DAMPING: f32 = 40.0;
+const MERGE_MAX_ACCELERATION: f32 = 100.0;
+
 /// Simulated's spring, as `SpringBlockEntity.sable$physicsTick` acts on
 /// it every physics step: it draws its two ends together.
 ///
@@ -402,6 +416,24 @@ pub enum SpringEnd {
     /// A spring in the world: the middle of its block, and the way it
     /// points.
     World { block: [f32; 3], facing: [f32; 3] },
+}
+
+/// Simulated's merging glue at work: the constraint between the
+/// controller's sub-level and its partner's, set anew every tick as the
+/// glue draws the partner to where the two will be one.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Merge {
+    /// The sub-level of the glue that controls the merge; its body carries
+    /// the first frame.
+    pub controller: u32,
+    /// The sub-level drawn in; its body carries the second frame.
+    pub partner: u32,
+    /// Where the partner's glue is to sit, in the controller's own
+    /// coordinates, and how it is to be turned there: `(x, y, z, w)`.
+    pub seat: [f32; 3],
+    pub turn: [f32; 4],
+    /// The partner glue's centre in the partner's own coordinates.
+    pub glue: [f32; 3],
 }
 
 /// How a spring damps the speed its ends close at, how hard it pulls
@@ -670,6 +702,8 @@ pub struct SubLevelSystem {
     ground: RigidBodyHandle,
     /// The joints of the handles' pulls, which the host replaces every tick.
     pulls: Vec<ImpulseJointHandle>,
+    /// The joints of the merging glues, which the host replaces every tick.
+    merges: Vec<ImpulseJointHandle>,
     /// The springs between sub-levels and the world, which the host
     /// replaces every tick, and how long each has been stretched.
     springs: Vec<Spring>,
@@ -719,6 +753,7 @@ impl SubLevelSystem {
             sublevels: Vec::new(),
             ground: RigidBodyHandle::invalid(),
             pulls: Vec::new(),
+            merges: Vec::new(),
             springs: Vec::new(),
             snapping: Vec::new(),
             magnets: Vec::new(),
@@ -1463,6 +1498,62 @@ impl SubLevelSystem {
             self.springs.push(*spring);
             self.snapping.push(spring.snapping_time);
         }
+    }
+
+    /// Replaces the merging glues' constraints between two sub-levels, which
+    /// last until the next call: `MergingGlueBlockEntity.sable$physicsTick`
+    /// adds its constraint afresh every physics tick, with the frames the
+    /// glue has drawn so far. Sable's is a fixed constraint on a stiff
+    /// spring; here motors on every axis spring the frames together, and
+    /// the two sub-levels do not collide while the glue draws them in.
+    pub fn set_merges(&mut self, merges: &[Merge]) {
+        for joint in self.merges.drain(..) {
+            self.impulse_joints.remove(joint, false);
+        }
+        for merge in merges {
+            let Some(controller) = self.body_of(merge.controller) else {
+                continue;
+            };
+            let Some(partner) = self.body_of(merge.partner) else {
+                continue;
+            };
+            let [x, y, z, w] = merge.turn;
+            let (controller_mass, partner_mass) = (
+                self.bodies.get(controller).map_or(0.0, RigidBody::mass),
+                self.bodies.get(partner).map_or(0.0, RigidBody::mass),
+            );
+            let max_force = MERGE_MAX_ACCELERATION * controller_mass * partner_mass
+                / (controller_mass + partner_mass).max(1.0e-6);
+            let mut joint = GenericJointBuilder::new(JointAxesMask::empty())
+                .contacts_enabled(false)
+                .local_frame1(Isometry::from_parts(
+                    Translation::new(merge.seat[0], merge.seat[1], merge.seat[2]),
+                    UnitQuaternion::new_normalize(Quaternion::new(w, x, y, z)),
+                ))
+                .local_frame2(Isometry::translation(
+                    merge.glue[0],
+                    merge.glue[1],
+                    merge.glue[2],
+                ))
+                .build();
+            for axis in [JointAxis::LinX, JointAxis::LinY, JointAxis::LinZ] {
+                joint.set_motor_position(axis, 0.0, MERGE_STIFFNESS, MERGE_DAMPING);
+                joint.set_motor_max_force(axis, max_force);
+            }
+            for axis in [JointAxis::AngX, JointAxis::AngY, JointAxis::AngZ] {
+                joint.set_motor_position(axis, 0.0, MERGE_TURN_STIFFNESS, MERGE_TURN_DAMPING);
+                joint.set_motor_max_force(axis, max_force);
+            }
+            let handle = self.impulse_joints.insert(controller, partner, joint, true);
+            self.merges.push(handle);
+        }
+    }
+
+    /// The mass of sub-level `id`'s content, as its body carries it.
+    #[must_use]
+    pub fn mass_of(&self, id: u32) -> Option<f32> {
+        let body = self.body_of(id)?;
+        self.bodies.get(body).map(RigidBody::mass)
     }
 
     /// One physics step of every spring, as `sable$physicsTick` runs them,

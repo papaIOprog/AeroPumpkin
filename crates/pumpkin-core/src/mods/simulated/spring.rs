@@ -422,7 +422,7 @@ impl Size {
 
 /// `SpringBlock.canAttach`: the block behind the spring, the way it points
 /// away from, has a sturdy face.
-fn attached(
+pub(in crate::mods::simulated) fn attached(
     world: &dyn pumpkin_world::world::BlockAccessor,
     spring: &BlockPos,
     points: BlockDirection,
@@ -552,6 +552,11 @@ fn tell_length(player: &Player, outcome: &str, length: f64, color: RGBColor) {
 /// `S:PlaceSpringPacket` (`simulated:place_spring`): the two blocks the
 /// player linked, the face a spring goes on each of them, and the hand.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// The payload of Simulated's linking packets.
+///
+/// `simulated:place_spring` and `simulated:place_merging_glue` alike: the
+/// hand, the two blocks clicked and the two faces, as [`Placement::read`]
+/// decodes them.
 pub struct Placement {
     pub hand: Hand,
     pub parent: BlockPos,

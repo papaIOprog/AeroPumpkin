@@ -35,6 +35,7 @@ use crate::mods::create::decoration::{direction_name, facing_of, set_props};
 use crate::mods::create::wrench;
 use crate::world::World;
 use crate::world::sublevel::rotate;
+use crate::world::sublevel::sable::{conjugate, hamilton};
 
 /// The block entity type, as the clients name it.
 pub const ENTITY: &str = "simulated:navigation_table";
@@ -515,22 +516,6 @@ impl FacingRotation for BlockDirection {
             Self::East => hamilton(about_x(FRAC_PI_2), about_z(-FRAC_PI_2)),
         }
     }
-}
-
-/// The Hamilton product `a * b`, both `(x, y, z, w)`.
-fn hamilton(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
-    let [ax, ay, az, aw] = a;
-    let [bx, by, bz, bw] = b;
-    [
-        aw * bx + ax * bw + ay * bz - az * by,
-        aw * by - ax * bz + ay * bw + az * bx,
-        aw * bz + ax * by - ay * bx + az * bw,
-        aw * bw - ax * bx - ay * by - az * bz,
-    ]
-}
-
-fn conjugate(q: [f32; 4]) -> [f32; 4] {
-    [-q[0], -q[1], -q[2], q[3]]
 }
 
 impl BlockEntity for NavTableBlockEntity {
