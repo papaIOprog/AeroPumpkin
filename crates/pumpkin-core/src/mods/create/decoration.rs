@@ -48,11 +48,11 @@ const PLACEMENT_ASSIST_RANGE: i32 = 12;
 // Property helpers for modded block states.
 // ---------------------------------------------------------------------------
 
-pub(in crate::mods) fn flag(state: BlockStateId, name: &str) -> bool {
+pub(crate) fn flag(state: BlockStateId, name: &str) -> bool {
     mods::state_prop(state, name) == Some("true")
 }
 
-pub(in crate::mods) fn set_flag(
+pub(crate) fn set_flag(
     block: &Block,
     state: BlockStateId,
     name: &str,

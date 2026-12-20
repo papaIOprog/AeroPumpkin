@@ -10,6 +10,7 @@ pub mod analog_transmission;
 pub mod auger;
 pub mod directional_axis;
 pub mod directional_gearshift;
+pub mod docking_connector;
 pub mod handle;
 pub mod honey_glue;
 pub mod laser;
@@ -94,6 +95,8 @@ pub fn register_blocks(blocks: &mut crate::block::registry::BlockRegistry) {
     blocks.register(merging_glue::MergingGlueBlock);
     blocks.register(swivel_bearing::SwivelBearingBlock);
     blocks.register(swivel_bearing::SwivelPlateBlock);
+    blocks.register(docking_connector::DockingConnectorBlock);
+    blocks.register(docking_connector::PairedDockingConnectorBlock);
     blocks.register(magnet::RedstoneMagnetBlock);
     blocks.register(sensor::AltitudeSensorBlock);
     blocks.register(sensor::GimbalSensorBlock);
@@ -158,6 +161,9 @@ pub(crate) fn create_block_entity(
         ))),
         swivel_bearing::PLATE_ENTITY => Some(Arc::new(
             swivel_bearing::SwivelPlateBlockEntity::new(position),
+        )),
+        docking_connector::ENTITY => Some(Arc::new(
+            docking_connector::DockingConnectorBlockEntity::new(position),
         )),
         linked_receiver::DIRECTIONAL => Some(Arc::new(
             linked_receiver::LinkedReceiverBlockEntity::new(linked_receiver::DIRECTIONAL, position),
@@ -240,6 +246,11 @@ pub(crate) fn block_entity_from_nbt(
         ))),
         swivel_bearing::PLATE_ENTITY => Some(Arc::new(
             <swivel_bearing::SwivelPlateBlockEntity as BlockEntity>::from_nbt(nbt, position),
+        )),
+        docking_connector::ENTITY => Some(Arc::new(
+            <docking_connector::DockingConnectorBlockEntity as BlockEntity>::from_nbt(
+                nbt, position,
+            ),
         )),
         nameplate::ENTITY => Some(Arc::new(
             <nameplate::NameplateBlockEntity as BlockEntity>::from_nbt(nbt, position),

@@ -489,7 +489,7 @@ impl NavTableBlockEntity {
 
 /// `Direction.getRotation`: the turn that takes up to `direction`, as JOML
 /// composes `rotationXYZ` (about X, then Y, then Z).
-pub(in crate::mods) trait FacingRotation: Copy {
+pub(crate) trait FacingRotation: Copy {
     fn get_rotation(self) -> [f32; 4];
 }
 

@@ -214,6 +214,11 @@ pub fn block_voxel(position: [i32; 3], block: &Block, state: &BlockState, signal
 /// The block's collision boxes, clipped to the unit cube as Sable does.
 #[must_use]
 pub fn collision_shape(state: &BlockState) -> VoxelShape {
+    // Simulated's docking plate: its shape lies in the connector's own block,
+    // which is solid already, so two docked plates can share their block.
+    if Block::from_state_id(state.id).name == "simulated:paired_docking_connector" {
+        return VoxelShape::None;
+    }
     let mut boxes: Vec<[f32; 6]> = Vec::new();
     for shape in state.get_block_collision_shapes() {
         let clamp = |value: f64| value.clamp(0.0, 1.0) as f32;

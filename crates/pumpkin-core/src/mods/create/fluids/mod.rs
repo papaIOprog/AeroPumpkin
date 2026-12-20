@@ -335,6 +335,12 @@ pub fn fluid_handler_at(
     side: Option<BlockDirection>,
 ) -> Option<Arc<dyn FluidHandler>> {
     let be = world.get_block_entity(pos)?;
+    if let Some(connector) = crate::mods::create::logistics::inventory::downcast_block_entity::<
+        crate::mods::simulated::docking_connector::DockingConnectorBlockEntity,
+    >(&be)
+    {
+        return Some(connector.fluid_handler(world));
+    }
     if let Some(t) = crate::mods::create::logistics::inventory::downcast_block_entity::<
         tank::FluidTankBlockEntity,
     >(&be)

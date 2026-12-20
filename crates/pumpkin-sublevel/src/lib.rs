@@ -22,6 +22,7 @@ mod aero;
 mod voxel;
 
 use std::collections::{HashMap, HashSet};
+use std::f32::consts::FRAC_1_SQRT_2;
 use std::num::NonZeroUsize;
 use std::sync::Mutex;
 
@@ -441,6 +442,27 @@ pub struct Merge {
     pub glue: [f32; 3],
 }
 
+/// Simulated's `FixedConstraintConfiguration` as a docked pair sets it.
+///
+/// The sub-level of the first connector's craft (the world's when `None`)
+/// is pinned to the other's, the first frame at the first connector's tip,
+/// the second at the other's, turned as the two crafts are to stand to each
+/// other. Set anew every tick while the pair locks, the frames moving from
+/// where the crafts are to where they dock.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Dock {
+    pub base: Option<u32>,
+    /// The other connector's sub-level; `None` for one in the world.
+    pub plate: Option<u32>,
+    /// The first connector's tip in the base's own coordinates (the
+    /// world's without a base), and how the second frame is to be turned
+    /// there: `(x, y, z, w)`.
+    pub seat: [f32; 3],
+    pub turn: [f32; 4],
+    /// The other connector's tip in the plate's own coordinates.
+    pub glue: [f32; 3],
+}
+
 /// Simulated's swivel bearing at work: a hinge with a servo.
 ///
 /// The hinge joins the sub-level the bearing stands on (or the world) and
@@ -498,6 +520,13 @@ pub struct MagnetPair {
     pub second: MagnetEnd,
 }
 
+impl MagnetPair {
+    /// Its two ends, in order.
+    const fn ends(self) -> [MagnetEnd; 2] {
+        [self.first, self.second]
+    }
+}
+
 /// One end of a [`MagnetPair`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum MagnetEnd {
@@ -515,6 +544,47 @@ pub enum MagnetEnd {
 /// `MagnetPair.canConnect`: magnets less than eight blocks apart act on
 /// each other.
 const MAGNET_RANGE: f32 = 8.0;
+
+/// Simulated's `DockingConnectorPair`, a `MagnetPair` of its own: two
+/// extended connectors less than four blocks apart, facing each other, draw
+/// what they stand on together and turn it to dock.
+///
+/// Each end's `centre` is its `getMagnetPosition`, the middle of its block
+/// a block and two fifths out along the way it faces, in its sub-level's own
+/// coordinates (the world's for one in the world); `closest` is each
+/// connector's `closestPairDistance`, and `facing` each one's
+/// `getOrientation`, `Direction.getRotation` of the way it faces.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DockPair {
+    pub first: MagnetEnd,
+    pub second: MagnetEnd,
+    pub closest: [f32; 2],
+    pub facing: [[f32; 4]; 2],
+}
+
+impl DockPair {
+    /// Its two ends, in order.
+    const fn ends(self) -> [MagnetEnd; 2] {
+        [self.first, self.second]
+    }
+}
+
+/// `DockingConnectorPair.canConnect`: connectors less than four blocks
+/// apart act on each other.
+const DOCKING_RANGE: f32 = 4.0;
+/// `DockingConnectorPair.getDampingRatio`.
+const DOCKING_DAMPING: f32 = 0.8;
+/// The half turns `GridQuats.REAL.opposite()` holds, as `(x, y, z, w)`: a
+/// pair turns its ends towards the half turn nearest how they stand to each
+/// other, so a connector docks onto one whose craft is upside down as well.
+const OPPOSITE_GRID: [[f32; 4]; 6] = [
+    [1.0, 0.0, 0.0, 0.0],
+    [0.0, 1.0, 0.0, 0.0],
+    [0.0, 0.0, 1.0, 0.0],
+    [0.0, FRAC_1_SQRT_2, FRAC_1_SQRT_2, 0.0],
+    [FRAC_1_SQRT_2, 0.0, FRAC_1_SQRT_2, 0.0],
+    [FRAC_1_SQRT_2, FRAC_1_SQRT_2, 0.0, 0.0],
+];
 
 /// A propeller's push on its sub-level, as `BlockEntitySubLevelPropellerActor
 /// .applyForces` queues it: a force in the world, at a point in the world,
@@ -737,6 +807,9 @@ pub struct SubLevelSystem {
     pulls: Vec<ImpulseJointHandle>,
     /// The joints of the merging glues, which the host replaces every tick.
     merges: Vec<ImpulseJointHandle>,
+    /// The joints of the docked connector pairs, which the host replaces
+    /// every tick while a pair locks.
+    docks: Vec<ImpulseJointHandle>,
     /// The hinges of the swivel bearings, which the host replaces every
     /// tick with the servo the bearings set.
     swivels: Vec<ImpulseJointHandle>,
@@ -746,6 +819,8 @@ pub struct SubLevelSystem {
     snapping: Vec<f32>,
     /// The magnet pairs, which the host replaces every tick.
     magnets: Vec<MagnetPair>,
+    /// The docking connector pairs, which the host replaces every tick.
+    dock_pairs: Vec<DockPair>,
     /// The propellers' pushes, which the host replaces every tick.
     thrusts: Vec<Thrust>,
     sublevels: Vec<SubLevel>,
@@ -790,10 +865,12 @@ impl SubLevelSystem {
             ground: RigidBodyHandle::invalid(),
             pulls: Vec::new(),
             merges: Vec::new(),
+            docks: Vec::new(),
             swivels: Vec::new(),
             springs: Vec::new(),
             snapping: Vec::new(),
             magnets: Vec::new(),
+            dock_pairs: Vec::new(),
             thrusts: Vec::new(),
             next_id: 1,
             index_of_id: HashMap::new(),
@@ -1548,42 +1625,92 @@ impl SubLevelSystem {
             self.impulse_joints.remove(joint, false);
         }
         for merge in merges {
-            let Some(controller) = self.body_of(merge.controller) else {
-                continue;
-            };
-            let Some(partner) = self.body_of(merge.partner) else {
-                continue;
-            };
-            let [x, y, z, w] = merge.turn;
-            let (controller_mass, partner_mass) = (
-                self.bodies.get(controller).map_or(0.0, RigidBody::mass),
-                self.bodies.get(partner).map_or(0.0, RigidBody::mass),
-            );
-            let max_force = MERGE_MAX_ACCELERATION * controller_mass * partner_mass
-                / (controller_mass + partner_mass).max(1.0e-6);
-            let mut joint = GenericJointBuilder::new(JointAxesMask::empty())
-                .contacts_enabled(false)
-                .local_frame1(Isometry::from_parts(
-                    Translation::new(merge.seat[0], merge.seat[1], merge.seat[2]),
-                    UnitQuaternion::new_normalize(Quaternion::new(w, x, y, z)),
-                ))
-                .local_frame2(Isometry::translation(
-                    merge.glue[0],
-                    merge.glue[1],
-                    merge.glue[2],
-                ))
-                .build();
-            for axis in [JointAxis::LinX, JointAxis::LinY, JointAxis::LinZ] {
-                joint.set_motor_position(axis, 0.0, MERGE_STIFFNESS, MERGE_DAMPING);
-                joint.set_motor_max_force(axis, max_force);
+            if let Some(handle) = self.pin(
+                Some(merge.controller),
+                Some(merge.partner),
+                merge.seat,
+                merge.turn,
+                merge.glue,
+            ) {
+                self.merges.push(handle);
             }
-            for axis in [JointAxis::AngX, JointAxis::AngY, JointAxis::AngZ] {
-                joint.set_motor_position(axis, 0.0, MERGE_TURN_STIFFNESS, MERGE_TURN_DAMPING);
-                joint.set_motor_max_force(axis, max_force);
-            }
-            let handle = self.impulse_joints.insert(controller, partner, joint, true);
-            self.merges.push(handle);
         }
+    }
+
+    /// Replaces the docked connector pairs' constraints, which last until
+    /// the next call: `DockingConnectorPair.dock` adds its constraint anew
+    /// with the frames the lock has smoothed so far, the same spring of
+    /// motors as the merging glue's. Either craft may be the world.
+    pub fn set_docks(&mut self, docks: &[Dock]) {
+        for joint in self.docks.drain(..) {
+            self.impulse_joints.remove(joint, false);
+        }
+        for dock in docks {
+            if let Some(handle) = self.pin(dock.base, dock.plate, dock.seat, dock.turn, dock.glue) {
+                self.docks.push(handle);
+            }
+        }
+    }
+
+    /// Springs the body of `plate` to the body of `base`, each the ground
+    /// when `None`, so that the point `seat` of the base's frame, turned by
+    /// `turn`, meets the point `glue` of the plate's: Sable's fixed
+    /// constraint on a stiff spring, as the merging glue and the docking
+    /// connectors set it, with the two not colliding while it holds.
+    /// `None` when both are the ground.
+    fn pin(
+        &mut self,
+        base: Option<u32>,
+        plate: Option<u32>,
+        seat: [f32; 3],
+        turn: [f32; 4],
+        glue: [f32; 3],
+    ) -> Option<ImpulseJointHandle> {
+        let base_body = base.and_then(|id| self.body_of(id)).unwrap_or(self.ground);
+        let plate_body = plate.and_then(|id| self.body_of(id)).unwrap_or(self.ground);
+        let mass_of = |id: u32| {
+            self.body_of(id)
+                .and_then(|body| self.bodies.get(body))
+                .map(RigidBody::mass)
+        };
+        let (base_mass, plate_mass) = (base.and_then(mass_of), plate.and_then(mass_of));
+        // The mass the spring works against: both where both move, and
+        // only the one that moves otherwise.
+        let max_force = match (base_mass, plate_mass) {
+            (Some(m1), Some(m2)) => MERGE_MAX_ACCELERATION * m1 * m2 / (m1 + m2).max(1.0e-6),
+            (Some(mass), None) | (None, Some(mass)) => MERGE_MAX_ACCELERATION * mass,
+            (None, None) => return None,
+        };
+        let [x, y, z, w] = turn;
+        let mut joint = GenericJointBuilder::new(JointAxesMask::empty())
+            .contacts_enabled(false)
+            .local_frame1(Isometry::from_parts(
+                Translation::new(seat[0], seat[1], seat[2]),
+                UnitQuaternion::new_normalize(Quaternion::new(w, x, y, z)),
+            ))
+            .local_frame2(Isometry::translation(glue[0], glue[1], glue[2]))
+            .build();
+        for axis in [JointAxis::LinX, JointAxis::LinY, JointAxis::LinZ] {
+            joint.set_motor_position(axis, 0.0, MERGE_STIFFNESS, MERGE_DAMPING);
+            joint.set_motor_max_force(axis, max_force);
+        }
+        for axis in [JointAxis::AngX, JointAxis::AngY, JointAxis::AngZ] {
+            joint.set_motor_position(axis, 0.0, MERGE_TURN_STIFFNESS, MERGE_TURN_DAMPING);
+            joint.set_motor_max_force(axis, max_force);
+        }
+        Some(
+            self.impulse_joints
+                .insert(base_body, plate_body, joint, true),
+        )
+    }
+
+    /// Replaces the docking connector pairs, which last until the next call:
+    /// every pair of extended connectors facing each other within reach,
+    /// whether docked or not; the docked ones have no force left to give,
+    /// since their constraint holds them.
+    pub fn set_dock_pairs(&mut self, pairs: &[DockPair]) {
+        self.dock_pairs.clear();
+        self.dock_pairs.extend_from_slice(pairs);
     }
 
     /// Replaces the swivel bearings' hinges, which last until the next
@@ -1692,30 +1819,167 @@ impl SubLevelSystem {
     /// One physics step of every magnet pair, as `MagnetMap.physicsTick`
     /// runs them.
     fn apply_magnets(&mut self) {
-        for pair in &self.magnets {
-            let Some([first, second]) = self.magnet_forces(*pair) else {
+        let mut pushes = Vec::new();
+        for (pair, forces) in self
+            .magnets
+            .iter()
+            .map(|pair| (pair.ends(), self.magnet_forces(*pair)))
+            .chain(
+                self.dock_pairs
+                    .iter()
+                    .map(|pair| (pair.ends(), self.dock_forces(*pair))),
+            )
+        {
+            let Some([first, second]) = forces else {
                 continue;
             };
-            for (end, (force, torque)) in [(pair.first, first), (pair.second, second)] {
+            for (end, (force, torque)) in [(pair[0], first), (pair[1], second)] {
                 let MagnetEnd::SubLevel {
                     sublevel, centre, ..
                 } = end
                 else {
                     continue;
                 };
-                let Some(body) = self
-                    .body_of(sublevel)
-                    .and_then(|body| self.bodies.get_mut(body))
-                else {
-                    continue;
-                };
-                // `applyAndRecordPointForce` at the magnet, then
-                // `applyLinearAndAngularImpulse` with the torque alone.
-                let at = body.position() * Point::from(centre);
-                body.apply_impulse_at_point(force * SUBSTEP_DT, at, true);
-                body.apply_torque_impulse(torque * SUBSTEP_DT, true);
+                pushes.push((sublevel, centre, force, torque));
             }
         }
+        for (sublevel, own, force, torque) in pushes {
+            self.apply_at(sublevel, own, force, torque);
+        }
+    }
+
+    /// `applyAndRecordPointForce` at a point of sub-level `id`, in its own
+    /// frame, then `applyLinearAndAngularImpulse` with the torque alone,
+    /// both for one substep.
+    fn apply_at(&mut self, id: u32, own: [f32; 3], force: Vector3<f32>, torque: Vector3<f32>) {
+        let Some(body) = self.body_of(id).and_then(|body| self.bodies.get_mut(body)) else {
+            return;
+        };
+        let at = body.position() * Point::from(own);
+        body.apply_impulse_at_point(force * SUBSTEP_DT, at, true);
+        body.apply_torque_impulse(torque * SUBSTEP_DT, true);
+    }
+
+    /// What a docking pair's step does to each of its ends:
+    /// `DockingConnectorPair.applyForces` with its own force, torque and
+    /// symmetric torque, its distance scales, and its damping.
+    fn dock_forces(&self, pair: DockPair) -> Option<MagnetForces> {
+        let first = self.magnet_end(pair.first)?;
+        let second = self.magnet_end(pair.second)?;
+        // Two connectors standing in the world have nothing to move.
+        if first.body.is_none() && second.body.is_none() {
+            return None;
+        }
+        let relative = first.at.coords - second.at.coords;
+        // `canConnect`: less than four blocks apart, their moments opposed.
+        if relative.magnitude_squared() >= DOCKING_RANGE * DOCKING_RANGE
+            || first.moment.dot(&second.moment) >= 0.0
+        {
+            return None;
+        }
+        let distance = relative.magnitude();
+        let fighting = prevent_pair_fighting(distance, pair.closest);
+        let force_scale = 4.0 * fighting / (1.0 + (distance - 0.25).max(0.0)).powi(4);
+        let torque_scale = fighting / (1.0 + (distance - 0.5).max(0.0)).powi(2);
+
+        let (m1, m2) = (first.moment, second.moment);
+        // `getForce`: a dipole's pull, the way the moments lean on each
+        // other, and a term along the way between them.
+        let mut force = m2 * (-0.5 * m1.dot(&relative))
+            + m1 * (-0.5 * m2.dot(&relative))
+            + relative * m1.dot(&m2)
+            + relative
+                * (3.0 * m1.dot(&relative) * m2.dot(&relative)
+                    / (relative.magnitude_squared() + 1.0e-12));
+        force *= force_scale / 3.0;
+        // `getTorque` for each end: the other's moment across its own.
+        let torque1 = m2.cross(&m1) * torque_scale;
+        let torque2 = m1.cross(&m2) * torque_scale;
+        // The turn back to the nearest half turn: the error turned against its
+        // own way, so that the pair closes it.
+        let mut symmetric =
+            Self::orientation_difference(&first, &second, &pair.facing) * -torque_scale;
+
+        // Clamping: each limit reads as an acceleration, against the mass
+        // both ends put up along the way the pair pulls and turns.
+        let mut torque1_total = torque1 + symmetric;
+        let mut torque2_total = torque2 - symmetric;
+        symmetric = torque1_total - torque2_total;
+        let acceleration =
+            force * (first.inverse_normal_mass(&force) + second.inverse_normal_mass(&force));
+        // The turn each end is given, the force working at its magnet's
+        // lever included: Sable reads only the symmetric torque here, which
+        // leaves a light craft to be set spinning by the lever alone.
+        let turn1 = torque1_total + first.lever(&first.at).cross(&force);
+        let turn2 = torque2_total + second.lever(&second.at).cross(&(-force));
+        let angular = turn1 * first.inverse_rotational_mass(&turn1)
+            + turn2 * second.inverse_rotational_mass(&turn2);
+        let linear_kept = limit_scale(acceleration.magnitude(), MAGNET_LINEAR_LIMIT);
+        let angular_kept = limit_scale(angular.magnitude(), MAGNET_ANGULAR_LIMIT);
+        let mixed = linear_kept.min(angular_kept);
+        force *= mixed;
+        torque1_total *= mixed;
+        torque2_total *= mixed;
+        symmetric *= mixed;
+
+        // Damping by the relative motion of the ends, as a pair that
+        // attracts settles: `dampForce` and `dampTorque`, each by its own
+        // clamping scale and its own distance scale.
+        let s = -m1.dot(&m2);
+        let relative_velocity = second.velocity_at(&second.at) - first.velocity_at(&first.at);
+        let linear_inverse = first.inverse_normal_mass(&relative_velocity)
+            + second.inverse_normal_mass(&relative_velocity);
+        let m = 1.0 / linear_inverse;
+        let force_damping = s * linear_kept * force_scale;
+        if m * force_damping > 0.0 && linear_inverse > 0.0 {
+            // Damped as a critically damped spring would be, by the mass
+            // both ends put up; and never by more than a step can take,
+            // which a light craft's coefficient would ask for and overshoot.
+            let coefficient = (2.0 * DOCKING_DAMPING * (m * force_damping).sqrt())
+                .min(1.0 / (linear_inverse * SUBSTEP_DT));
+            force += relative_velocity * coefficient;
+        }
+        // The turn is damped along the symmetric torque, by the mass the
+        // ends put up along its way: read along the unit vector, as the
+        // reading does not depend on how long the torque is, and a
+        // vanishing one has no way to read along at all.
+        let way = symmetric.try_normalize(1.0e-6);
+        let angular_inverse = way.map_or(0.0, |way| {
+            first.inverse_rotational_mass(&way) + second.inverse_rotational_mass(&way)
+        });
+        let relative_turn = second.angular_velocity() - first.angular_velocity();
+        let m = 1.0 / angular_inverse;
+        let torque_damping = s * angular_kept * torque_scale;
+        let damping_torque = if m * torque_damping > 0.0 && angular_inverse > 0.0 {
+            let coefficient = (2.0 * DOCKING_DAMPING * (m * torque_damping).sqrt())
+                .min(1.0 / (angular_inverse * SUBSTEP_DT));
+            relative_turn * coefficient
+        } else {
+            Vector3::zeros()
+        };
+        torque1_total += damping_torque;
+        torque2_total -= damping_torque;
+        Some([(force, torque1_total), (-force, torque2_total)])
+    }
+
+    /// `getRelativeOrientationDifference`: how far the two connectors stand
+    /// from any half turn of each other, as the small turn that would bring
+    /// them there, in the world; the pair's symmetric torque.
+    fn orientation_difference(
+        first: &MagnetSpot,
+        second: &MagnetSpot,
+        facing: &[[f32; 4]; 2],
+    ) -> Vector3<f32> {
+        let orientation1 = first.orientation();
+        let orientation2 = second.orientation();
+        let facing1 = quaternion(facing[0]);
+        let facing2 = quaternion(facing[1]);
+        // How the second stands to the first, each on its own craft.
+        let second_to_first = orientation1.inverse() * orientation2 * facing2;
+        let relative = facing1 * second_to_first.inverse();
+        let target = nearest_half_turn(relative);
+        let residual = relative * target.inverse();
+        orientation1.transform_vector(&(residual.as_vector().xyz() * 2.0))
     }
 
     /// What a pair's step does to each of its ends, as a force and a torque
@@ -2582,8 +2846,8 @@ impl StepBody {
     fn velocity_at(&self, point: &Point<f32>) -> Vector3<f32> {
         // rapier's `velocity_at_point`: the speed of the centre of mass
         // and the spin about it.
-        let mass = self.pose * self.centre_of_mass;
-        self.angvel.cross(&(point.coords - mass)) + self.linvel
+        let mass = self.pose.transform_point(&Point::from(self.centre_of_mass));
+        self.angvel.cross(&(point.coords - mass.coords)) + self.linvel
     }
 
     /// Sable's `getInverseNormalMass`: how readily a force along the world
@@ -2640,6 +2904,80 @@ impl MagnetSpot {
             .as_ref()
             .map_or(0.0, |body| body.inverse_rotational_mass(direction))
     }
+
+    /// How fast the point of the body at the world `point` moves; a magnet
+    /// in the world stands still.
+    fn velocity_at(&self, point: &Point<f32>) -> Vector3<f32> {
+        self.body
+            .as_ref()
+            .map_or(Vector3::zeros(), |body| body.velocity_at(point))
+    }
+
+    /// How fast the body spins; a magnet in the world does not.
+    fn angular_velocity(&self) -> Vector3<f32> {
+        self.body
+            .as_ref()
+            .map_or(Vector3::zeros(), |body| body.angvel)
+    }
+
+    /// The body's orientation; a magnet in the world stands upright.
+    fn orientation(&self) -> UnitQuaternion<f32> {
+        self.body
+            .as_ref()
+            .map_or_else(UnitQuaternion::identity, |body| body.pose.rotation)
+    }
+
+    /// The lever a force at the world `point` works with: from the body's
+    /// centre of mass; nothing for a magnet in the world.
+    fn lever(&self, point: &Point<f32>) -> Vector3<f32> {
+        self.body.as_ref().map_or(Vector3::zeros(), |body| {
+            point.coords
+                - body
+                    .pose
+                    .transform_point(&Point::from(body.centre_of_mass))
+                    .coords
+        })
+    }
+}
+
+/// `preventPairFightingScale`: a pair that is not the closest either
+/// connector has pulls in proportion to how much further off it is than
+/// that one.
+fn prevent_pair_fighting(distance: f32, closest: [f32; 2]) -> f32 {
+    let nearest = closest[0].min(closest[1]);
+    if nearest < distance * 0.9 {
+        let k = nearest / (distance + 1.0e-5);
+        k * k
+    } else {
+        1.0
+    }
+}
+
+/// `(x, y, z, w)` as a unit quaternion.
+fn quaternion(coords: [f32; 4]) -> UnitQuaternion<f32> {
+    let [x, y, z, w] = coords;
+    UnitQuaternion::new_normalize(Quaternion::new(w, x, y, z))
+}
+
+/// `SimMathUtils.clampQuaternionToGrid` over `GridQuats.REAL.opposite()`:
+/// the half turn nearest `relative`, with the sign of each of its parts
+/// taken as `relative` has it, so that dividing by it takes the nearest
+/// half turn off.
+fn nearest_half_turn(relative: UnitQuaternion<f32>) -> UnitQuaternion<f32> {
+    let coords = *relative.as_vector();
+    let signs = coords.map(|value| if value < 0.0 { -1.0 } else { 1.0 });
+    let flattened = coords.component_mul(&signs);
+    let mut best = OPPOSITE_GRID[0];
+    let mut distance = f32::INFINITY;
+    for candidate in OPPOSITE_GRID {
+        let current = (flattened - *quaternion(candidate).as_vector()).norm_squared();
+        if current < distance {
+            distance = current;
+            best = candidate;
+        }
+    }
+    let signed = quaternion(best).as_vector().component_mul(&signs);
+    UnitQuaternion::new_normalize(Quaternion::from(signed))
 }
 
 /// `MagnetPair.forceDistanceScale` for a power of two, and
@@ -3060,6 +3398,45 @@ mod tests {
         assert!(system.step().gone.is_empty());
         assert!(system.set_body_pose(id, [0.0, -20_000.5, 0.0], [0.0, 0.0, 0.0, 1.0]));
         assert_eq!(system.step().gone, vec![id]);
+    }
+
+    #[test]
+    fn a_docking_pair_draws_a_craft_to_a_world_connector_without_flinging_it() {
+        // Two connectors facing each other, a block and two fifths out from
+        // the craft's edge: the pair's force draws the craft resting on the
+        // ground along the way between them, upright, and nothing grows.
+        let mut system = SubLevelSystem::new(Air::default());
+        let id = system.spawn([0.0, 64.5, 0.0]);
+        land_on(&mut system, id, slab(4, 4), 64);
+        let east = [0.5, 0.5, -0.5, 0.5];
+        let west = [0.5, -0.5, 0.5, 0.5];
+        let pair = DockPair {
+            first: MagnetEnd::SubLevel {
+                sublevel: id,
+                centre: [2.9, 0.0, 0.0],
+                moment: [31.6, 0.0, 0.0],
+            },
+            second: MagnetEnd::World {
+                centre: [5.1, 64.5, 0.0],
+                moment: [-31.6, 0.0, 0.0],
+            },
+            closest: [2.2, 2.2],
+            facing: [east, west],
+        };
+        let mut fastest = 0.0f32;
+        let mut fastest_turn = 0.0f32;
+        for _ in 0..60 {
+            serve(&mut system, 64);
+            system.set_dock_pairs(&[pair]);
+            system.step();
+            let body = &system.snapshots()[0];
+            fastest = fastest.max(Vector3::from(body.linear_velocity).magnitude());
+            fastest_turn = fastest_turn.max(Vector3::from(body.angular_velocity).magnitude());
+        }
+        let body = system.snapshots()[0];
+        assert!(body.position[0] > 0.5, "{:?}", body.position);
+        assert!(fastest < 30.0, "fastest {fastest}");
+        assert!(fastest_turn < 3.0, "fastest turn {fastest_turn}");
     }
 
     #[test]

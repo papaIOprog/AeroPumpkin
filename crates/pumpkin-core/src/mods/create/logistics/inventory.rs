@@ -284,6 +284,12 @@ pub type Handler = Arc<dyn ItemHandler>;
 #[must_use]
 pub fn handler_at(world: &Arc<World>, position: &BlockPos) -> Option<Handler> {
     let entity = world.get_block_entity(position)?;
+    if let Some(connector) = downcast_block_entity::<
+        crate::mods::simulated::docking_connector::DockingConnectorBlockEntity,
+    >(&entity)
+    {
+        return Some(connector.item_handler(world));
+    }
     if let Some(depot) = downcast_block_entity::<DepotBlockEntity>(&entity) {
         return Some(depot);
     }

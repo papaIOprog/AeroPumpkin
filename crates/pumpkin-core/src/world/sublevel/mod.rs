@@ -13,6 +13,7 @@
 
 pub mod aero;
 pub mod attachment;
+mod docking;
 mod lay;
 mod magnet;
 mod merging_glue;
@@ -2642,6 +2643,7 @@ impl World {
         let thrusts = self.propeller_thrusts();
         let merges = self.merging_glue_links();
         let swivels = self.swivel_links();
+        let docking = self.docking_tick();
         self.push_propeller_air();
         let (dirty, requests, step, news, laid) = {
             let mut manager = self.lock_sublevels();
@@ -2663,6 +2665,8 @@ impl World {
             manager.physics.set_thrusts(&thrusts);
             manager.physics.set_merges(&merges);
             manager.physics.set_swivels(&swivels);
+            manager.physics.set_dock_pairs(&docking.pairs);
+            manager.physics.set_docks(&docking.docks);
             let (requests, step) = manager.step_physics();
             (
                 manager.take_dirty(),

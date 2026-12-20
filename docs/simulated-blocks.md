@@ -24,10 +24,10 @@ Ports live in `crates/pumpkin-core/src/mods/simulated/` (one module per kind of 
 | Redstone | 6 | 6 | 0 | 0 |
 | Sensors and lasers | 7 | 7 | 0 | 0 |
 | Displays and input | 17 | 17 | 0 | 0 |
-| Docking and rope | 4 | 0 | 0 | 4 |
-| **All** | **95** | **91** | **0** | **4** |
+| Docking and rope | 4 | 2 | 0 | 2 |
+| **All** | **95** | **93** | **0** | **2** |
 
-So 91 blocks do what they do in Simulated and 4 do nothing (the two docking connectors and the two rope blocks).
+So 93 blocks do what they do in Simulated and 2 do nothing (the two rope blocks).
 
 ## Physics assembly and holding
 
@@ -91,7 +91,7 @@ These are Create kinetic blocks: each keeps Create's speed, source and network i
 
 | Blocks | What it does | Status | Needs |
 |:--|:--|:--|:--|
-| `docking_connector` (`extended`, `facing`, `powered`), `paired_docking_connector` (`facing`) | two magnets that dock a sub-level to another craft or to the world: a connector reaches out to the one it faces, and a docked pair shares a battery, an inventory and a tank between the two crafts | inert | |
+| `docking_connector` (`extended`, `facing`, `powered`), `paired_docking_connector` (`facing`) | a connector that, powered, pushes its plate (the paired block) out in front of it and pairs with the extended connector facing it within four blocks: the pair's magnetic pull and alignment turn (`DockingConnectorPair`) draw the crafts together until, within 20 degrees and half a block, the feet lock and a constraint pins the two tips together (`ConstraintSmoother`); a locked pair shares its slot and tank, a comparator reads 15 when docked and the nearest connector's distance before; unpowered, the pair lets go and the plate goes | ported | the battery has nothing to feed yet, the ComputerCraft wire, the creative player's break taking the connector with the plate |
 | `rope_connector`, `rope_winch` (`axis_along_first`, `facing`) | a rope strand of segments tied between two rope holders, in the world or on contraptions; the winch winds the strand in and out as it turns, to the length its threshold switch sets | inert | |
 
 ## Items and entities of the mod
