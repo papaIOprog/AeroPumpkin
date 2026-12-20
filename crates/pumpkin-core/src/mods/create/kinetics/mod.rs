@@ -400,6 +400,16 @@ pub fn of(entity: &Arc<dyn BlockEntity>) -> Option<&dyn KineticEntity> {
     {
         return Some(engine);
     }
+    if let Some(spring) =
+        any.downcast_ref::<crate::mods::simulated::torsion_spring::TorsionSpringBlockEntity>()
+    {
+        return Some(spring);
+    }
+    if let Some(output) =
+        any.downcast_ref::<crate::mods::simulated::torsion_spring::TorsionOutput>()
+    {
+        return Some(output);
+    }
     if let Some(auger) = any.downcast_ref::<crate::mods::simulated::auger::AugerShaftBlockEntity>()
     {
         return Some(auger);

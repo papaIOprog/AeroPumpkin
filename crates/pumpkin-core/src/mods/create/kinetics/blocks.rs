@@ -859,7 +859,7 @@ pub(in crate::mods) fn preferred_axis(world: &World, position: &BlockPos) -> Opt
 /// shaft beside it (so its back shaft meets it); without one, faces towards
 /// the player (`getNearestLookingDirection().getOpposite()`), or away when
 /// sneaking.
-pub(in crate::mods::create) fn directional_kinetic_on(args: &OnPlaceArgs<'_>) -> BlockStateId {
+pub(in crate::mods) fn directional_kinetic_on(args: &OnPlaceArgs<'_>) -> BlockStateId {
     let sneaking = args.player.get_entity().is_sneaking();
     let facing = match preferred_facing(args.world, args.position) {
         Some(side) if !sneaking => side.opposite(),
