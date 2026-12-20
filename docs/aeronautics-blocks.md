@@ -17,13 +17,13 @@ The physics is in `crates/pumpkin-sublevel/src/aero.rs` (balloons, lift, drag) a
 | Group | Blocks | Ported | Partial | Inert |
 |:--|--:|--:|--:|--:|
 | Propellers and propeller bearings | 5 | 5 | 0 | 0 |
-| Balloon skin: envelopes and encased shafts | 32 | 0 | 32 | 0 |
-| Heaters: hot air burner and steam vent | 2 | 0 | 2 | 0 |
-| Levitite | 3 | 2 | 1 | 0 |
+| Balloon skin: envelopes and encased shafts | 32 | 32 | 0 | 0 |
+| Heaters: hot air burner and steam vent | 2 | 2 | 0 | 0 |
+| Levitite | 3 | 3 | 0 | 0 |
 | Mounted potato cannon | 1 | 0 | 0 | 1 |
-| **All** | **43** | **7** | **35** | **1** |
+| **All** | **43** | **42** | **0** | **1** |
 
-So 7 blocks do what they do in Aeronautics (the propellers and the two levitite blocks), 35 do part of it (the whole balloon: its skin inflates and lifts, but cannot be dyed, encase a shaft, or be tuned), and 1 does nothing.
+So 42 blocks do what they do in Aeronautics and 1 does nothing (the mounted potato cannon, which waits for Create's potato cannon).
 
 ## Propellers and propeller bearings
 
@@ -40,8 +40,8 @@ A balloon is the air sealed in by `#aeronautics:airtight` blocks: the 32 envelop
 
 | Blocks | What it does | Status | Needs |
 |:--|:--|:--|:--|
-| `aeronautics:<colour>_envelope` (16 colours) | the skin of a balloon: airtight, light, a drag point; in Aeronautics a dye recolours it, and when it already has that colour the dye spreads to the envelopes next to it, or through every envelope connected to it (up to 125); anything falling on it bounces (65 % of its speed for the living, less for the rest) and takes no fall damage; pick block gives the envelope of that colour | partial | dyeing, the bounce |
-| `aeronautics:<colour>_envelope_encased_shaft` (16 colours, `axis` x/y/z) | the skin with a shaft through it: airtight where it stands, and a kinetic block that carries rotation along its axis like any encased shaft; placing a shaft on an envelope encases it, a wrench gives the envelope back | partial | the shaft's rotation, encasing a shaft, the wrench |
+| `aeronautics:<colour>_envelope` (16 colours) | the skin of a balloon: airtight, light, a drag point; a dye recolours it, and when it already has that colour the dye spreads to the envelopes next to it, or through every envelope connected to it (up to 125); anything falling on it bounces (65 % of its speed for the living, less for the rest) and takes no fall damage; pick block gives the envelope of that colour | ported | |
+| `aeronautics:<colour>_envelope_encased_shaft` (16 colours, `axis` x/y/z) | the skin with a shaft through it: airtight where it stands, and a kinetic block that carries rotation along its axis like any encased shaft, with the block entity the client animates; a shaft in hand on an envelope encases it, a wrench gives the envelope back | ported | |
 
 ## Heaters
 
@@ -49,8 +49,8 @@ A heater casts up to 80 blocks up its column: the first thing with a collision s
 
 | Blocks | What it does | Status | Needs |
 |:--|:--|:--|:--|
-| `aeronautics:adjustable_burner` (`powered`, `variant` fire/soulful) | Aeronautics' hot air burner: feeds its balloon `hotAirAmount × signal / 15` cubic metres, `hotAirAmount` a scroll value from 5 to 500 (500 by default); its block entity tells the client how full the balloon is; the `variant` is the flame's look, swapped by the item used on it | partial | the scroll value, the variant swap, the block entity data the client renders the fill from |
-| `aeronautics:steam_vent` (`facing`, `powered`, `variant` gold/iron, `waterlogged`) | a vent on a boiler: feeds its balloon `steamAmount × efficiency × signal / 15`, `steamAmount` a scroll value from 50 to 5000 (5000 by default) and `efficiency` the engine's, 0 to 1, from the boiler it sits on; vents next to each other share the strongest signal | partial | the boiler below it, the scroll value, the block entity data; the server now feeds the full 5000 at signal 15 with no boiler |
+| `aeronautics:adjustable_burner` (`powered`, `variant` fire/soulful) | Aeronautics' hot air burner: feeds its balloon `hotAirAmount × signal / 15` cubic metres, `hotAirAmount` a scroll value from 5 to 500 (500 by default); its block entity tells the client how full the balloon is; the `variant` is the flame's look, swapped by the item used on it | ported | |
+| `aeronautics:steam_vent` (`facing`, `powered`, `variant` gold/iron, `waterlogged`) | a vent on a boiler: feeds its balloon `steamAmount × efficiency × signal / 15`, `steamAmount` a scroll value from 50 to 5000 (5000 by default) and `efficiency` the engine's, 0 to 1, from the boiler it sits on (Create's fluid tank, `mods/create/fluids/tank.rs`); with no boiler it heats nothing; vents next to each other share the strongest signal | ported | |
 
 Pumpkin has one lifting gas, so a steam balloon lifts exactly like a hot air one of the same volume, as Aeronautics' two gas types have the same lift and timing.
 
@@ -59,7 +59,7 @@ Pumpkin has one lifting gas, so a steam balloon lifts exactly like a hot air one
 | Blocks | What it does | Status | Needs |
 |:--|:--|:--|:--|
 | `aeronautics:levitite`, `aeronautics:pearlescent_levitite` | `#aeronautics:levitite`: a floating material that holds its own weight and no more, so a sub-level of levitite hovers; it cannot ascend by itself | ported | |
-| `aeronautics:levitite_blend` (a fluid, `level` 0 to 15) | the blend the levitite grows from: a catalyzer block next to it (torch, campfire, fire, magma, a lit blaze burner) starts a crystallization that spreads through the blend and turns it into levitite; soul fire, a soul campfire or a soul torch give pearlescent levitite instead, and coal blocks or netherrack (soul sand, soul soil) next to the blend bias the spread that way; clay, coarse dirt, mud and packed mud break in the process (`levitite_breakable`) | partial | the fluid in the world, the crystallization, the bucket; today the blend is a name Create's fluid tanks accept and nothing else |
+| `aeronautics:levitite_blend` (`level` 0 to 15) | the blend the levitite grows from: a catalyzer block next to it (torch, campfire, fire, magma, a lit blaze burner) starts a crystallization that spreads through the blend and turns it into levitite; soul fire, a soul campfire or a soul torch give pearlescent levitite instead, and coal blocks or netherrack (soul sand, soul soil) next to the blend bias the spread that way; clay, coarse dirt, mud and packed mud break in the process (`levitite_breakable`); a catalyzer item used on the blend starts it too (`aeronautics:levitite_blend_crystallize`). The blend is a source block here, as Create's honey is, not a flowing fluid | ported | the blend flowing like a fluid |
 
 ## Mounted potato cannon
 
@@ -75,15 +75,15 @@ Not blocks, listed so that nothing of the mod is forgotten:
 |:--|:--|:--|
 | `aeronautics:aviators_goggles` | a helmet (`BaseArmorItem`) | the item exists; armour from modded items is not ported |
 | `aeronautics:end_stone_powder` | a crafting ingredient (crushed end stone) | static |
-| `aeronautics:levitite_blend_bucket` | a bucket of levitite blend | inert |
+| `aeronautics:levitite_blend_bucket` | a bucket of levitite blend | ported |
 | `aeronautics:music_disc_cloud_skipper` | a music disc | inert |
 | `aeronautics:propeller_bearing_contraption` (entity) | the sails a propeller bearing assembled | ported (`contraption/propeller.rs`) |
-| `aeronautics:gust` (entity) | the gust a leaking balloon spawns at its hole: a recoil impulse, 3 per game tick for 6 ticks, costing a cubic metre of gas | not ported; a balloon in Pumpkin only vents |
+| `aeronautics:gust` (entity) | the gust a leaking balloon spawns at its hole: a recoil impulse, 3 per game tick for 6 ticks, costing a cubic metre of gas | ported (`aeronautics/gust.rs`) |
 
 ## Tags the server reads
 
-`aeronautics:airtight` (the envelopes and wool) and `aeronautics:levitite` decide a block's part in the physics; `aeronautics:envelope` is what holds each other in an assembly. The catalyzer and `levitite_breakable` tags are in the dump but nothing reads them yet. Sable's tags apply to these blocks too: the envelopes are `sable:super_light`, and `balloon_drag.json` gives every airtight block its `simple_drag` material.
+`aeronautics:airtight` (the envelopes and wool) and `aeronautics:levitite` decide a block's part in the physics; `aeronautics:envelope` is what holds each other in an assembly; the catalyzer tags (`levitite_catalyzer`, `levitite_soul_catalyzer`, the adjacent ones and `levitite_catalyzer_no_consume`) and `levitite_breakable` say what starts a crystallization and what it breaks. Sable's tags apply to these blocks too: the envelopes are `sable:super_light`, and `balloon_drag.json` gives every airtight block its `simple_drag` material.
 
 ## Other namespaces of the pack
 
-Two more mods have blocks in the dump and are tracked nowhere else: `simulated:` (95 blocks: the physics assembler, handles, symmetric sails, springs, sensors, the redstone magnet, rope, link blocks and their parts) and `offroad:` (3 blocks: `borehead_bearing`, `rockcutting_wheel`, `wheel_mount`). They are not Create or Aeronautics blocks, so they are not in this doc or the Create one.
+Two more mods have blocks in the dump. Simulated's 95 blocks (the physics assembler, handles, symmetric sails, springs, sensors, the redstone magnet, the swivel bearing, docking and rope) are in [simulated-blocks.md](simulated-blocks.md). Offroad's 3 blocks (`offroad:borehead_bearing`, `rockcutting_wheel`, `wheel_mount`) and its `borehead_contraption_entity` are not ported yet.
