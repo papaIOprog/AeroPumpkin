@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 
 use pumpkin_data::block_properties::Axis;
-use pumpkin_data::mods::state_prop;
+use pumpkin_data::mods::{self, state_prop};
 use pumpkin_data::{Block, BlockDirection, BlockStateId};
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
@@ -145,6 +145,7 @@ pub fn rotation(block: &Block, state: BlockStateId) -> Option<Rotation> {
 
 /// `IRotate` of the ported kinetic blocks whose shafts follow their
 /// `facing` or another property of the state.
+#[expect(clippy::too_many_lines)]
 fn rotation_of_state(block: &Block, state: BlockStateId) -> Option<Rotation> {
     let plain = |axis: Axis, shafts: Shafts| Rotation {
         axis,
@@ -271,6 +272,18 @@ fn rotation_of_state(block: &Block, state: BlockStateId) -> Option<Rotation> {
         // Simulated's `TorsionSpringBlock`: turned from behind, about the way
         // it faces; its output shaft is the second cell, `TorsionOutput`.
         "simulated:torsion_spring" => plain(facing?.to_axis(), Shafts::Behind),
+        // Simulated's `SwivelBearingBlock`: along the way it faces, from the
+        // back only once it has assembled its plate, which turns ahead of it.
+        "simulated:swivel_bearing" => plain(
+            facing?.to_axis(),
+            if mods::state_prop(state, "assembled") == Some("true") {
+                Shafts::Behind
+            } else {
+                Shafts::AlongAxis
+            },
+        ),
+        // Its plate, `SwivelBearingPlateBlock`: a shaft into what it holds.
+        "simulated:swivel_bearing_link_block" => plain(facing?.to_axis(), Shafts::Towards),
         _ => return None,
     })
 }
@@ -498,6 +511,7 @@ const fn along(axis: Axis, offset: Vector3<i32>) -> i32 {
 
 /// `RotationPropagator.getRotationSpeedModifier`: the factor the block at
 /// `from` turns the one at `to` at; 0 when they do not connect.
+#[expect(clippy::too_many_lines)]
 pub fn speed_modifier(
     world: &Arc<World>,
     from: &Arc<dyn BlockEntity>,
@@ -523,6 +537,11 @@ pub fn speed_modifier(
         && from_rotation.has_shaft_towards(from_state.id, direction)
         && to_rotation.has_shaft_towards(to_state.id, direction.opposite());
     let by_gears = from_rotation.cog == Cog::Small && to_rotation.cog == Cog::Small;
+    // Cells linked by what the block says turn each other whatever lies
+    // between them, as a swivel bearing and its plate do.
+    if let Some(link) = kinetics::of(from).and_then(|kinetic| kinetic.link_modifier(to)) {
+        return link;
+    }
     // The two cells of an `ExtraKinetics` block turn each other by what the
     // block says, with no shafts between them.
     if from_position == to_position
@@ -840,6 +859,9 @@ pub(super) fn neighbour_positions(
 ) -> Vec<BlockPos> {
     let own = entity.get_position();
     let mut positions = potential_neighbours(world, &own);
+    if let Some(kinetic) = kinetics::of(entity) {
+        positions.extend(kinetic.linked_cells());
+    }
     let (block, state) = world.get_block_and_state(&kinetics::plain_position(&own));
     if let Some(cell) = cell_rotation(entity, (block, state.id))
         && cell.cog != Cog::None

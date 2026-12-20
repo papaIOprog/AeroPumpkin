@@ -301,6 +301,17 @@ pub trait KineticEntity: BlockEntity {
     ) -> Option<f32> {
         None
     }
+    /// `addPropagationLocations` with `isCustomConnection`: other kinetic
+    /// cells this one turns or is turned by, wherever they are parked, as
+    /// a swivel bearing and its plate are.
+    fn linked_cells(&self) -> Vec<BlockPos> {
+        Vec::new()
+    }
+    /// `propagateRotationTo` towards a cell of [`Self::linked_cells`], which
+    /// turn each other whatever lies between them; `None` for any other.
+    fn link_modifier(&self, _to: &Arc<dyn BlockEntity>) -> Option<f32> {
+        None
+    }
 }
 
 /// `BeltProcessingBehaviour.ProcessingResult`.
@@ -423,6 +434,20 @@ pub fn of(entity: &Arc<dyn BlockEntity>) -> Option<&dyn KineticEntity> {
         any.downcast_ref::<crate::mods::simulated::analog_transmission::AnalogCogwheel>()
     {
         return Some(cogwheel);
+    }
+    if let Some(bearing) =
+        any.downcast_ref::<crate::mods::simulated::swivel_bearing::SwivelBearingBlockEntity>()
+    {
+        return Some(bearing);
+    }
+    if let Some(cogwheel) = any.downcast_ref::<crate::mods::simulated::swivel_bearing::SwivelCog>()
+    {
+        return Some(cogwheel);
+    }
+    if let Some(plate) =
+        any.downcast_ref::<crate::mods::simulated::swivel_bearing::SwivelPlateBlockEntity>()
+    {
+        return Some(plate);
     }
     if let Some(auger) = any.downcast_ref::<crate::mods::simulated::auger::AugerShaftBlockEntity>()
     {

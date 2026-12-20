@@ -20,14 +20,14 @@ Ports live in `crates/pumpkin-core/src/mods/simulated/` (one module per kind of 
 | Physics assembly and holding | 3 | 3 | 0 | 0 |
 | Handles | 18 | 18 | 0 | 0 |
 | Symmetric sails | 16 | 16 | 0 | 0 |
-| Kinetics | 24 | 22 | 0 | 2 |
+| Kinetics | 24 | 24 | 0 | 0 |
 | Redstone | 6 | 6 | 0 | 0 |
 | Sensors and lasers | 7 | 7 | 0 | 0 |
 | Displays and input | 17 | 17 | 0 | 0 |
 | Docking and rope | 4 | 0 | 0 | 4 |
-| **All** | **95** | **89** | **0** | **6** |
+| **All** | **95** | **91** | **0** | **4** |
 
-So 89 blocks do what they do in Simulated and 6 do nothing (the swivel bearing and its link block, the two docking connectors and the two rope blocks).
+So 91 blocks do what they do in Simulated and 4 do nothing (the two docking connectors and the two rope blocks).
 
 ## Physics assembly and holding
 
@@ -61,7 +61,7 @@ These are Create kinetic blocks: each keeps Create's speed, source and network i
 | `steering_wheel` (`facing`, `on_floor`, `waterlogged`) | a wheel turned by hand or by the drag of the view while it is held; it turns the shaft under it by the angle it has turned, up to a limit, and gives its angle to comparators. The client owns the drag and sends the angle it settles on | ported | |
 | `torsion_spring` (`facing`, `powered`) | turned from behind, its output shaft turns a set angle ahead of it and holds it while powered; a sequenced gearshift bounds the angle. The output is a second cell at the same place (`TorsionOutput`), a generator that winds back when the block is no longer powered | ported | |
 | `analog_transmission` (`axis`, `powered`) | a shaft with a cogwheel at its side that turns at a ratio set by the redstone signal the block gets, 1:1 without a signal and apart at 15; the cogwheel is the second cell (`ExtraCogwheel`) | ported | |
-| `swivel_bearing` (`assembled`, `facing`, `powered`), `swivel_bearing_link_block` (`facing`) | a kinetic block that, turned from behind or by the cogwheel at its side, assembles the blocks in front of it into a plate sub-level hinged about the way it faces, and turns that plate by its rotation; the plate is the link block at the bearing's own place in the plot, kinetically one with the bearing; a bearing that locks (always, by default, unlocked by default, or never, by its value box) holds the plate where it is, and an empty hand lets it go | inert | |
+| `swivel_bearing` (`assembled`, `facing`, `powered`), `swivel_bearing_link_block` (`facing`) | a kinetic block whose cogwheel at its side (`ExtraKinetics`, `SwivelCog`) assembles the blocks in front of it, the bearing itself left where it stands, into a plate sub-level hinged about the way the bearing faces, and turns that plate by its rotation, 0.3 degrees a tick per RPM up to 96; the plate is the link block at the bearing's own place in the plot, kinetically one with the bearing wherever the two are parked; a bearing that locks (always, by default, unlocked by default, or never, by its value box) holds the plate where it is, a sequenced gearshift bounds the angle, and an empty hand on either lays the structure back where it was | ported | the wrench on the bearing (disassembly and turning); with nothing in front of it the plate stands one block ahead of the bearing, not around its hub |
 
 ## Redstone
 

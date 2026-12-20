@@ -360,6 +360,11 @@ const MERGE_TURN_STIFFNESS: f32 = 400.0;
 const MERGE_TURN_DAMPING: f32 = 40.0;
 const MERGE_MAX_ACCELERATION: f32 = 100.0;
 
+/// A vector as a unit vector, as a joint's axis has to be.
+fn axis(vector: [f32; 3]) -> Unit<Vector3<f32>> {
+    Unit::new_normalize(Vector3::new(vector[0], vector[1], vector[2]))
+}
+
 /// Simulated's spring, as `SpringBlockEntity.sable$physicsTick` acts on
 /// it every physics step: it draws its two ends together.
 ///
@@ -434,6 +439,34 @@ pub struct Merge {
     pub turn: [f32; 4],
     /// The partner glue's centre in the partner's own coordinates.
     pub glue: [f32; 3],
+}
+
+/// Simulated's swivel bearing at work: a hinge with a servo.
+///
+/// The hinge joins the sub-level the bearing stands on (or the world) and
+/// the plate sub-level it assembled, about the way the bearing faces; a
+/// locked bearing holds its plate at its target angle with the servo.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Swivel {
+    /// The sub-level the bearing stands on; `None` in the world.
+    pub base: Option<u32>,
+    /// The plate sub-level.
+    pub plate: u32,
+    /// The hinge's point, in front of the bearing: in the base's own
+    /// coordinates, or in the world's without a base. The axis is the way
+    /// the bearing faces, in the base's coordinates.
+    pub anchor: [f32; 3],
+    pub axis: [f32; 3],
+    /// The same point in the plate's own coordinates, and the way its link
+    /// block faces there.
+    pub attach: [f32; 3],
+    pub plate_axis: [f32; 3],
+    /// The servo: the angle it holds the plate at, in radians from the
+    /// assembled pose, and the motor's stiffness and damping, per unit
+    /// inertia as Sable's are per its total.
+    pub goal: f32,
+    pub stiffness: f32,
+    pub damping: f32,
 }
 
 /// How a spring damps the speed its ends close at, how hard it pulls
@@ -704,6 +737,9 @@ pub struct SubLevelSystem {
     pulls: Vec<ImpulseJointHandle>,
     /// The joints of the merging glues, which the host replaces every tick.
     merges: Vec<ImpulseJointHandle>,
+    /// The hinges of the swivel bearings, which the host replaces every
+    /// tick with the servo the bearings set.
+    swivels: Vec<ImpulseJointHandle>,
     /// The springs between sub-levels and the world, which the host
     /// replaces every tick, and how long each has been stretched.
     springs: Vec<Spring>,
@@ -754,6 +790,7 @@ impl SubLevelSystem {
             ground: RigidBodyHandle::invalid(),
             pulls: Vec::new(),
             merges: Vec::new(),
+            swivels: Vec::new(),
             springs: Vec::new(),
             snapping: Vec::new(),
             magnets: Vec::new(),
@@ -1546,6 +1583,40 @@ impl SubLevelSystem {
             }
             let handle = self.impulse_joints.insert(controller, partner, joint, true);
             self.merges.push(handle);
+        }
+    }
+
+    /// Replaces the swivel bearings' hinges, which last until the next
+    /// call: `SwivelBearingBlockEntity.attachConstraints`'s rotary
+    /// constraint, with `updateServoCoefficients`'s motor. The base is the
+    /// ground for a bearing in the world.
+    pub fn set_swivels(&mut self, swivels: &[Swivel]) {
+        for joint in self.swivels.drain(..) {
+            self.impulse_joints.remove(joint, false);
+        }
+        for swivel in swivels {
+            let Some(plate) = self.body_of(swivel.plate) else {
+                continue;
+            };
+            let base = swivel
+                .base
+                .and_then(|id| self.body_of(id))
+                .unwrap_or(self.ground);
+            let mut joint = RevoluteJointBuilder::new(axis(swivel.axis))
+                .local_anchor1(Point::from(swivel.anchor))
+                .local_anchor2(Point::from(swivel.attach))
+                .contacts_enabled(false)
+                .build();
+            joint.data.set_local_axis2(axis(swivel.plate_axis));
+            // A revolute joint turns about its local x axis.
+            joint.data.set_motor_position(
+                JointAxis::AngX,
+                swivel.goal,
+                swivel.stiffness,
+                swivel.damping,
+            );
+            let handle = self.impulse_joints.insert(base, plate, joint, true);
+            self.swivels.push(handle);
         }
     }
 
@@ -2989,6 +3060,47 @@ mod tests {
         assert!(system.step().gone.is_empty());
         assert!(system.set_body_pose(id, [0.0, -20_000.5, 0.0], [0.0, 0.0, 0.0, 1.0]));
         assert_eq!(system.step().gone, vec![id]);
+    }
+
+    #[test]
+    fn a_swivels_servo_turns_its_plate_to_the_target_and_holds_it() {
+        // Hinged about x at its own pivot and given a target angle, the plate
+        // turns there; a target that then stops is held, and an unlocked
+        // hinge (no stiffness) lets gravity swing it.
+        let mut system = SubLevelSystem::new(Air::default());
+        let id = airborne(&mut system, slab(2, 1), [0.0, 64.5, 0.0]);
+        let servo = |goal: f32, stiffness: f32, damping: f32| Swivel {
+            base: None,
+            plate: id,
+            anchor: [0.0, 64.5, 0.0],
+            axis: [1.0, 0.0, 0.0],
+            attach: [0.0, 0.0, 0.0],
+            plate_axis: [1.0, 0.0, 0.0],
+            goal,
+            stiffness,
+            damping,
+        };
+        let angle = |body: &BodySnapshot| 2.0 * (body.rotation[0]).atan2(body.rotation[3]);
+        for _ in 0..40 {
+            system.set_swivels(&[servo(1.0, 1600.0, 40.0)]);
+            system.step();
+        }
+        let hinged = system.snapshots()[0];
+        assert_close(hinged.position[1], 64.5);
+        let turned = angle(&hinged);
+        assert!(
+            turned > 0.8 && turned < 1.2,
+            "expected ~1 rad, got {turned}"
+        );
+        for _ in 0..20 {
+            system.set_swivels(&[servo(1.0, 1600.0, 40.0)]);
+            system.step();
+        }
+        let held = angle(&system.snapshots()[0]);
+        assert!(
+            (held - turned).abs() < 0.05,
+            "drifted from {turned} to {held}"
+        );
     }
 
     #[test]

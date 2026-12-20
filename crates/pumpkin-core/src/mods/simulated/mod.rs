@@ -25,6 +25,7 @@ pub mod redstone;
 pub mod sensor;
 pub mod spring;
 pub mod steering_wheel;
+pub mod swivel_bearing;
 pub mod throttle_lever;
 pub mod torsion_spring;
 pub mod typewriter;
@@ -91,6 +92,8 @@ pub fn register_blocks(blocks: &mut crate::block::registry::BlockRegistry) {
     blocks.register(torsion_spring::TorsionSpringBlock);
     blocks.register(analog_transmission::AnalogTransmissionBlock);
     blocks.register(merging_glue::MergingGlueBlock);
+    blocks.register(swivel_bearing::SwivelBearingBlock);
+    blocks.register(swivel_bearing::SwivelPlateBlock);
     blocks.register(magnet::RedstoneMagnetBlock);
     blocks.register(sensor::AltitudeSensorBlock);
     blocks.register(sensor::GimbalSensorBlock);
@@ -150,6 +153,12 @@ pub(crate) fn create_block_entity(
         merging_glue::ENTITY => Some(Arc::new(merging_glue::MergingGlueBlockEntity::new(
             position,
         ))),
+        swivel_bearing::ENTITY => Some(Arc::new(swivel_bearing::SwivelBearingBlockEntity::new(
+            position,
+        ))),
+        swivel_bearing::PLATE_ENTITY => Some(Arc::new(
+            swivel_bearing::SwivelPlateBlockEntity::new(position),
+        )),
         linked_receiver::DIRECTIONAL => Some(Arc::new(
             linked_receiver::LinkedReceiverBlockEntity::new(linked_receiver::DIRECTIONAL, position),
         )),
@@ -225,6 +234,12 @@ pub(crate) fn block_entity_from_nbt(
         )),
         merging_glue::ENTITY => Some(Arc::new(
             <merging_glue::MergingGlueBlockEntity as BlockEntity>::from_nbt(nbt, position),
+        )),
+        swivel_bearing::ENTITY => Some(Arc::new(swivel_bearing::SwivelBearingBlockEntity::read(
+            nbt, position,
+        ))),
+        swivel_bearing::PLATE_ENTITY => Some(Arc::new(
+            <swivel_bearing::SwivelPlateBlockEntity as BlockEntity>::from_nbt(nbt, position),
         )),
         nameplate::ENTITY => Some(Arc::new(
             <nameplate::NameplateBlockEntity as BlockEntity>::from_nbt(nbt, position),

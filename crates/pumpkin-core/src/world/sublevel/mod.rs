@@ -13,11 +13,13 @@
 
 pub mod aero;
 pub mod attachment;
+mod lay;
 mod magnet;
 mod merging_glue;
 pub(crate) mod propeller;
 pub mod sable;
 mod spring;
+mod swivel;
 
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -63,7 +65,9 @@ use pumpkin_world::world::BlockFlags;
 use rand::RngExt;
 
 use crate::entity::r#type::from_type;
-use crate::mods::glue::{GlueEntity, GlueKind, glue_boxes, play_named_sound, with_glue_by_id};
+use crate::mods::glue::{
+    GlueBox, GlueEntity, GlueKind, glue_boxes, play_named_sound, with_glue_by_id,
+};
 use crate::mods::packets::write_block_pos;
 use crate::mods::simulated::physics_assembler;
 use crate::mods::simulated::physics_staff::{self, Action};
@@ -1259,6 +1263,14 @@ impl SubLevelManager {
         self.levels.iter().any(|level| level.id == id)
     }
 
+    /// Whether sub-level `id` exists and its plot has been copied into.
+    #[must_use]
+    pub fn is_ready(&self, id: u32) -> bool {
+        self.levels
+            .iter()
+            .any(|level| level.id == id && level.ready)
+    }
+
     /// The uuid the clients know the sub-level parked over `block` by.
     #[must_use]
     pub fn uuid_at(&self, block: &BlockPos) -> Option<Uuid> {
@@ -1313,7 +1325,7 @@ impl SubLevelManager {
             .unwrap_or_default()
     }
 
-    fn id_of(&self, uuid: Uuid) -> Option<u32> {
+    pub(crate) fn id_of(&self, uuid: Uuid) -> Option<u32> {
         self.levels
             .iter()
             .find(|level| level.uuid == uuid)
@@ -1481,6 +1493,21 @@ impl SubLevelManager {
             .iter()
             .find(|level| level.id == id)
             .map(|level| level.pivot)
+    }
+
+    /// Moves the body of sub-level `id` to a pose: a bearing on a sub-level
+    /// gives the plate it assembles the pose its pivot has there.
+    pub fn set_body_pose(&mut self, id: u32, position: [f64; 3], orientation: [f32; 4]) -> bool {
+        self.physics.set_body_pose(id, position, orientation)
+    }
+
+    /// The uuid the clients know sub-level `id` by.
+    #[must_use]
+    pub fn uuid_of(&self, id: u32) -> Uuid {
+        self.levels
+            .iter()
+            .find(|level| level.id == id)
+            .map_or_else(Uuid::new_v4, |level| level.uuid)
     }
 
     /// Where the body of sub-level `id` sat relative to its region's anchor
@@ -2343,6 +2370,31 @@ fn tight_bounds(anchor: Vector3<i32>, voxels: &[Voxel]) -> [i32; 6] {
     tight
 }
 
+/// Simulated's `addInitialHoneyGlue`: the honey glue over the first block
+/// goes along, whether or not it holds anything; with an `anchor`, the glue
+/// holding the anchor goes along too unless it is `ignored`, as by a swivel
+/// bearing.
+fn initial_honey_glue(
+    glue: &[GlueBox],
+    start: BlockPos,
+    anchor: Option<Vector3<i32>>,
+    ignored: bool,
+) -> Vec<i32> {
+    glue.iter()
+        .filter(|glue| {
+            glue.kind == GlueKind::Honey
+                && anchor.map_or_else(
+                    || glue.contains(start),
+                    |anchor| {
+                        let held = glue.contains(start) || glue.contains(BlockPos(anchor));
+                        held && !(ignored && glue.contains(BlockPos(anchor)))
+                    },
+                )
+        })
+        .map(|glue| glue.entity_id)
+        .collect()
+}
+
 /// Every chunk the content with these absolute parked bounds occupies, as in
 /// Sable's full sync: one chunk packet per parked chunk.
 fn content_chunks(bounds: &[i32; 6]) -> Vec<Vector2<i32>> {
@@ -2589,6 +2641,7 @@ impl World {
         let magnets = self.magnet_pairs();
         let thrusts = self.propeller_thrusts();
         let merges = self.merging_glue_links();
+        let swivels = self.swivel_links();
         self.push_propeller_air();
         let (dirty, requests, step, news, laid) = {
             let mut manager = self.lock_sublevels();
@@ -2609,6 +2662,7 @@ impl World {
             manager.physics.set_magnets(&magnets);
             manager.physics.set_thrusts(&thrusts);
             manager.physics.set_merges(&merges);
+            manager.physics.set_swivels(&swivels);
             let (requests, step) = manager.step_physics();
             (
                 manager.take_dirty(),
@@ -3109,7 +3163,7 @@ impl World {
     /// touches, up to [`MAX_ASSEMBLE_BLOCKS`]. The glue that held it
     /// together goes along. Returns the sub-level id.
     pub fn assemble_connected(self: &Arc<Self>, start: Vector3<i32>) -> Result<u32, String> {
-        let (blocks, glue) = self.gathered(start)?;
+        let (blocks, glue) = self.gathered(start, None, false)?;
         let (mut min, mut max) = (blocks[0], blocks[0]);
         for block in &blocks {
             min.x = min.x.min(block.x);
@@ -3125,12 +3179,16 @@ impl World {
 
     /// The blocks of the contraption around `start`, and the ids of the glue
     /// entities that held it together: Simulated's
-    /// `SimAssemblyContraption.searchMovedStructure`, which is Create's
-    /// `Contraption.moveBlock`. A block that cannot be moved is left out,
-    /// unless it is the one the contraption is gathered around.
-    fn gathered(
+    /// `SimAssemblyContraption(anchor, ignoreEnclosingGlue).searchMovedStructure`,
+    /// which is Create's `Contraption.moveBlock`. A block that cannot be
+    /// moved is left out, unless it is the one the contraption is gathered
+    /// around. The `anchor` block stays where it is, whatever holds it: a
+    /// bearing gathering what stands in front of it.
+    pub(super) fn gathered(
         self: &Arc<Self>,
         start: Vector3<i32>,
+        anchor: Option<Vector3<i32>>,
+        ignore_enclosing_glue: bool,
     ) -> Result<(Vec<Vector3<i32>>, Vec<i32>), String> {
         let start_pos = BlockPos(start);
         if !self.is_in_build_limit(start_pos) {
@@ -3147,13 +3205,7 @@ impl World {
             return Err("that block cannot be moved".to_owned());
         }
         let glue = glue_boxes(self);
-        // Simulated's addInitialHoneyGlue: the honey glue over the first
-        // block goes along, whether or not it holds anything.
-        let mut used: Vec<i32> = glue
-            .iter()
-            .filter(|glue| glue.kind == GlueKind::Honey && glue.contains(start_pos))
-            .map(|glue| glue.entity_id)
-            .collect();
+        let mut used = initial_honey_glue(&glue, start_pos, anchor, ignore_enclosing_glue);
         let mut blocks: Vec<Vector3<i32>> = Vec::new();
         let mut seen: FxHashSet<BlockPos> = FxHashSet::default();
         // A brittle first block is not searched around.
@@ -3164,6 +3216,9 @@ impl World {
         while let Some(at) = frontier.pop_front() {
             let pos = BlockPos(at);
             if !seen.insert(pos) {
+                continue;
+            }
+            if Some(at) == anchor {
                 continue;
             }
             if !self.is_in_build_limit(pos) {
@@ -3186,9 +3241,28 @@ impl World {
                     frontier.push_back(half.0);
                 }
             }
+            // An unassembled swivel bearing takes the block in front of it,
+            // and the honey glue over that block.
+            if block.name == "simulated:swivel_bearing"
+                && let Some(facing) = crate::mods::simulated::directional_axis::facing(state.id)
+            {
+                let front = pos.offset(facing.to_offset());
+                let fresh: Vec<i32> = glue
+                    .iter()
+                    .filter(|glue| {
+                        glue.kind == GlueKind::Honey
+                            && glue.contains(front)
+                            && !glue.contains(pos)
+                            && !used.contains(&glue.entity_id)
+                    })
+                    .map(|glue| glue.entity_id)
+                    .collect();
+                used.extend(fresh);
+                frontier.push_back(front.0);
+            }
             for offset in ASSEMBLY_NEIGHBOURS {
                 let next = BlockPos(at + offset);
-                if seen.contains(&next) {
+                if seen.contains(&next) || Some(next.0) == anchor {
                     continue;
                 }
                 let (next_block, next_state) = self.get_block_and_state(&next);
@@ -3240,7 +3314,7 @@ impl World {
 
     /// [`Self::assemble_region`] with the body's pivot at `pivot`, the point
     /// its content turns about; the region's centre unless given.
-    fn assemble_region_about(
+    pub(super) fn assemble_region_about(
         self: &Arc<Self>,
         min: Vector3<i32>,
         max: Vector3<i32>,
@@ -4008,6 +4082,7 @@ impl World {
             self.add_block_entity_nbt(position, &nbt);
             crate::mods::create::kinetics::reset(self, &position);
             self.spring_moved(&restored, &position);
+            self.swivel_moved(&restored, &position);
         }
     }
 
