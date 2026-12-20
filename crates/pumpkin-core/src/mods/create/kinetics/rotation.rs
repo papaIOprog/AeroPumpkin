@@ -125,7 +125,9 @@ pub fn rotation(block: &Block, state: BlockStateId) -> Option<Rotation> {
         | "create:rotation_speed_controller"
         | "create:rope_pulley"
         // Simulated's `AugerShaftBlock`, a `RotatedPillarKineticBlock`.
-        | "simulated:auger_shaft" => (Shafts::AlongAxis, Cog::None),
+        | "simulated:auger_shaft"
+        // Its `AnalogTransmissionBlock`, whose cogwheel is the second cell.
+        | "simulated:analog_transmission" => (Shafts::AlongAxis, Cog::None),
         // The `AugerCogBlock` on it is a small cogwheel.
         "create:cogwheel" | "simulated:auger_cog" => (Shafts::AlongAxis, Cog::Small),
         "create:large_cogwheel" => (Shafts::AlongAxis, Cog::Large),
@@ -339,7 +341,7 @@ fn saw_rotation(state: BlockStateId) -> Option<Rotation> {
 }
 
 /// The `axis` property of a state.
-fn axis_prop(state: BlockStateId) -> Option<Axis> {
+pub(in crate::mods) fn axis_prop(state: BlockStateId) -> Option<Axis> {
     match pumpkin_data::mods::state_prop(state, "axis") {
         Some("x") => Some(Axis::X),
         Some("y") => Some(Axis::Y),
@@ -511,13 +513,6 @@ pub fn speed_modifier(
     let Some(to_rotation) = cell_rotation(to, (to_block, to_state.id)) else {
         return 0.0;
     };
-    // The two cells of an `ExtraKinetics` block turn each other by what the
-    // block says, with no shafts between them.
-    if from_position == to_position {
-        return kinetics::of(from)
-            .and_then(|kinetic| kinetic.propagate_to_extra(world, from, to))
-            .unwrap_or(0.0);
-    }
     let diff = to_position.0.sub(&from_position.0);
     let direction = nearest(diff);
     let aligned = [Axis::X, Axis::Y, Axis::Z]
@@ -528,6 +523,15 @@ pub fn speed_modifier(
         && from_rotation.has_shaft_towards(from_state.id, direction)
         && to_rotation.has_shaft_towards(to_state.id, direction.opposite());
     let by_gears = from_rotation.cog == Cog::Small && to_rotation.cog == Cog::Small;
+    // The two cells of an `ExtraKinetics` block turn each other by what the
+    // block says, with no shafts between them.
+    if from_position == to_position
+        && let Some(custom) =
+            kinetics::of(from).and_then(|kinetic| kinetic.propagate_to_extra(world, from, to))
+        && custom != 0.0
+    {
+        return custom;
+    }
     // `ChainConveyorBlockEntity.propagateRotationTo`: linked chain conveyors
     // turn together at 1:1 across their chain connections.
     if let (Some(from_cc), Some(to_cc)) = (
@@ -827,17 +831,16 @@ fn cell_rotation(entity: &Arc<dyn BlockEntity>, block: (&Block, BlockStateId)) -
         .or_else(|| rotation(block.0, block.1))
 }
 
-/// `getConnectedNeighbours`.
-fn connected_neighbours(
+/// `getPotentialNeighbourLocations` of a kinetic cell: its block's, and for
+/// the second cell of an `ExtraKinetics` block the diagonals its own cog
+/// reaches, and the block's other cell when the two turn each other.
+pub(super) fn neighbour_positions(
     world: &Arc<World>,
     entity: &Arc<dyn BlockEntity>,
-) -> Vec<(BlockPos, Arc<dyn BlockEntity>)> {
+) -> Vec<BlockPos> {
     let own = entity.get_position();
     let mut positions = potential_neighbours(world, &own);
     let (block, state) = world.get_block_and_state(&kinetics::plain_position(&own));
-    // A cell's cog reaches its diagonals as its block's would, by its own
-    // configuration; and the second cell of its own block turns with it when
-    // the block says the two are connected.
     if let Some(cell) = cell_rotation(entity, (block, state.id))
         && cell.cog != Cog::None
         && rotation(block, state.id).is_none_or(|block_rotation| block_rotation.cog == Cog::None)
@@ -848,14 +851,24 @@ fn connected_neighbours(
             }
         }
     }
-    if !kinetics::is_extra(&own)
-        && let Some(kinetic) = kinetics::of(entity)
+    if let Some(kinetic) = kinetics::of(entity)
         && kinetic.connects_extra()
-        && let Some(extra) = kinetic.extra_kinetics()
     {
-        positions.push(extra.get_position());
+        if kinetics::is_extra(&own) {
+            positions.push(kinetics::plain_position(&own));
+        } else if let Some(extra) = kinetic.extra_kinetics() {
+            positions.push(extra.get_position());
+        }
     }
     positions
+}
+
+/// `getConnectedNeighbours`.
+fn connected_neighbours(
+    world: &Arc<World>,
+    entity: &Arc<dyn BlockEntity>,
+) -> Vec<(BlockPos, Arc<dyn BlockEntity>)> {
+    neighbour_positions(world, entity)
         .into_iter()
         .filter_map(|position| {
             let neighbour = kinetics::at(world, &position)?;

@@ -6,6 +6,7 @@
 //! Simulated's other content is what the profile makes of it: real to the
 //! clients, inert here.
 
+pub mod analog_transmission;
 pub mod auger;
 pub mod directional_axis;
 pub mod directional_gearshift;
@@ -84,6 +85,7 @@ pub fn register_blocks(blocks: &mut crate::block::registry::BlockRegistry) {
     blocks.register(nav_table::NavTableBlock);
     blocks.register(typewriter::LinkedTypewriterBlock);
     blocks.register(torsion_spring::TorsionSpringBlock);
+    blocks.register(analog_transmission::AnalogTransmissionBlock);
     blocks.register(magnet::RedstoneMagnetBlock);
     blocks.register(sensor::AltitudeSensorBlock);
     blocks.register(sensor::GimbalSensorBlock);
@@ -137,6 +139,9 @@ pub(crate) fn create_block_entity(
         torsion_spring::ENTITY => Some(Arc::new(torsion_spring::TorsionSpringBlockEntity::new(
             position,
         ))),
+        analog_transmission::ENTITY => Some(Arc::new(
+            analog_transmission::AnalogTransmissionBlockEntity::new(position),
+        )),
         linked_receiver::DIRECTIONAL => Some(Arc::new(
             linked_receiver::LinkedReceiverBlockEntity::new(linked_receiver::DIRECTIONAL, position),
         )),
@@ -207,6 +212,9 @@ pub(crate) fn block_entity_from_nbt(
         torsion_spring::ENTITY => Some(Arc::new(torsion_spring::TorsionSpringBlockEntity::read(
             nbt, position,
         ))),
+        analog_transmission::ENTITY => Some(Arc::new(
+            analog_transmission::AnalogTransmissionBlockEntity::read(nbt, position),
+        )),
         nameplate::ENTITY => Some(Arc::new(
             <nameplate::NameplateBlockEntity as BlockEntity>::from_nbt(nbt, position),
         )),

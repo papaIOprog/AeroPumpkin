@@ -90,6 +90,9 @@ pub struct KineticData {
     pub validate: bool,
     /// `initialize` has yet to join the block to its saved network.
     pub unjoined: bool,
+    /// `detachKinetics` and `removeSource` are due on the next pass, before
+    /// it looks for what turns the block again.
+    pub detach_first: bool,
 }
 
 /// `C:transmission.sequencer.SequencerInstructions`: what one step of a
@@ -194,6 +197,7 @@ impl Default for KineticData {
             validation_countdown: 0,
             validate: false,
             unjoined: true,
+            detach_first: false,
         }
     }
 }
@@ -409,6 +413,16 @@ pub fn of(entity: &Arc<dyn BlockEntity>) -> Option<&dyn KineticEntity> {
         any.downcast_ref::<crate::mods::simulated::torsion_spring::TorsionOutput>()
     {
         return Some(output);
+    }
+    if let Some(transmission) = any.downcast_ref::<
+        crate::mods::simulated::analog_transmission::AnalogTransmissionBlockEntity,
+    >() {
+        return Some(transmission);
+    }
+    if let Some(cogwheel) =
+        any.downcast_ref::<crate::mods::simulated::analog_transmission::AnalogCogwheel>()
+    {
+        return Some(cogwheel);
     }
     if let Some(auger) = any.downcast_ref::<crate::mods::simulated::auger::AugerShaftBlockEntity>()
     {
@@ -857,7 +871,10 @@ pub fn detach(world: &Arc<World>, position: &BlockPos) {
 /// `handleRemoved`'s second half: the neighbours that took their speed from
 /// `gone` look for another source.
 fn missing_sources(world: &Arc<World>, gone: &BlockPos) {
-    for neighbour in rotation::potential_neighbours(world, gone) {
+    let neighbours = at(world, gone)
+        .map(|entity| rotation::neighbour_positions(world, &entity))
+        .unwrap_or_else(|| rotation::potential_neighbours(world, gone));
+    for neighbour in neighbours {
         if let Some(entity) = at(world, &neighbour)
             && data(&entity).source == Some(*gone)
         {
@@ -890,7 +907,9 @@ pub fn removed(world: &Arc<World>, entity: &Arc<dyn BlockEntity>) {
 /// It looks for what turns it when it has yet to, checks its source now and
 /// then, and brings its network's numbers up to date. Runs in one pass
 /// after the block entities' own ticks, which only mark, as a level ticks
-/// them in order.
+/// them in order. What is to leave its network goes before anything looks
+/// for what turns it, so the two cells of an `ExtraKinetics` block are both
+/// off their networks before either comes back.
 pub fn tick(world: &Arc<World>) {
     let mut attention = std::mem::take(
         &mut world
@@ -899,8 +918,19 @@ pub fn tick(world: &Arc<World>) {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .attention,
     );
-    attention.sort_unstable_by_key(BlockPos::as_long);
-    attention.dedup_by_key(|position| position.as_long());
+    attention.sort_unstable_by_key(|position| (position.as_long(), is_extra(position)));
+    attention.dedup();
+    /// What the pass has yet to do for one cell.
+    struct Marked {
+        position: BlockPos,
+        entity: Arc<dyn BlockEntity>,
+        attach_now: bool,
+        validate: bool,
+        dirty: bool,
+        reactivate: bool,
+        unjoined: bool,
+    }
+    let mut marked = Vec::with_capacity(attention.len());
     for position in attention {
         let Some(entity) = at(world, &position) else {
             continue;
@@ -908,14 +938,17 @@ pub fn tick(world: &Arc<World>) {
         let Some(kinetic) = of(&entity) else {
             continue;
         };
-        let (attach_now, validate, dirty, reactivate, unjoined) = {
+        let (detach_now, attach_now, validate, dirty, reactivate, unjoined) = {
             let mut data = lock(&entity);
+            let detach_now = data.detach_first;
+            data.detach_first = false;
             let attach_now = data.update_speed;
             data.update_speed = false;
             let validate = data.validate;
             data.validate = false;
             let reactivate = kinetic.take_reactivation();
             (
+                detach_now,
                 attach_now,
                 validate,
                 data.network_dirty,
@@ -923,6 +956,30 @@ pub fn tick(world: &Arc<World>) {
                 data.unjoined,
             )
         };
+        if detach_now {
+            detach(world, &position);
+            remove_source(world, &entity);
+        }
+        marked.push(Marked {
+            position,
+            entity,
+            attach_now,
+            validate,
+            dirty,
+            reactivate,
+            unjoined,
+        });
+    }
+    for Marked {
+        position,
+        entity,
+        attach_now,
+        validate,
+        dirty,
+        reactivate,
+        unjoined,
+    } in marked
+    {
         if unjoined {
             initialize(world, &entity);
             edit(&entity, |data| data.unjoined = false);
@@ -1157,6 +1214,9 @@ pub fn write_nbt(data: &KineticData, nbt: &mut NbtCompound) {
             "Source",
             NbtTag::IntArray(vec![source.0.x, source.0.y, source.0.z]),
         );
+        // Simulated's `KineticBlockEntityMixin`: whether what turns the
+        // block is an `ExtraKinetics` block's second cell.
+        nbt.put_bool("ConnectedToExtraKinetics", is_extra(&source));
     }
     if let Some(id) = data.network {
         let mut network = NbtCompound::new();
