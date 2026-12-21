@@ -77,12 +77,14 @@ impl BlockBehaviour for HandleBlock {
         }
     }
 
-    /// `AbstractDirectionalAxisBlock.getStateForPlacement`.
+    /// `AbstractDirectionalAxisBlock.getStateForPlacement`: the handle
+    /// faces the face the player clicked, away from what it is fastened to.
+    /// `direction` is the way to that block, the other way round.
     fn on_place(&self, args: OnPlaceArgs<'_>) -> BlockStateId {
         let entity = args.player.get_entity();
         placed(
             args.block,
-            args.direction,
+            args.direction.opposite(),
             entity.get_horizontal_facing(),
             entity.is_sneaking(),
         )

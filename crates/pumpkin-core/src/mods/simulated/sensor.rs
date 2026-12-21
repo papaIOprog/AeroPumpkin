@@ -387,12 +387,14 @@ impl BlockMetadata for VelocitySensorBlock {
 }
 
 impl BlockBehaviour for VelocitySensorBlock {
-    /// `getStateForPlacement`, with `POWERED` at rest.
+    /// `getStateForPlacement`: the sensor faces the face the player
+    /// clicked, `direction` being the way to the block behind it; with
+    /// `POWERED` at rest.
     fn on_place(&self, args: OnPlaceArgs<'_>) -> BlockStateId {
         let entity = args.player.get_entity();
         placed(
             args.block,
-            args.direction,
+            args.direction.opposite(),
             entity.get_horizontal_facing(),
             entity.is_sneaking(),
         )

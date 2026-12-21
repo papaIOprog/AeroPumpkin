@@ -10,9 +10,11 @@ use pumpkin_data::block_properties::HorizontalFacing;
 use pumpkin_data::mods;
 use pumpkin_data::{Block, BlockDirection, BlockStateId, HorizontalFacingExt};
 
-/// `AbstractDirectionalAxisBlock.getStateForPlacement`: the block faces
-/// the `points` face, and its bar runs along the first coordinate, by
-/// which way the face or the player faces, unless `sneaking` swaps that.
+/// `AbstractDirectionalAxisBlock.getStateForPlacement`.
+///
+/// The block faces the `points` face, and its bar runs along the first
+/// coordinate, by which way the face or the player faces, unless `sneaking`
+/// swaps that. Its other properties stay as the default state has them.
 #[must_use]
 pub fn placed(
     block: &Block,
@@ -26,16 +28,20 @@ pub fn placed(
         player.to_block_direction().to_axis() == Axis::Z
     };
     let along_first = sneaking != along_first;
-    mods::state_with(
-        block,
-        &[
-            ("facing", direction_name(points)),
-            (
-                "axis_along_first",
-                if along_first { "true" } else { "false" },
-            ),
-        ],
-    )
+    let mut props: Vec<(&str, &str)> = mods::state_props(block.default_state.id).to_vec();
+    for (name, value) in [
+        ("facing", direction_name(points)),
+        (
+            "axis_along_first",
+            if along_first { "true" } else { "false" },
+        ),
+    ] {
+        match props.iter_mut().find(|(key, _)| *key == name) {
+            Some(slot) => slot.1 = value,
+            None => props.push((name, value)),
+        }
+    }
+    mods::state_with(block, &props)
 }
 
 /// The way a state's `facing` property points, as a direction.
@@ -126,5 +132,21 @@ mod tests {
             axis_direction(BlockDirection::Up, false),
             BlockDirection::South
         );
+    }
+
+    #[test]
+    fn a_block_with_more_properties_keeps_their_defaults_when_placed() {
+        // The velocity sensor has a `powered` property of its own: placing
+        // it sets the facing and the bar's way, and leaves that at rest.
+        crate::mods::profile::tests::install_test_profile();
+        let block = Block::from_registry_key("simulated:velocity_sensor").expect("sensor");
+        let state =
+            placed(block, BlockDirection::Down, HorizontalFacing::East, false).expect("state");
+        assert_eq!(facing(state.id), Some(BlockDirection::Down));
+        assert_eq!(
+            mods::state_prop(state.id, "axis_along_first"),
+            Some("false")
+        );
+        assert_eq!(mods::state_prop(state.id, "powered"), Some("0"));
     }
 }
