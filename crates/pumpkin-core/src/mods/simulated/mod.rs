@@ -23,6 +23,7 @@ pub mod physics_assembler;
 pub mod physics_staff;
 pub mod portable_engine;
 pub mod redstone;
+pub mod rope;
 pub mod sensor;
 pub mod spring;
 pub mod steering_wheel;
@@ -102,6 +103,8 @@ pub fn register_blocks(blocks: &mut crate::block::registry::BlockRegistry) {
     blocks.register(sensor::GimbalSensorBlock);
     blocks.register(sensor::VelocitySensorBlock);
     blocks.register(spring::SpringBlock);
+    blocks.register(rope::RopeConnectorBlock);
+    blocks.register(rope::RopeWinchBlock);
 }
 
 /// Registers the behaviours of Simulated's items, and how the data
@@ -111,7 +114,9 @@ pub fn register_items(items: &mut ItemRegistry) {
     items.register(honey_glue::HoneyGlueItem);
     items.register(physics_staff::PhysicsStaffItem);
     items.register(spring::SpringItem);
+    items.register(rope::RopeCouplingItem);
     nav_table::register_components();
+    rope::register_components();
 }
 
 /// The block entity of the mod's type `kind` (`namespace:path`) whose
@@ -185,11 +190,14 @@ pub(crate) fn create_block_entity(
         sensor::ALTITUDE => Some(Arc::new(sensor::AltitudeSensorBlockEntity::new(position))),
         sensor::VELOCITY => Some(Arc::new(sensor::VelocitySensorBlockEntity::new(position))),
         sensor::GIMBAL => Some(Arc::new(sensor::GimbalSensorBlockEntity::new(position))),
+        rope::CONNECTOR_ENTITY => Some(Arc::new(rope::RopeConnectorBlockEntity::new(position))),
+        rope::WINCH_ENTITY => Some(Arc::new(rope::RopeWinchBlockEntity::new(position))),
         _ => None,
     }
 }
 
 /// The same from the NBT a chunk or a move kept of it.
+#[expect(clippy::too_many_lines)]
 pub(crate) fn block_entity_from_nbt(
     kind: &str,
     nbt: &pumpkin_nbt::compound::NbtCompound,
@@ -290,6 +298,12 @@ pub(crate) fn block_entity_from_nbt(
         )),
         sensor::GIMBAL => Some(Arc::new(
             <sensor::GimbalSensorBlockEntity as BlockEntity>::from_nbt(nbt, position),
+        )),
+        rope::CONNECTOR_ENTITY => Some(Arc::new(
+            <rope::RopeConnectorBlockEntity as BlockEntity>::from_nbt(nbt, position),
+        )),
+        rope::WINCH_ENTITY => Some(Arc::new(
+            <rope::RopeWinchBlockEntity as BlockEntity>::from_nbt(nbt, position),
         )),
         _ => None,
     }

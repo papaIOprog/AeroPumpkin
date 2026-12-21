@@ -19,6 +19,7 @@
 //! dispatches onto rayon and cannot compete with the chunk generation pool.
 
 mod aero;
+mod rope;
 mod voxel;
 
 use std::collections::{HashMap, HashSet};
@@ -32,6 +33,7 @@ pub use aero::{
     THRUSTER_AIRFLOW, THRUSTER_THRUST, UNIVERSAL_DRAG, balloon_cells, cast_of,
 };
 pub use aero::{Cast, Cells};
+pub use rope::{RopeEnd, RopeStrand};
 
 pub use voxel::{FloatingMaterial, Material, MaterialBox, Voxel, VoxelKind, VoxelShape};
 
@@ -105,12 +107,18 @@ fn static_signature(voxels: &[Voxel]) -> u64 {
     hasher.finish()
 }
 
-/// A sub-level's own colliders meet the static world and other sub-levels,
-/// never their own body; the static world only meets sub-levels.
+/// A sub-level's own colliders meet the static world, other sub-levels and
+/// rope points, never their own body; the static world meets sub-levels and
+/// rope points.
 fn content_groups() -> InteractionGroups {
-    InteractionGroups::new(Group::GROUP_1, Group::GROUP_1 | Group::GROUP_2)
+    InteractionGroups::new(
+        Group::GROUP_1,
+        Group::GROUP_1 | Group::GROUP_2 | Group::GROUP_3,
+    )
 }
-const STATIC_GROUPS: InteractionGroups = InteractionGroups::new(Group::GROUP_2, Group::GROUP_1);
+fn static_groups() -> InteractionGroups {
+    InteractionGroups::new(Group::GROUP_2, Group::GROUP_1 | Group::GROUP_3)
+}
 
 /// Sable's integration parameters: two 25 ms steps per tick, stiff and
 /// well-damped contacts, a thorough solver, and islands too small to sleep.
@@ -821,6 +829,8 @@ pub struct SubLevelSystem {
     magnets: Vec<MagnetPair>,
     /// The docking connector pairs, which the host replaces every tick.
     dock_pairs: Vec<DockPair>,
+    /// The ropes, which the host describes every tick and the scene keeps.
+    ropes: HashMap<u128, rope::Rope>,
     /// The propellers' pushes, which the host replaces every tick.
     thrusts: Vec<Thrust>,
     sublevels: Vec<SubLevel>,
@@ -871,6 +881,7 @@ impl SubLevelSystem {
             snapping: Vec::new(),
             magnets: Vec::new(),
             dock_pairs: Vec::new(),
+            ropes: HashMap::new(),
             thrusts: Vec::new(),
             next_id: 1,
             index_of_id: HashMap::new(),
@@ -1182,7 +1193,7 @@ impl SubLevelSystem {
                 .friction_combine_rule(CoefficientCombineRule::Multiply)
                 .restitution(boxed.material.restitution)
                 .restitution_combine_rule(CoefficientCombineRule::Max)
-                .collision_groups(STATIC_GROUPS)
+                .collision_groups(static_groups())
                 // A shared cell belongs to no sub-level in particular.
                 .user_data(
                     Tag::Static {
@@ -3437,6 +3448,130 @@ mod tests {
         assert!(body.position[0] > 0.5, "{:?}", body.position);
         assert!(fastest < 30.0, "fastest {fastest}");
         assert!(fastest_turn < 3.0, "fastest turn {fastest_turn}");
+    }
+
+    #[test]
+    fn a_rope_sags_between_its_ends_and_reaches_no_further_than_its_segments() {
+        // Six points strung between two anchors three blocks apart in the
+        // world, two blocks of rope to spare: the ends stay pinned, the
+        // middle falls under gravity and swings to rest, and no segment ever
+        // runs past its length.
+        let mut system = SubLevelSystem::new(Air::default());
+        let points: Vec<[f32; 3]> = (0..6).map(|x| [x as f32, 64.5, 0.0]).collect();
+        let strand = RopeStrand {
+            id: 7,
+            points,
+            start: RopeEnd {
+                sub_level: None,
+                anchor: [0.0, 64.5, 0.0],
+            },
+            end: RopeEnd {
+                sub_level: None,
+                anchor: [3.0, 64.5, 0.0],
+            },
+            first_segment: 1.0,
+        };
+        system.set_ropes(std::slice::from_ref(&strand));
+        let mut lowest = f32::MAX;
+        for _ in 0..120 {
+            system.set_ropes(std::slice::from_ref(&strand));
+            system.step();
+            let points = system.rope_points(7);
+            assert_eq!(points.len(), 6);
+            for pair in points.windows(2) {
+                let apart = Vector3::from([
+                    pair[1][0] - pair[0][0],
+                    pair[1][1] - pair[0][1],
+                    pair[1][2] - pair[0][2],
+                ])
+                .magnitude();
+                assert!(apart <= 1.1, "segment {apart}");
+            }
+            lowest = lowest.min(points[2][1]);
+        }
+        let points = system.rope_points(7);
+        assert_close(points[0][0], 0.0);
+        assert_close(points[5][0], 3.0);
+        assert_close(points[0][1], 64.5);
+        assert_close(points[5][1], 64.5);
+        // A catenary of five units across three hangs about 0.9 low.
+        assert!(lowest < 63.8, "lowest {lowest}");
+
+        // A winch pays out two points at the start: the strand grows by
+        // them, and they are the ones that move.
+        let mut grown = strand.clone();
+        grown.points = vec![[0.0, 64.5, 0.0], [0.0, 64.5, 0.0]];
+        grown.points.extend(strand.points);
+        grown.first_segment = 0.4;
+        system.set_ropes(std::slice::from_ref(&grown));
+        system.step();
+        let points = system.rope_points(7);
+        assert_eq!(points.len(), 8);
+
+        // Left out, the rope goes with its bodies.
+        system.set_ropes(&[]);
+        assert!(!system.has_rope(7));
+        assert!(system.rope_points(7).is_empty());
+    }
+
+    #[test]
+    fn a_taut_rope_stays_taut_with_a_sliver_of_a_first_segment() {
+        // A rope tied between two holders four blocks and a hair apart: its
+        // first segment is that hair, the rest whole, and the ends pinned as
+        // far apart as the rope is long. Every segment keeps its reach; the
+        // frame alignment an earlier stand-in needed flew such a strand
+        // apart, its first two points nearly on top of each other.
+        let mut system = SubLevelSystem::new(Air::default());
+        let start = [247.5f32, 250.5, 244.5];
+        let end = [243.5f32, 250.3125, 244.5];
+        let apart = [end[0] - start[0], end[1] - start[1], end[2] - start[2]];
+        let distance = (apart[0] * apart[0] + apart[1] * apart[1] + apart[2] * apart[2]).sqrt();
+        let whole = distance.floor();
+        let short = distance - whole;
+        let way = [
+            apart[0] / distance,
+            apart[1] / distance,
+            apart[2] / distance,
+        ];
+        let mut points = vec![start];
+        for i in 0..(whole as usize + 1).max(1) {
+            let reach = i as f32 + short;
+            points.push([
+                start[0] + way[0] * reach,
+                start[1] + way[1] * reach,
+                start[2] + way[2] * reach,
+            ]);
+        }
+        let strand = RopeStrand {
+            id: 9,
+            points,
+            start: RopeEnd {
+                sub_level: None,
+                anchor: start,
+            },
+            end: RopeEnd {
+                sub_level: None,
+                anchor: end,
+            },
+            first_segment: short,
+        };
+        for tick in 0..40 {
+            system.set_ropes(std::slice::from_ref(&strand));
+            system.step();
+            let now = system.rope_points(9);
+            let longest = now
+                .windows(2)
+                .map(|pair| {
+                    let d = [
+                        pair[1][0] - pair[0][0],
+                        pair[1][1] - pair[0][1],
+                        pair[1][2] - pair[0][2],
+                    ];
+                    (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()
+                })
+                .fold(0.0f32, f32::max);
+            assert!(longest < 1.1, "tick {tick}: longest {longest}");
+        }
     }
 
     #[test]

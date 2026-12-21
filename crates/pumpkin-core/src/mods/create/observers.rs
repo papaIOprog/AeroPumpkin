@@ -595,7 +595,9 @@ impl ThresholdSwitchBlockEntity {
         let dir = target_direction(state.id);
         let target_pos = self.position.offset(dir.to_offset());
 
-        let measured: Option<(i32, i32, i32)> = inventory::handler_at(world, &target_pos)
+        // A `ThresholdSwitchObservable` in front, Simulated's rope winch,
+        // comes before any storage.
+        let stored: Option<(i32, i32, i32)> = inventory::handler_at(world, &target_pos)
             .map(|handler| {
                 let mut cur = 0i32;
                 let mut max = 0i32;
@@ -634,6 +636,7 @@ impl ThresholdSwitchBlockEntity {
                 }
                 Some((cur, 0, max))
             });
+        let measured = crate::mods::simulated::rope::threshold_level(world, &target_pos).or(stored);
 
         let (visual_level, schedule_power, changed) = {
             let mut d = self

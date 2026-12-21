@@ -458,6 +458,9 @@ pub fn of(entity: &Arc<dyn BlockEntity>) -> Option<&dyn KineticEntity> {
     {
         return Some(wheel);
     }
+    if let Some(winch) = any.downcast_ref::<crate::mods::simulated::rope::RopeWinchBlockEntity>() {
+        return Some(winch);
+    }
     if let Some(wheel) = any.downcast_ref::<crusher::CrushingWheelBlockEntity>() {
         return Some(wheel);
     }

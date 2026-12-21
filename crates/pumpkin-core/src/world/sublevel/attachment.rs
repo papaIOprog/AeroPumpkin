@@ -131,8 +131,10 @@ pub(crate) fn attached_towards(
             };
     }
     // A handle is fastened to the block it points away from, as its
-    // `BlockMovementChecks` has it.
-    if crate::mods::simulated::handle::is_handle(block) {
+    // `BlockMovementChecks` has it, and a rope holder the same.
+    if crate::mods::simulated::handle::is_handle(block)
+        || crate::mods::simulated::rope::is_holder(block)
+    {
         return crate::mods::simulated::directional_axis::facing(state.id)
             == Some(direction.opposite());
     }
@@ -333,8 +335,9 @@ pub(crate) fn takes(
         if attached_towards(to, to_state, direction.opposite()) {
             return true;
         }
-        // What a handle is fastened to goes with it.
-        if crate::mods::simulated::handle::is_handle(from)
+        // What a handle, or a rope holder, is fastened to goes with it.
+        if (crate::mods::simulated::handle::is_handle(from)
+            || crate::mods::simulated::rope::is_holder(from))
             && crate::mods::simulated::directional_axis::facing(from_state.id)
                 == Some(direction.opposite())
         {

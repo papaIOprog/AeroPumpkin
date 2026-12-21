@@ -282,6 +282,8 @@ pub struct World {
     /// Native sub-levels: rigid bodies carrying blocks and entities.
     /// Simulated sequentially on the tick thread, never on rayon.
     pub sublevels: std::sync::Mutex<sublevel::SubLevelManager>,
+    /// Simulated's `ServerLevelRopeManager`: the ropes, by their owners.
+    ropes: std::sync::Mutex<sublevel::rope::RopeManager>,
     /// Create's kinetic networks, by the place of the generator that
     /// started each.
     pub kinetics: std::sync::Mutex<crate::mods::create::kinetics::Kinetics>,
@@ -454,6 +456,7 @@ impl World {
             villager_poi: std::sync::Mutex::new(villager_poi::VillagerPoiStorage::default()),
             raids: std::sync::Mutex::new(raid::Raids::default()),
             sublevels: std::sync::Mutex::new(sublevel::SubLevelManager::with_air(sublevel_air)),
+            ropes: std::sync::Mutex::new(sublevel::rope::RopeManager::default()),
             kinetics: std::sync::Mutex::new(crate::mods::create::kinetics::Kinetics::default()),
             balloons: std::sync::Mutex::new(
                 crate::mods::aeronautics::balloon::WorldBalloons::default(),

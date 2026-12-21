@@ -1782,6 +1782,17 @@ pub(crate) mod tests {
                 ],
             ],
         ),
+        (
+            "simulated:rope_connector",
+            &[
+                &[("facing", "up"), ("axis_along_first", "true")],
+                &[("facing", "down"), ("axis_along_first", "true")],
+                &[("facing", "north"), ("axis_along_first", "true")],
+                &[("facing", "south"), ("axis_along_first", "true")],
+                &[("facing", "west"), ("axis_along_first", "true")],
+                &[("facing", "east"), ("axis_along_first", "true")],
+            ],
+        ),
     ];
 
     /// A dump of one modded block, item and entity type over a stub of

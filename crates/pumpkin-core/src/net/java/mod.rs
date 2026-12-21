@@ -1407,6 +1407,10 @@ impl JavaClient {
                     crate::mods::simulated::spring::place(player, payload.data);
                 } else if channel_str == crate::mods::simulated::PLACE_MERGING_GLUE {
                     crate::mods::simulated::merging_glue::place(player, payload.data);
+                } else if channel_str == crate::mods::simulated::rope::RIDE_ROPE {
+                    crate::mods::simulated::rope::ride_rope(player, payload.data);
+                } else if channel_str == crate::mods::simulated::rope::BREAK_ROPE {
+                    crate::mods::simulated::rope::break_rope(player, payload.data);
                 } else if channel_str == crate::mods::simulated::PHYSICS_STAFF_DRAG
                     && let Some(drag) =
                         crate::mods::simulated::physics_staff::read_drag(payload.data)

@@ -253,7 +253,7 @@ fn along(direction: BlockDirection) -> [f32; 3] {
 
 /// `SimLevelUtil.isAreaActuallyLoaded`: the chunks around `position` are
 /// there, or `position` is on a sub-level.
-fn area_loaded(
+pub(super) fn area_loaded(
     manager: &SubLevelManager,
     level: &pumpkin_world::level::Level,
     position: &BlockPos,

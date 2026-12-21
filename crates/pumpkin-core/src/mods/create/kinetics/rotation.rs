@@ -257,8 +257,9 @@ fn rotation_of_state(block: &Block, state: BlockStateId) -> Option<Rotation> {
             }
         }
         // `GaugeBlock`, `DeployerBlock`, `MechanicalPistonBlock`,
-        // `GantryCarriageBlock` and `FluidValveBlock`:
-        // `DirectionalAxisKineticBlock`, about the axis across the way they face.
+        // `GantryCarriageBlock` and `FluidValveBlock`, and Simulated's
+        // `RopeWinchBlock`: `DirectionalAxisKineticBlock`, about the axis
+        // across the way they face.
         "create:speedometer"
         | "create:stressometer"
         | "create:deployer"
@@ -266,7 +267,8 @@ fn rotation_of_state(block: &Block, state: BlockStateId) -> Option<Rotation> {
         | "create:sticky_mechanical_piston"
         | "create:gantry_carriage"
         | "create:fluid_valve"
-        | "simulated:directional_gearshift" => {
+        | "simulated:directional_gearshift"
+        | "simulated:rope_winch" => {
             plain(axis_across(facing?, along_first(state)), Shafts::AlongAxis)
         }
         // Simulated's `TorsionSpringBlock`: turned from behind, about the way

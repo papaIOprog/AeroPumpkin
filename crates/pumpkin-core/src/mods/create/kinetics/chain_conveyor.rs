@@ -1597,6 +1597,13 @@ pub fn handle_riding_packet(player: &Arc<Player>, data: &[u8]) {
         return;
     }
     player.living_entity.fall_distance.store(0.0);
+    keep_hanging(player, stop);
+}
+
+/// `ServerChainConveyorHandler.handleTTLPacket` and `handleStopRidingPacket`:
+/// the player is noted as hanging, or as let go. Ropes' riding packets come
+/// here too, wherever the rope is.
+pub fn keep_hanging(player: &Arc<Player>, stop: bool) {
     let mut hanging = HANGING_PLAYERS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);

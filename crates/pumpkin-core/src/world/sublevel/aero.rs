@@ -214,10 +214,17 @@ pub fn block_voxel(position: [i32; 3], block: &Block, state: &BlockState, signal
 /// The block's collision boxes, clipped to the unit cube as Sable does.
 #[must_use]
 pub fn collision_shape(state: &BlockState) -> VoxelShape {
+    let block = Block::from_state_id(state.id);
     // Simulated's docking plate: its shape lies in the connector's own block,
     // which is solid already, so two docked plates can share their block.
-    if Block::from_state_id(state.id).name == "simulated:paired_docking_connector" {
+    if block.name == "simulated:paired_docking_connector" {
         return VoxelShape::None;
+    }
+    // Simulated's rope holders, `BlockSubLevelCollisionShape`: the thin
+    // plate they stand on towards the block they are fastened to, not
+    // their look, which would catch the rope.
+    if crate::mods::simulated::rope::is_holder(block) {
+        return rope_plate(state);
     }
     let mut boxes: Vec<[f32; 6]> = Vec::new();
     for shape in state.get_block_collision_shapes() {
@@ -236,6 +243,28 @@ pub fn collision_shape(state: &BlockState) -> VoxelShape {
         [[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]] => VoxelShape::Cube,
         _ => VoxelShape::Boxes(boxes.into_boxed_slice()),
     }
+}
+
+/// `SimBlockShapes.ROPE_CONNECTOR_COLLIDER` as `DirectionalAxisShaper` turns
+/// it: a plate a quarter of a sixteenth thick, a sixteenth in from the
+/// sides, on the face the holder is fastened to, behind the way it faces.
+fn rope_plate(state: &BlockState) -> VoxelShape {
+    let low = 1.0 / 16.0;
+    let high = 15.0 / 16.0;
+    let thin = 0.25 / 16.0;
+    let far = 1.0 - thin;
+    let behind = crate::mods::simulated::directional_axis::facing(state.id)
+        .unwrap_or(BlockDirection::Up)
+        .opposite();
+    let plate = match behind {
+        BlockDirection::Up => [low, far, low, high, 1.0, high],
+        BlockDirection::Down => [low, 0.0, low, high, thin, high],
+        BlockDirection::North => [low, low, 0.0, high, high, thin],
+        BlockDirection::South => [low, low, far, high, high, 1.0],
+        BlockDirection::West => [0.0, low, low, thin, high, high],
+        BlockDirection::East => [far, low, low, 1.0, high, high],
+    };
+    VoxelShape::Boxes(vec![plate].into_boxed_slice())
 }
 
 /// What `block` in `state` does besides weighing something.
@@ -658,5 +687,70 @@ mod tests {
             VoxelKind::Solid
         );
         assert!(Block::WATER.default_state.is_liquid());
+    }
+
+    #[test]
+    fn rope_holders_collide_as_the_plate_they_stand_on() -> Result<(), &'static str> {
+        // `ROPE_CONNECTOR_COLLIDER` as `DirectionalAxisShaper` turns it: a
+        // thin plate on the face the holder is fastened to, behind the way
+        // it faces, a sixteenth in from the sides.
+        let thin = 0.25 / 16.0;
+        for (facing, plate) in [
+            (
+                "up",
+                [1.0 / 16.0, 0.0, 1.0 / 16.0, 15.0 / 16.0, thin, 15.0 / 16.0],
+            ),
+            (
+                "down",
+                [
+                    1.0 / 16.0,
+                    1.0 - thin,
+                    1.0 / 16.0,
+                    15.0 / 16.0,
+                    1.0,
+                    15.0 / 16.0,
+                ],
+            ),
+            (
+                "north",
+                [
+                    1.0 / 16.0,
+                    1.0 / 16.0,
+                    1.0 - thin,
+                    15.0 / 16.0,
+                    15.0 / 16.0,
+                    1.0,
+                ],
+            ),
+            (
+                "south",
+                [1.0 / 16.0, 1.0 / 16.0, 0.0, 15.0 / 16.0, 15.0 / 16.0, thin],
+            ),
+            (
+                "west",
+                [
+                    1.0 - thin,
+                    1.0 / 16.0,
+                    1.0 / 16.0,
+                    1.0,
+                    15.0 / 16.0,
+                    15.0 / 16.0,
+                ],
+            ),
+            (
+                "east",
+                [0.0, 1.0 / 16.0, 1.0 / 16.0, thin, 15.0 / 16.0, 15.0 / 16.0],
+            ),
+        ] {
+            let (_, state) = modded(
+                "simulated:rope_connector",
+                &[("facing", facing), ("axis_along_first", "true")],
+            )?;
+            let VoxelShape::Boxes(boxes) = collision_shape(state) else {
+                return Err("no plate");
+            };
+            assert_eq!(boxes.as_ref(), &[plate], "{facing}");
+        }
+        Ok(())
     }
 }

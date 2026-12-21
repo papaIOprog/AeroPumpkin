@@ -18,6 +18,7 @@ mod lay;
 mod magnet;
 mod merging_glue;
 pub(crate) mod propeller;
+pub(crate) mod rope;
 pub mod sable;
 mod spring;
 mod swivel;
@@ -1277,6 +1278,15 @@ impl SubLevelManager {
     pub fn uuid_at(&self, block: &BlockPos) -> Option<Uuid> {
         let id = self.containing(block)?;
         Some(self.levels.iter().find(|level| level.id == id)?.uuid)
+    }
+
+    /// The uuid of the sub-level whose plot holds `block`, by the plot
+    /// alone: this holds while the sub-level is still being copied in,
+    /// before its bounds are known or it is ready.
+    #[must_use]
+    pub fn uuid_in_plot(&self, block: &BlockPos) -> Option<Uuid> {
+        let plot = Self::plot_of_chunk(block.chunk_position())?;
+        Some(self.levels.iter().find(|level| level.plot == plot)?.uuid)
     }
 
     /// Players still tracking sub-level `id`, for telling them it is gone.
@@ -2644,6 +2654,7 @@ impl World {
         let merges = self.merging_glue_links();
         let swivels = self.swivel_links();
         let docking = self.docking_tick();
+        let ropes = self.rope_strands();
         self.push_propeller_air();
         let (dirty, requests, step, news, laid) = {
             let mut manager = self.lock_sublevels();
@@ -2667,6 +2678,7 @@ impl World {
             manager.physics.set_swivels(&swivels);
             manager.physics.set_dock_pairs(&docking.pairs);
             manager.physics.set_docks(&docking.docks);
+            manager.physics.set_ropes(&ropes.strands);
             let (requests, step) = manager.step_physics();
             (
                 manager.take_dirty(),
@@ -2697,6 +2709,7 @@ impl World {
         self.handle_impacts(&step.impacts);
         springs.stepped(&step.snapping);
         self.lock_sublevels().sync(self, &step.bodies);
+        self.ropes_stepped(&ropes);
         self.step_disassemblies();
         self.tell_staff_news(news);
     }
@@ -4087,6 +4100,7 @@ impl World {
             crate::mods::create::kinetics::reset(self, &position);
             self.spring_moved(&restored, &position);
             self.swivel_moved(&restored, &position);
+            self.rope_moved(&restored, &position);
         }
     }
 
