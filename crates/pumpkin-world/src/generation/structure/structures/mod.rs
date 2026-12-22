@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex};
 
-use pumpkin_data::{Block, BlockId, BlockState, BlockStateId};
+use pumpkin_data::{Block, BlockId, BlockState, BlockStateId, fluid::Fluid};
 use pumpkin_data::{Mirror, Rotation};
 use pumpkin_util::HeightMap;
 use pumpkin_util::{
@@ -481,6 +481,7 @@ impl StructurePiece {
     }
 
     /// `add_block` behind vanilla's `canBeReplaced` (see `fill_if`).
+    #[expect(clippy::too_many_arguments)]
     pub fn add_block_if(
         &self,
         world: &mut ProtoChunk,
@@ -511,17 +512,19 @@ impl StructurePiece {
             block = block.rotate(self.rotation);
         }
 
-        // World interaction
+        // World interaction. Vanilla `placeBlock` then schedules the placed block's fluid (flags 2).
         world.set_block_state(block_pos.x, block_pos.y, block_pos.z, block);
-
-        // let fluid_state = world.get_fluid_state(&block_pos);
-        // if !fluid_state.is_empty() {
-        //     world.schedule_fluid_tick(&block_pos, fluid_state.fluid(), 0);
-        // }
-
-        // if block.needs_post_processing() {
-        //     world.mark_block_for_post_processing(&block_pos);
-        // }
+        let placed_block = block.id.to_block_id();
+        let fluid = if block.is_waterlogged() || placed_block == Block::WATER.id {
+            Some(&Fluid::WATER)
+        } else if placed_block == Block::LAVA.id {
+            Some(&Fluid::LAVA)
+        } else {
+            None
+        };
+        if let Some(fluid) = fluid {
+            world.schedule_fluid_tick(block_pos.x, block_pos.y, block_pos.z, fluid);
+        }
     }
 
     /// Reorients a chest block state based on solid render neighbors, matching vanilla `StructurePiece.reorient`.
@@ -685,7 +688,11 @@ impl StructurePiece {
         use pumpkin_nbt::compound::NbtCompound;
 
         let world_pos = self.offset_pos(x, y, z);
-        if !bb.contains_pos(&world_pos) {
+        // Vanilla `createDispenser` leaves an existing dispenser alone (jungle temples have two
+        // traps that can land on the same block).
+        if !bb.contains_pos(&world_pos)
+            || chunk.get_block_state(&world_pos).to_block_id() == Block::DISPENSER.id
+        {
             return false;
         }
 
@@ -1004,6 +1011,16 @@ pub trait HeightSampler {
         _block_z: i32,
         _y: i32,
     ) -> Option<&'static pumpkin_data::BlockState> {
+        None
+    }
+
+    /// The biome at a block position, picked the way the structure context's biome source does.
+    fn sample_biome(
+        &mut self,
+        _block_x: i32,
+        _block_y: i32,
+        _block_z: i32,
+    ) -> Option<&'static pumpkin_data::biome::Biome> {
         None
     }
 }

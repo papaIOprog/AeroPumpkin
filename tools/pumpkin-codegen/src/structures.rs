@@ -106,6 +106,44 @@ pub struct SpawnOverrideStruct {
     pub spawns: Vec<SpawnEntryStruct>,
 }
 
+/// One `RuinedPortalStructure.Setup` from `worldgen/structure/ruined_portal*.json`.
+#[derive(Deserialize, Clone)]
+pub struct RuinedPortalSetupStruct {
+    pub placement: String,
+    pub air_pocket_probability: f32,
+    pub mossiness: f32,
+    pub overgrown: bool,
+    pub vines: bool,
+    pub replace_with_blackstone: bool,
+    pub can_be_cold: bool,
+    pub weight: f32,
+}
+
+impl ToTokens for RuinedPortalSetupStruct {
+    fn to_tokens(&self, tokens: &mut TokenStream) {
+        let placement = &self.placement;
+        let air_pocket_probability = self.air_pocket_probability;
+        let mossiness = self.mossiness;
+        let overgrown = self.overgrown;
+        let vines = self.vines;
+        let replace_with_blackstone = self.replace_with_blackstone;
+        let can_be_cold = self.can_be_cold;
+        let weight = self.weight;
+        tokens.extend(quote!(
+            RuinedPortalSetup {
+                placement: #placement,
+                air_pocket_probability: #air_pocket_probability,
+                mossiness: #mossiness,
+                overgrown: #overgrown,
+                vines: #vines,
+                replace_with_blackstone: #replace_with_blackstone,
+                can_be_cold: #can_be_cold,
+                weight: #weight,
+            }
+        ));
+    }
+}
+
 #[derive(Deserialize, Clone)]
 pub struct SpawnEntryStruct {
     #[serde(rename = "type")]
@@ -156,6 +194,9 @@ pub struct StructureStruct {
     /// Spawn overrides (e.g. for Ocean Monuments).
     #[serde(default)]
     pub spawn_overrides: BTreeMap<String, SpawnOverrideStruct>,
+    /// Weighted placement setups of the ruined portal variants.
+    #[serde(default)]
+    pub setups: Vec<RuinedPortalSetupStruct>,
     /// Optional beached flag for shipwrecks.
     pub is_beached: Option<bool>,
     /// Optional mineshaft variant ("normal" or "mesa").
@@ -455,6 +496,7 @@ impl ToTokens for StructureStruct {
         } else {
             quote!(None)
         };
+        let setups = &self.setups;
 
         let structure_type = structure_type_to_token(&self.structure_type);
 
@@ -474,6 +516,7 @@ impl ToTokens for StructureStruct {
                 use_expansion_hack: #use_expansion_hack,
                 pool_aliases: &[#(#pool_aliases),*],
                 spawn_overrides: &[#(#spawn_overrides),*],
+                setups: &[#(#setups),*],
                 is_beached: #is_beached,
                 mineshaft_type: #mineshaft_type,
                 biome_temp: #biome_temp,
@@ -964,6 +1007,19 @@ pub fn build() -> TokenStream {
             pub spawns: &'static [SpawnEntry],
         }
 
+        /// Vanilla `RuinedPortalStructure.Setup`.
+        #[derive(Clone, Copy, Debug)]
+        pub struct RuinedPortalSetup {
+            pub placement: &'static str,
+            pub air_pocket_probability: f32,
+            pub mossiness: f32,
+            pub overgrown: bool,
+            pub vines: bool,
+            pub replace_with_blackstone: bool,
+            pub can_be_cold: bool,
+            pub weight: f32,
+        }
+
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         pub enum HeightProvider {
             Uniform(UniformHeightProvider),
@@ -1096,6 +1152,7 @@ pub fn build() -> TokenStream {
             pub use_expansion_hack: Option<bool>,
             pub pool_aliases: &'static [PoolAliasBinding],
             pub spawn_overrides: &'static [SpawnOverride],
+            pub setups: &'static [RuinedPortalSetup],
             pub is_beached: Option<bool>,
             pub mineshaft_type: Option<&'static str>,
             pub biome_temp: Option<&'static str>,

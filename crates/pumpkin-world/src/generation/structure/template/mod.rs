@@ -101,6 +101,8 @@ pub fn place_template(
         origin,
         offset,
         rotation,
+        Mirror::None,
+        Vector3::new(0, 0, 0),
         skip_air,
         apply_waterlogging,
         processors,
@@ -131,13 +133,13 @@ fn shuffle_from_end(order: &mut [usize], rng: &mut impl RandomImpl) {
     }
 }
 
-/// Places a template the way `StructureTemplate.placeInWorld` does: the processor chain runs over
-/// every block first (`processBlockInfos`), then each `CappedProcessor` applies its delegate to a
-/// random subset (`finalizeProcessing`), then the blocks are written.
+/// Places a template the way `StructureTemplate.placeInWorld` does.
 ///
-/// `pivot` is the structure start that position predicates measure distances from (the
-/// `postProcess` pivot); `level_seed` seeds `CappedProcessor`'s random. Both are `None` outside
-/// world generation.
+/// The processor chain runs over every block first (`processBlockInfos`), then each
+/// `CappedProcessor` applies its delegate to a random subset (`finalizeProcessing`), then the
+/// blocks are written. `pivot` is the structure start that position predicates measure distances
+/// from (the `postProcess` pivot); `level_seed` seeds `CappedProcessor`'s random. Both are `None`
+/// outside world generation.
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub fn place_template_with_options(
     placer: &mut impl BlockPlacer,
@@ -145,6 +147,8 @@ pub fn place_template_with_options(
     origin: Vector3<i32>,
     offset: (i32, i32),
     rotation: Rotation,
+    mirror: Mirror,
+    rotation_pivot: Vector3<i32>,
     skip_air: bool,
     apply_waterlogging: bool,
     processors: &[StructureProcessor],
@@ -190,14 +194,12 @@ pub fn place_template_with_options(
         }
 
         // Resolve block state with rotation applied to directional properties
-        let Some(mut state) =
-            BlockStateResolver::resolve(&placed_entry, rotation, Mirror::default())
-        else {
+        let Some(mut state) = BlockStateResolver::resolve(&placed_entry, rotation, mirror) else {
             continue;
         };
 
-        // Rotate block position within template bounds
-        let local_pos = rotation.transform_pos(block.pos, template.size);
+        let local_pos =
+            StructureTemplate::transform_block_pos(block.pos, mirror, rotation, rotation_pivot);
 
         let wx = world_x + local_pos.x;
         let wy = origin.y + local_pos.y;
@@ -225,7 +227,7 @@ pub fn place_template_with_options(
         {
             *waterlogged = "true".to_string();
             if let Some(waterlogged_state) =
-                BlockStateResolver::resolve(&placed_entry, rotation, Mirror::default())
+                BlockStateResolver::resolve(&placed_entry, rotation, mirror)
             {
                 state = waterlogged_state;
             }
@@ -265,7 +267,7 @@ pub fn place_template_with_options(
                         current_nbt = out_nbt;
                     }
                 }
-            };
+            }
         }
         if !alive {
             continue;

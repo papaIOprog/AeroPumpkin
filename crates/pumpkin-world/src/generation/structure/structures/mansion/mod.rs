@@ -50,11 +50,13 @@ impl StructureGenerator for MansionGenerator {
         };
         let y = {
             let sampler = context.height_sampler.as_deref_mut()?;
+            // `getLowestYIn5by5BoxOffset7Blocks` measures the occupied height (first free minus
+            // one), like the end city.
             [
-                sampler.estimate_height(x, z),
-                sampler.estimate_height(x, z + offset_z),
-                sampler.estimate_height(x + offset_x, z),
-                sampler.estimate_height(x + offset_x, z + offset_z),
+                sampler.estimate_height(x, z) - 1,
+                sampler.estimate_height(x, z + offset_z) - 1,
+                sampler.estimate_height(x + offset_x, z) - 1,
+                sampler.estimate_height(x + offset_x, z + offset_z) - 1,
             ]
             .into_iter()
             .min()?
@@ -642,7 +644,8 @@ mod tests {
             .unwrap();
         let x = 3 * 16 + 7;
         let z = -2 * 16 + 7;
-        assert_eq!(position.start_pos, BlockPos::new(x, 70, z));
+        // Vanilla takes the lowest *occupied* corner height (`getFirstOccupiedHeight`).
+        assert_eq!(position.start_pos, BlockPos::new(x, 69, z));
         assert_eq!(
             sampler.calls,
             [

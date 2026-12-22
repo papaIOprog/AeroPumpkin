@@ -1,35 +1,39 @@
 use std::sync::Arc;
 
-use pumpkin_data::{Block, Mirror, Rotation, structures::StructureKeys};
+use pumpkin_data::{
+    Block, BlockId, BlockState, Mirror, Rotation,
+    block_properties::blocks_movement,
+    structures::{Structure, StructureKeys},
+};
 use pumpkin_util::{
     HeightMap,
     math::{block_box::BlockBox, position::BlockPos, vector3::Vector3},
-    random::{RandomGenerator, RandomImpl, hash_block_pos, legacy_rand::LegacyRand},
+    random::{RandomGenerator, RandomImpl},
 };
 
 use crate::{
     ProtoChunk,
     generation::{
-        positions::chunk_pos::{get_center_x, get_center_z},
+        positions::chunk_pos::{start_block_x, start_block_z},
         structure::{
             piece::StructurePieceType,
             structures::{
-                StructureGenerator, StructureGeneratorContext, StructurePiece, StructurePieceBase,
-                StructurePiecesCollector, StructurePosition, WorldPortalExt,
+                HeightSampler, StructureGenerator, StructureGeneratorContext, StructurePiece,
+                StructurePieceBase, StructurePiecesCollector, StructurePosition, WorldPortalExt,
             },
             template::{
                 BlockStateResolver, PaletteEntry, StructurePlaceSettings, StructureTemplate,
                 get_template,
                 processor::{
-                    IgnoredBlock, PosRuleTest, ProcessorContext, ProcessorRule, RuleTest,
-                    StructureProcessor,
+                    IgnoredBlock, PosRuleTest, ProcessorRule, RuleTest, StructureProcessor,
+                    check_block_has_tag,
                 },
             },
         },
     },
 };
 
-const PORTALS: &[&str] = &[
+const STRUCTURE_LOCATION_PORTALS: &[&str] = &[
     "ruined_portal/portal_1",
     "ruined_portal/portal_2",
     "ruined_portal/portal_3",
@@ -40,10 +44,17 @@ const PORTALS: &[&str] = &[
     "ruined_portal/portal_8",
     "ruined_portal/portal_9",
     "ruined_portal/portal_10",
+];
+
+const STRUCTURE_LOCATION_GIANT_PORTALS: &[&str] = &[
     "ruined_portal/giant_portal_1",
     "ruined_portal/giant_portal_2",
     "ruined_portal/giant_portal_3",
 ];
+
+const PROBABILITY_OF_GIANT_PORTAL: f32 = 0.05;
+
+const MIN_Y_INDEX: i32 = 15;
 
 const NETHERRACK_PROBABILITY_BY_DISTANCE: &[f32] = &[
     1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.9, 0.9, 0.8, 0.7, 0.6, 0.4, 0.2,
@@ -60,6 +71,20 @@ pub enum VerticalPlacement {
 }
 
 impl VerticalPlacement {
+    /// The serialised name of vanilla `VerticalPlacement.CODEC`.
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "on_land_surface" => Some(Self::OnLandSurface),
+            "partly_buried" => Some(Self::PartlyBuried),
+            "on_ocean_floor" => Some(Self::OnOceanFloor),
+            "in_mountain" => Some(Self::InMountain),
+            "underground" => Some(Self::Underground),
+            "in_nether" => Some(Self::InNether),
+            _ => None,
+        }
+    }
+
     #[must_use]
     pub const fn get_heightmap_type(self) -> HeightMap {
         match self {
@@ -79,89 +104,84 @@ pub struct RuinedPortalProperties {
     pub replace_with_blackstone: bool,
 }
 
-impl RuinedPortalProperties {
-    #[must_use]
-    pub const fn for_variant(variant: StructureKeys) -> (VerticalPlacement, Self) {
-        match variant {
-            StructureKeys::RuinedPortalDesert => (
-                VerticalPlacement::PartlyBuried,
-                Self {
-                    cold: false,
-                    mossiness: 0.0,
-                    air_pocket: false,
-                    overgrown: false,
-                    vines: false,
-                    replace_with_blackstone: false,
-                },
-            ),
-            StructureKeys::RuinedPortalJungle => (
-                VerticalPlacement::OnLandSurface,
-                Self {
-                    cold: false,
-                    mossiness: 0.8,
-                    air_pocket: false,
-                    overgrown: true,
-                    vines: true,
-                    replace_with_blackstone: false,
-                },
-            ),
-            StructureKeys::RuinedPortalSwamp => (
-                VerticalPlacement::OnLandSurface,
-                Self {
-                    cold: false,
-                    mossiness: 0.5,
-                    air_pocket: false,
-                    overgrown: false,
-                    vines: true,
-                    replace_with_blackstone: false,
-                },
-            ),
-            StructureKeys::RuinedPortalMountain => (
-                VerticalPlacement::InMountain,
-                Self {
-                    cold: true,
-                    mossiness: 0.2,
-                    air_pocket: true,
-                    overgrown: false,
-                    vines: false,
-                    replace_with_blackstone: false,
-                },
-            ),
-            StructureKeys::RuinedPortalOcean => (
-                VerticalPlacement::OnOceanFloor,
-                Self {
-                    cold: false,
-                    mossiness: 0.8,
-                    air_pocket: false,
-                    overgrown: false,
-                    vines: false,
-                    replace_with_blackstone: false,
-                },
-            ),
-            StructureKeys::RuinedPortalNether => (
-                VerticalPlacement::InNether,
-                Self {
-                    cold: false,
-                    mossiness: 0.0,
-                    air_pocket: false,
-                    overgrown: false,
-                    vines: false,
-                    replace_with_blackstone: true,
-                },
-            ),
-            _ => (
-                VerticalPlacement::OnLandSurface,
-                Self {
-                    cold: false,
-                    mossiness: 0.2,
-                    air_pocket: false,
-                    overgrown: false,
-                    vines: false,
-                    replace_with_blackstone: false,
-                },
-            ),
-        }
+/// Vanilla `sample`: a probability of 0 or 1 does not draw.
+fn sample(random: &mut RandomGenerator, probability: f32) -> bool {
+    if probability == 0.0 {
+        false
+    } else if probability == 1.0 {
+        true
+    } else {
+        random.next_f32() < probability
     }
+}
+
+fn get_random_within_interval(random: &mut RandomGenerator, min: i32, max: i32) -> i32 {
+    if min < max {
+        random.next_inbetween_i32(min, max)
+    } else {
+        max
+    }
+}
+
+/// Vanilla `findSuitableY`: the placement's Y, then the first Y below it where at least three of
+/// the four box-corner columns hold an opaque block.
+#[expect(clippy::too_many_arguments)]
+fn find_suitable_y(
+    random: &mut RandomGenerator,
+    sampler: &mut dyn HeightSampler,
+    placement: VerticalPlacement,
+    air_pocket: bool,
+    surface: i32,
+    y_span: i32,
+    bounding_box: &BlockBox,
+    min_build_height: i32,
+) -> i32 {
+    let base = min_build_height + MIN_Y_INDEX;
+    let y = match placement {
+        VerticalPlacement::InNether => {
+            if air_pocket {
+                random.next_inbetween_i32(32, 100)
+            } else if random.next_f32() < 0.5 {
+                random.next_inbetween_i32(27, 29)
+            } else {
+                random.next_inbetween_i32(29, 100)
+            }
+        }
+        VerticalPlacement::InMountain => get_random_within_interval(random, 70, surface - y_span),
+        VerticalPlacement::Underground => {
+            get_random_within_interval(random, base, surface - y_span)
+        }
+        VerticalPlacement::PartlyBuried => surface - y_span + random.next_inbetween_i32(2, 8),
+        _ => surface,
+    };
+
+    let corners = [
+        (bounding_box.min.x, bounding_box.min.z),
+        (bounding_box.max.x, bounding_box.min.z),
+        (bounding_box.min.x, bounding_box.max.z),
+        (bounding_box.max.x, bounding_box.max.z),
+    ];
+    let is_opaque = |state: &'static BlockState| {
+        if placement == VerticalPlacement::OnOceanFloor {
+            blocks_movement(state, BlockId::from_state_id(state.id))
+        } else {
+            !state.is_air()
+        }
+    };
+    let mut y = y;
+    while y > base {
+        let mut opaque = 0;
+        for (x, z) in corners {
+            if sampler.sample_column_block(x, z, y).is_some_and(is_opaque) {
+                opaque += 1;
+                if opaque == 3 {
+                    return y;
+                }
+            }
+        }
+        y -= 1;
+    }
+    y
 }
 
 pub struct RuinedPortalGenerator {
@@ -173,56 +193,85 @@ impl StructureGenerator for RuinedPortalGenerator {
         &self,
         mut context: StructureGeneratorContext<'_>,
     ) -> Option<StructurePosition> {
-        let chunk_center_x = get_center_x(context.chunk_x);
-        let chunk_center_z = get_center_z(context.chunk_z);
-
-        let rotation_idx = context.random.next_bounded_i32(4) as u8;
-        let rotation = Rotation::from_index(rotation_idx);
+        let setups = Structure::get(&self.variant).setups;
+        // Vanilla draws the setup by weight, rolls the air pocket, then picks the template, the
+        // rotation and the mirror, in that order.
+        let setup = if setups.len() > 1 {
+            let total_weight = setups.iter().map(|setup| setup.weight).sum::<f32>();
+            let mut roll = context.random.next_f32();
+            setups.iter().find(|setup| {
+                roll -= setup.weight / total_weight;
+                roll < 0.0
+            })?
+        } else {
+            setups.first()?
+        };
+        let mut properties = RuinedPortalProperties {
+            cold: false,
+            mossiness: setup.mossiness,
+            air_pocket: sample(&mut context.random, setup.air_pocket_probability),
+            overgrown: setup.overgrown,
+            vines: setup.vines,
+            replace_with_blackstone: setup.replace_with_blackstone,
+        };
+        let portals = if context.random.next_f32() < PROBABILITY_OF_GIANT_PORTAL {
+            STRUCTURE_LOCATION_GIANT_PORTALS
+        } else {
+            STRUCTURE_LOCATION_PORTALS
+        };
+        let template_name = portals[context.random.next_bounded_i32(portals.len() as i32) as usize];
+        let template = get_template(template_name)?;
+        let rotation = Rotation::from_index(context.random.next_bounded_i32(4) as u8);
         let mirror = if context.random.next_f32() < 0.5 {
             Mirror::None
         } else {
             Mirror::FrontBack
         };
-
-        let (vertical_placement, properties) = RuinedPortalProperties::for_variant(self.variant);
-
-        let template_idx = context.random.next_bounded_i32(PORTALS.len() as i32) as usize;
-        let template_name = PORTALS[template_idx];
-        let template = get_template(template_name)?;
-
         let pivot = Vector3::new(template.size.x / 2, 0, template.size.z / 2);
+        let placement = VerticalPlacement::from_name(setup.placement)?;
+        let chunk_pos = Vector3::new(
+            start_block_x(context.chunk_x),
+            0,
+            start_block_z(context.chunk_z),
+        );
+        let bounding_box = template.get_bounding_box_with_pivot(chunk_pos, rotation, pivot, mirror);
+        let center = bounding_box.get_center();
 
-        let y = match vertical_placement {
-            VerticalPlacement::OnOceanFloor => context
-                .height_sampler
-                .as_deref_mut()
-                .map_or(context.sea_level, |s| {
-                    s.estimate_ocean_floor_height(chunk_center_x, chunk_center_z)
-                }),
-            VerticalPlacement::InNether => context.random.next_bounded_i32(45) + 45,
-            VerticalPlacement::PartlyBuried => {
-                let surface_y = context
-                    .height_sampler
-                    .as_deref_mut()
-                    .map_or(64, |s| s.estimate_height(chunk_center_x, chunk_center_z));
-                surface_y - 2 - context.random.next_bounded_i32(3)
-            }
-            _ => {
-                let surface_y = context
-                    .height_sampler
-                    .as_deref_mut()
-                    .map_or(64, |s| s.estimate_height(chunk_center_x, chunk_center_z));
-                surface_y - 1
-            }
+        let sampler = context.height_sampler.as_deref_mut()?;
+        // `getBaseHeight - 1`; `estimate_ocean_floor_height` already returns the occupied height.
+        let surface = if placement == VerticalPlacement::OnOceanFloor {
+            sampler.estimate_ocean_floor_height(center.x, center.z)
+        } else {
+            sampler.estimate_height(center.x, center.z) - 1
         };
-
-        let template_position = Vector3::new(chunk_center_x - pivot.x, y, chunk_center_z - pivot.z);
+        let y = find_suitable_y(
+            &mut context.random,
+            sampler,
+            placement,
+            properties.air_pocket,
+            surface,
+            bounding_box.get_block_count_y(),
+            &bounding_box,
+            context.min_y,
+        );
+        let template_position = Vector3::new(chunk_pos.x, y, chunk_pos.z);
+        // Vanilla `isCold` samples the biome at the piece position; only some setups can roll it.
+        if setup.can_be_cold
+            && let Some(biome) = sampler.sample_biome(template_position.x, y, template_position.z)
+        {
+            properties.cold = !biome.weather.warm_enough_to_rain(
+                template_position.x,
+                y,
+                template_position.z,
+                context.sea_level,
+            );
+        }
 
         let piece = RuinedPortalPiece::new(
             template,
             template_name.to_string(),
             template_position,
-            vertical_placement,
+            placement,
             properties,
             rotation,
             mirror,
@@ -233,7 +282,7 @@ impl StructureGenerator for RuinedPortalGenerator {
         collector.add_piece(Box::new(piece));
 
         Some(StructurePosition {
-            start_pos: BlockPos::new(chunk_center_x, y, chunk_center_z),
+            start_pos: BlockPos::new(template_position.x, y, template_position.z),
             collector: Arc::new(collector.into()),
         })
     }
@@ -277,121 +326,6 @@ impl RuinedPortalPiece {
         }
     }
 
-    fn place_blocks(&self, chunk: &mut ProtoChunk, chunk_box: &BlockBox) {
-        let rotation = self.place_settings.get_rotation();
-        let mirror = self.place_settings.get_mirror();
-        let pivot = self.place_settings.get_rotation_pivot();
-
-        let mut context_rng = LegacyRand::from_seed(hash_block_pos(
-            self.template_position.x,
-            self.template_position.y,
-            self.template_position.z,
-        ) as u64);
-        let mut context = ProcessorContext::new(
-            self.template_position,
-            self.place_settings.get_processors(),
-            &mut context_rng,
-        );
-
-        for block in &self.template.blocks {
-            let palette_entry = &self.template.palette[block.state as usize];
-
-            let mut block_entity_nbt = block.nbt.clone();
-            let placed_entry = palette_entry.clone();
-
-            let Some(mut state) = BlockStateResolver::resolve(&placed_entry, rotation, mirror)
-            else {
-                continue;
-            };
-
-            let local_pos =
-                StructureTemplate::transform_block_pos(block.pos, mirror, rotation, pivot);
-            let world_pos = self.template_position + local_pos;
-
-            if !chunk_box.contains_pos(&world_pos) {
-                continue;
-            }
-
-            let mut processed_state = Some(state);
-            let mut capped_idx = 0;
-            for processor in self.place_settings.get_processors() {
-                let Some(current_state) = processed_state else {
-                    break;
-                };
-                processed_state = processor.process_with_context(
-                    chunk,
-                    world_pos,
-                    current_state,
-                    &mut block_entity_nbt,
-                    &mut context,
-                    &mut capped_idx,
-                    &mut context_rng,
-                );
-            }
-
-            let Some(final_state) = processed_state else {
-                continue;
-            };
-
-            if chunk.get_block_state(&world_pos).to_block_id() == Block::WATER.id
-                && let Some((_, waterlogged)) = placed_entry
-                    .properties
-                    .iter()
-                    .find(|(name, _)| name == "waterlogged")
-                && waterlogged == "true"
-            {
-                if let Some(waterlogged_state) =
-                    BlockStateResolver::resolve(&placed_entry, rotation, mirror)
-                {
-                    state = waterlogged_state;
-                } else {
-                    state = final_state;
-                }
-            } else {
-                state = final_state;
-            }
-
-            chunk.set_block_state(world_pos.x, world_pos.y, world_pos.z, state);
-
-            let final_block = Block::from_id(state.id.to_block_id());
-            let block_entity_id =
-                crate::generation::structure::template::get_block_entity_id(final_block.name);
-            if block_entity_nbt.is_some() || block_entity_id.is_some() {
-                let fallback_id = block_entity_id.unwrap_or(final_block.name);
-                let mut placed_nbt = pumpkin_nbt::compound::NbtCompound::new();
-
-                placed_nbt.put_string("id", fallback_id.to_string());
-                placed_nbt.put_int("x", world_pos.x);
-                placed_nbt.put_int("y", world_pos.y);
-                placed_nbt.put_int("z", world_pos.z);
-
-                if let Some(template_nbt) = &block_entity_nbt {
-                    for (key, value) in &template_nbt.child_tags {
-                        if key.as_ref() != "x"
-                            && key.as_ref() != "y"
-                            && key.as_ref() != "z"
-                            && key.as_ref() != "id"
-                        {
-                            placed_nbt.child_tags.insert(key.clone(), value.clone());
-                        }
-                    }
-                }
-
-                if placed_nbt.get_string("LootTable").is_some()
-                    && placed_nbt.get_long("LootTableSeed").is_none()
-                {
-                    let mut rng =
-                        LegacyRand::from_seed(
-                            hash_block_pos(world_pos.x, world_pos.y, world_pos.z) as u64,
-                        );
-                    placed_nbt.put_long("LootTableSeed", rng.next_i64());
-                }
-
-                chunk.add_block_entity(placed_nbt);
-            }
-        }
-    }
-
     fn spread_netherrack(
         &self,
         random: &mut RandomGenerator,
@@ -401,8 +335,9 @@ impl RuinedPortalPiece {
         let follow_ground_surface = self.vertical_placement == VerticalPlacement::OnLandSurface
             || self.vertical_placement == VerticalPlacement::OnOceanFloor;
         let bb = self.piece.bounding_box;
-        let center_x = i32::midpoint(bb.min.x, bb.max.x);
-        let center_z = i32::midpoint(bb.min.z, bb.max.z);
+        let center = bb.get_center();
+        let center_x = center.x;
+        let center_z = center.z;
 
         let max_distance = NETHERRACK_PROBABILITY_BY_DISTANCE.len() as i32;
         let x_span = bb.max.x - bb.min.x + 1;
@@ -420,6 +355,15 @@ impl RuinedPortalPiece {
                 if adjusted_distance < max_distance {
                     let prob = NETHERRACK_PROBABILITY_BY_DISTANCE[adjusted_distance as usize];
                     if random.next_f64() < prob as f64 {
+                        // The draw happens for every column of the square; only this chunk's
+                        // columns can be read and written.
+                        let in_chunk = x >= chunk_box.min.x
+                            && x <= chunk_box.max.x
+                            && z >= chunk_box.min.z
+                            && z <= chunk_box.max.z;
+                        if !in_chunk {
+                            continue;
+                        }
                         let surface_y = chunk.get_top_y(&heightmap, x, z) - 1;
                         let y = if follow_ground_surface {
                             surface_y
@@ -457,7 +401,7 @@ impl RuinedPortalPiece {
         let block_id = state.to_block_id();
         block_id != Block::AIR.id
             && block_id != Block::OBSIDIAN.id
-            && block_id != Block::BEDROCK.id
+            && !check_block_has_tag(block_id, "#minecraft:features_cannot_replace")
             && (self.vertical_placement == VerticalPlacement::InNether
                 || block_id != Block::LAVA.id)
     }
@@ -485,7 +429,9 @@ impl RuinedPortalPiece {
         for x in (bb.min.x + 1)..bb.max.x {
             for z in (bb.min.z + 1)..bb.max.z {
                 let pos = Vector3::new(x, bb.min.y, z);
-                if chunk.get_block_state(&pos).to_block_id() == Block::NETHERRACK.id {
+                if chunk_box.contains_pos(&pos)
+                    && chunk.get_block_state(&pos).to_block_id() == Block::NETHERRACK.id
+                {
                     self.add_netherrack_drip_column(
                         random,
                         chunk,
@@ -518,7 +464,12 @@ impl RuinedPortalPiece {
         }
     }
 
-    fn maybe_add_vines(random: &mut RandomGenerator, chunk: &mut ProtoChunk, pos: Vector3<i32>) {
+    fn maybe_add_vines(
+        random: &mut RandomGenerator,
+        chunk: &mut ProtoChunk,
+        chunk_box: &BlockBox,
+        pos: Vector3<i32>,
+    ) {
         let state = chunk.get_block_state(&pos);
         let block_id = state.to_block_id();
         if block_id != Block::AIR.id && block_id != Block::VINE.id {
@@ -530,7 +481,11 @@ impl RuinedPortalPiece {
                 _ => (Vector3::new(1, 0, 0), "west"),
             };
             let neighbor_pos = pos + dir_offset;
-            if chunk.get_block_state(&neighbor_pos).to_block_id() == Block::AIR.id {
+            // Vanilla `Block.isFaceFull` of the support block's collision shape.
+            if chunk_box.contains_pos(&neighbor_pos)
+                && state.to_state().is_full_cube()
+                && chunk.get_block_state(&neighbor_pos).to_block_id() == Block::AIR.id
+            {
                 let entry = PaletteEntry::with_properties(
                     "minecraft:vine".to_string(),
                     vec![(vine_face.to_string(), "true".to_string())],
@@ -588,38 +543,42 @@ impl StructurePieceBase for RuinedPortalPiece {
         chunk: &mut ProtoChunk,
         _block_registry: &dyn WorldPortalExt,
         random: &mut RandomGenerator,
-        _seed: i64,
+        seed: i64,
         chunk_box: &BlockBox,
     ) {
-        let bounding_box = self
-            .template
-            .get_bounding_box(&self.place_settings, self.template_position);
-        let center = Vector3::new(
-            i32::midpoint(bounding_box.min.x, bounding_box.max.x),
-            i32::midpoint(bounding_box.min.y, bounding_box.max.y),
-            i32::midpoint(bounding_box.min.z, bounding_box.max.z),
+        // Vanilla writes the whole template and the netherrack from the chunk holding the box
+        // centre; Pumpkin writes per chunk, so every chunk the box crosses does its own part.
+        crate::generation::structure::template::place_template_with_options(
+            chunk,
+            &self.template,
+            self.template_position,
+            (0, 0),
+            self.place_settings.get_rotation(),
+            self.place_settings.get_mirror(),
+            self.place_settings.get_rotation_pivot(),
+            false,
+            true,
+            self.place_settings.get_processors(),
+            Some(chunk_box),
+            false,
+            None,
+            Some(seed),
         );
+        self.spread_netherrack(random, chunk, chunk_box);
+        self.add_netherrack_drip_columns_below_portal(random, chunk, chunk_box);
 
-        if chunk_box.contains_pos(&center) {
-            let mut enlarged_box = *chunk_box;
-            enlarged_box.encompass(&bounding_box);
-
-            self.place_blocks(chunk, &enlarged_box);
-            self.spread_netherrack(random, chunk, &enlarged_box);
-            self.add_netherrack_drip_columns_below_portal(random, chunk, &enlarged_box);
-
-            if self.properties.vines || self.properties.overgrown {
-                for x in self.piece.bounding_box.min.x..=self.piece.bounding_box.max.x {
-                    for y in self.piece.bounding_box.min.y..=self.piece.bounding_box.max.y {
-                        for z in self.piece.bounding_box.min.z..=self.piece.bounding_box.max.z {
-                            let pos = Vector3::new(x, y, z);
-                            if enlarged_box.contains_pos(&pos) {
-                                if self.properties.vines {
-                                    Self::maybe_add_vines(random, chunk, pos);
-                                }
-                                if self.properties.overgrown {
-                                    Self::maybe_add_leaves_above(random, chunk, pos);
-                                }
+        if self.properties.vines || self.properties.overgrown {
+            let bb = self.piece.bounding_box;
+            for x in bb.min.x..=bb.max.x {
+                for y in bb.min.y..=bb.max.y {
+                    for z in bb.min.z..=bb.max.z {
+                        let pos = Vector3::new(x, y, z);
+                        if chunk_box.contains_pos(&pos) {
+                            if self.properties.vines {
+                                Self::maybe_add_vines(random, chunk, chunk_box, pos);
+                            }
+                            if self.properties.overgrown {
+                                Self::maybe_add_leaves_above(random, chunk, pos);
                             }
                         }
                     }

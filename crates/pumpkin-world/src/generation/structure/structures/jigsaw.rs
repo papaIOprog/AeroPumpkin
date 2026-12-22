@@ -850,15 +850,6 @@ impl StructurePieceBase for PoolElementStructurePiece {
 
         self.element
             .for_each_template(|_name, processor_list, legacy, template| {
-                let corner = self.rotation.rotate_offset(
-                    template.size.x.saturating_sub(1),
-                    template.size.z.saturating_sub(1),
-                );
-                let placement_origin = Vector3::new(
-                    origin.x + corner.0.min(0),
-                    origin.y,
-                    origin.z + corner.1.min(0),
-                );
                 let processors = match processor_list {
                     ProcessorListRef::Named(name) => {
                         crate::generation::structure::template::processor::load_processor_list(name)
@@ -869,9 +860,11 @@ impl StructurePieceBase for PoolElementStructurePiece {
                 crate::generation::structure::template::place_template_with_options(
                     chunk,
                     &template,
-                    placement_origin,
+                    origin,
                     (0, 0),
                     self.rotation,
+                    BlockMirror::None,
+                    Vector3::new(0, 0, 0),
                     legacy,
                     self.liquid_settings == LiquidSettings::ApplyWaterlog,
                     chain.as_slice(),
@@ -880,10 +873,19 @@ impl StructurePieceBase for PoolElementStructurePiece {
                     Some(pivot),
                     Some(seed),
                 );
+                // Entities still use the within-bounds rotation, which needs the corner shift.
+                let corner = self.rotation.rotate_offset(
+                    template.size.x.saturating_sub(1),
+                    template.size.z.saturating_sub(1),
+                );
                 crate::generation::structure::template::place_template_entities(
                     chunk,
                     &template,
-                    placement_origin,
+                    Vector3::new(
+                        origin.x + corner.0.min(0),
+                        origin.y,
+                        origin.z + corner.1.min(0),
+                    ),
                     self.rotation,
                     chunk_box,
                 );
@@ -936,15 +938,6 @@ pub fn place_pool_element_templates(
     piece
         .element
         .for_each_template(|_name, processor_list, legacy, template| {
-            let corner = piece.rotation.rotate_offset(
-                template.size.x.saturating_sub(1),
-                template.size.z.saturating_sub(1),
-            );
-            let placement_origin = Vector3::new(
-                origin.x + corner.0.min(0),
-                origin.y,
-                origin.z + corner.1.min(0),
-            );
             let processors = match processor_list {
                 ProcessorListRef::Named(name) => {
                     crate::generation::structure::template::processor::load_processor_list(name)
@@ -955,9 +948,11 @@ pub fn place_pool_element_templates(
             crate::generation::structure::template::place_template_with_options(
                 placer,
                 &template,
-                placement_origin,
+                origin,
                 (0, 0),
                 piece.rotation,
+                BlockMirror::None,
+                Vector3::new(0, 0, 0),
                 legacy,
                 piece.liquid_settings == LiquidSettings::ApplyWaterlog,
                 chain.as_slice(),

@@ -2,19 +2,24 @@ use pumpkin_data::{Block, BlockId, BlockState, block_properties::blocks_movement
 use pumpkin_util::math::vector3::Vector3;
 use rustc_hash::FxHashMap;
 
-use crate::generation::{
-    generator::VanillaGenerator,
-    noise::{
-        ChunkNoiseGenerator,
-        aquifer_sampler::FluidLevel,
-        router::{
-            density_volume::DensityVolume,
-            surface_height_sampler::{
-                SurfaceHeightEstimateSampler, SurfaceHeightSamplerBuilderOptions,
+use crate::{
+    biome::BiomeSupplier,
+    generation::{
+        biome_coords,
+        generator::VanillaGenerator,
+        noise::{
+            ChunkNoiseGenerator,
+            aquifer_sampler::FluidLevel,
+            router::{
+                density_volume::DensityVolume,
+                multi_noise_sampler::MultiNoiseSampler,
+                surface_height_sampler::{
+                    SurfaceHeightEstimateSampler, SurfaceHeightSamplerBuilderOptions,
+                },
             },
         },
+        proto_chunk::StandardChunkFluidLevelSampler,
     },
-    proto_chunk::StandardChunkFluidLevelSampler,
 };
 
 use super::structures::HeightSampler;
@@ -160,5 +165,20 @@ impl HeightSampler for NoiseHeightSampler<'_> {
         } else {
             Some(Block::AIR.default_state)
         }
+    }
+
+    fn sample_biome(
+        &mut self,
+        block_x: i32,
+        block_y: i32,
+        block_z: i32,
+    ) -> Option<&'static pumpkin_data::biome::Biome> {
+        let mut sampler = MultiNoiseSampler::generate(&self.generator.base_router.multi_noise);
+        Some(self.generator.biome_supplier.biome(
+            biome_coords::from_block(block_x),
+            biome_coords::from_block(block_y),
+            biome_coords::from_block(block_z),
+            &mut sampler,
+        ))
     }
 }

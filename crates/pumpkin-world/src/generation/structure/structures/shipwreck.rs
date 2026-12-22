@@ -116,19 +116,21 @@ impl StructureGenerator for ShipwreckGenerator {
         if piece.is_too_big_to_fit_in_world_gen_region() {
             let bb = piece.piece.bounding_box;
             let height = if self.is_beached {
+                // `getLowestY`: the lowest occupied height (first free minus one) of the box corners.
                 let min_y = context.height_sampler.as_deref_mut().map_or(64, |sampler| {
-                    let c0 = sampler.estimate_height(bb.min.x, bb.min.z);
-                    let c1 = sampler.estimate_height(bb.min.x, bb.max.z);
-                    let c2 = sampler.estimate_height(bb.max.x, bb.min.z);
-                    let c3 = sampler.estimate_height(bb.max.x, bb.max.z);
+                    let c0 = sampler.estimate_height(bb.min.x, bb.min.z) - 1;
+                    let c1 = sampler.estimate_height(bb.min.x, bb.max.z) - 1;
+                    let c2 = sampler.estimate_height(bb.max.x, bb.min.z) - 1;
+                    let c3 = sampler.estimate_height(bb.max.x, bb.max.z) - 1;
                     c0.min(c1).min(c2).min(c3)
                 });
                 piece.calculate_beached_position(min_y, &mut context.random)
             } else if let Some(sampler) = context.height_sampler.as_deref_mut() {
-                let c0 = sampler.estimate_height(bb.min.x, bb.min.z);
-                let c1 = sampler.estimate_height(bb.min.x, bb.max.z);
-                let c2 = sampler.estimate_height(bb.max.x, bb.min.z);
-                let c3 = sampler.estimate_height(bb.max.x, bb.max.z);
+                // `getMeanFirstOccupiedHeight` of the box corners.
+                let c0 = sampler.estimate_height(bb.min.x, bb.min.z) - 1;
+                let c1 = sampler.estimate_height(bb.min.x, bb.max.z) - 1;
+                let c2 = sampler.estimate_height(bb.max.x, bb.min.z) - 1;
+                let c3 = sampler.estimate_height(bb.max.x, bb.max.z) - 1;
                 (c0 + c1 + c2 + c3) / 4
             } else {
                 context.sea_level
@@ -277,18 +279,19 @@ impl StructurePieceBase for ShipwreckPiece {
             let base_size = template_size.x * template_size.z;
 
             let (mean, min_y) = if base_size == 0 {
+                // Vanilla `level.getHeight` is the top block's y; the stored map holds the first free y.
                 let h = chunk.get_top_y(
                     &heightmap_type,
                     self.template_position.x,
                     self.template_position.z,
-                );
+                ) - 1;
                 (h, h)
             } else {
                 let mut min_y = i32::MAX;
                 let mut total = 0;
                 for x in self.template_position.x..self.template_position.x + template_size.x {
                     for z in self.template_position.z..self.template_position.z + template_size.z {
-                        let h = chunk.get_top_y(&heightmap_type, x, z);
+                        let h = chunk.get_top_y(&heightmap_type, x, z) - 1;
                         total += h;
                         min_y = min_y.min(h);
                     }

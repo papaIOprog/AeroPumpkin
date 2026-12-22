@@ -8,9 +8,7 @@ use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_util::{
     BlockDirection, HeightMap,
     math::{block_box::BlockBox, position::BlockPos},
-    random::{
-        RandomDeriverImpl, RandomGenerator, RandomImpl, hash_block_pos, legacy_rand::LegacyRand,
-    },
+    random::{RandomGenerator, RandomImpl, hash_block_pos, legacy_rand::LegacyRand},
 };
 
 use crate::{
@@ -158,28 +156,35 @@ impl DesertPyramidPiece {
         self.piece.add_block(chunk, state, x, y, z, bb);
     }
 
+    /// Places the collapsed roof and picks the one block that always becomes suspicious sand
+    /// (vanilla `placeCollapsedRoof`), drawn from a random seeded by the world and the roof's
+    /// first block rather than from the placement random.
     #[expect(clippy::too_many_arguments)]
     fn place_collapsed_roof(
         &self,
         chunk: &mut ProtoChunk,
         bb: &BlockBox,
         random: &mut RandomGenerator,
+        level_seed: i64,
         x0: i32,
         y0: i32,
         z0: i32,
         x1: i32,
         z1: i32,
-        potential_positions: &mut Vec<pumpkin_util::math::vector3::Vector3<i32>>,
-    ) {
+    ) -> pumpkin_util::math::vector3::Vector3<i32> {
         for x in x0..=x1 {
             for z in z0..=z1 {
                 self.place_collapsed_roof_piece(chunk, bb, random, x, y0, z);
             }
         }
-        let rx = x0 + random.next_bounded_i32(x1 - x0 + 1);
-        let rz = z0 + random.next_bounded_i32(z1 - z0 + 1);
-        let sus_pos = self.piece.offset_pos(rx, y0, rz);
-        potential_positions.push(sus_pos);
+        let anchor = self.piece.offset_pos(x0, y0, z0);
+        let mut random = LegacyRand::from_seed(
+            (hash_block_pos(anchor.x, anchor.y, anchor.z) as i64
+                ^ LegacyRand::from_seed(level_seed as u64).next_i64()) as u64,
+        );
+        let rx = random.next_inbetween_i32(x0, x1);
+        let rz = random.next_inbetween_i32(z0, z1);
+        self.piece.offset_pos(rx, y0, rz)
     }
 
     fn try_place_chest(
@@ -215,37 +220,83 @@ impl DesertPyramidPiece {
         }
     }
 
-    fn add_cellar(&self, chunk: &mut ProtoChunk, bb: &BlockBox, random: &mut RandomGenerator) {
+    /// Vanilla `DesertPyramidStructure.afterPlace`: the collapsed-roof block always becomes
+    /// suspicious sand; the cellar's sand candidates are deduplicated, sorted, shuffled with a
+    /// world-seeded random and the first `nextInt(5, 8)` of them become suspicious sand, the rest
+    /// plain sand.
+    fn add_cellar(
+        &self,
+        chunk: &mut ProtoChunk,
+        bb: &BlockBox,
+        random: &mut RandomGenerator,
+        level_seed: i64,
+    ) {
         let mut potential_positions = Vec::new();
+        let mut collapsed_roof_pos = None;
         self.add_cellar_stairs(chunk, bb, random, &mut potential_positions);
-        self.add_cellar_room(chunk, bb, random, &mut potential_positions);
+        self.add_cellar_room(
+            chunk,
+            bb,
+            random,
+            level_seed,
+            &mut collapsed_roof_pos,
+            &mut potential_positions,
+        );
+        let Some(collapsed_roof_pos) = collapsed_roof_pos else {
+            return;
+        };
+        Self::place_suspicious_sand(chunk, bb, collapsed_roof_pos);
 
+        potential_positions.sort_unstable_by_key(|pos| (pos.x, pos.y, pos.z));
+        potential_positions.dedup_by_key(|pos| (pos.x, pos.y, pos.z));
+        let bbox = self.piece.bounding_box;
+        let center = pumpkin_util::math::vector3::Vector3::new(
+            bbox.min.x + (bbox.max.x - bbox.min.x + 1) / 2,
+            bbox.min.y + (bbox.max.y - bbox.min.y + 1) / 2,
+            bbox.min.z + (bbox.max.z - bbox.min.z + 1) / 2,
+        );
+        let mut random = LegacyRand::from_seed(
+            (hash_block_pos(center.x, center.y, center.z) as i64
+                ^ LegacyRand::from_seed(level_seed as u64).next_i64()) as u64,
+        );
         for i in (1..potential_positions.len()).rev() {
             let j = random.next_bounded_i32(i as i32 + 1) as usize;
             potential_positions.swap(i, j);
         }
-
-        let sus_count =
-            (random.next_bounded_i32(5) + 4).min(potential_positions.len() as i32) as usize;
-        for pos in potential_positions.into_iter().take(sus_count) {
-            if bb.contains_pos(&pos) {
-                chunk.set_block_state(pos.x, pos.y, pos.z, Block::SUSPICIOUS_SAND.default_state);
-                let mut nbt = NbtCompound::new();
-                nbt.put_string("id", "minecraft:brushable_block".to_string());
-                nbt.put_int("x", pos.x);
-                nbt.put_int("y", pos.y);
-                nbt.put_int("z", pos.z);
-                nbt.put_string(
-                    "LootTable",
-                    "minecraft:archaeology/desert_pyramid".to_string(),
-                );
-                nbt.put_long(
-                    "LootTableSeed",
-                    BlockPos::new(pos.x, pos.y, pos.z).as_long(),
-                );
-                chunk.add_block_entity(nbt);
+        let mut remaining = random.next_inbetween_i32(5, 8);
+        for pos in potential_positions {
+            if remaining > 0 {
+                remaining -= 1;
+                Self::place_suspicious_sand(chunk, bb, pos);
+            } else if bb.contains_pos(&pos) {
+                chunk.set_block_state(pos.x, pos.y, pos.z, Block::SAND.default_state);
             }
         }
+    }
+
+    fn place_suspicious_sand(
+        chunk: &mut ProtoChunk,
+        bb: &BlockBox,
+        pos: pumpkin_util::math::vector3::Vector3<i32>,
+    ) {
+        if !bb.contains_pos(&pos) {
+            return;
+        }
+        chunk.set_block_state(pos.x, pos.y, pos.z, Block::SUSPICIOUS_SAND.default_state);
+        let mut nbt = NbtCompound::new();
+        nbt.put_string("id", "minecraft:brushable_block".to_string());
+        nbt.put_int("x", pos.x);
+        nbt.put_int("y", pos.y);
+        nbt.put_int("z", pos.z);
+        nbt.put_string(
+            "LootTable",
+            "minecraft:archaeology/desert_pyramid".to_string(),
+        );
+        nbt.put_long(
+            "LootTableSeed",
+            BlockPos::new(pos.x, pos.y, pos.z).as_long(),
+        );
+        chunk.add_block_entity(nbt);
     }
 
     fn add_cellar_stairs(
@@ -298,6 +349,8 @@ impl DesertPyramidPiece {
         chunk: &mut ProtoChunk,
         bb: &BlockBox,
         random: &mut RandomGenerator,
+        level_seed: i64,
+        collapsed_roof_pos: &mut Option<pumpkin_util::math::vector3::Vector3<i32>>,
         potential_positions: &mut Vec<pumpkin_util::math::vector3::Vector3<i32>>,
     ) {
         let (x, y, z) = (16, -4, 13);
@@ -473,17 +526,18 @@ impl DesertPyramidPiece {
             z + 2,
             potential_positions,
         );
-        self.place_collapsed_roof(
+        *collapsed_roof_pos = Some(self.place_collapsed_roof(
             chunk,
             bb,
             random,
+            level_seed,
             x - 2,
             y + 4,
             z - 2,
             x + 2,
             z + 2,
-            potential_positions,
-        );
+        ));
+
         self.piece.add_block(chunk, blue, x, y, z, bb);
         self.piece.add_block(chunk, orange, x + 1, y, z - 1, bb);
         self.piece.add_block(chunk, orange, x + 1, y, z + 1, bb);
@@ -539,16 +593,9 @@ impl StructurePieceBase for DesertPyramidPiece {
         seed: i64,
         chunk_box: &BlockBox,
     ) {
-        use pumpkin_util::random::xoroshiro128::Xoroshiro;
-
         if !self.adjust_height(chunk, random) {
             return;
         }
-
-        let origin = self.piece.bounding_box.min;
-        let mut level_random = RandomGenerator::Xoroshiro(Xoroshiro::from_seed(seed as u64));
-        let splitter = level_random.next_splitter();
-        let mut level_random = splitter.split_pos(origin.x, origin.y, origin.z);
 
         let bb = chunk_box;
         let ss = Block::SANDSTONE.default_state;
@@ -864,6 +911,6 @@ impl StructurePieceBase for DesertPyramidPiece {
             self.try_place_chest(chunk, bb, index, x, -11, z);
         }
 
-        self.add_cellar(chunk, bb, &mut level_random);
+        self.add_cellar(chunk, bb, random, seed);
     }
 }

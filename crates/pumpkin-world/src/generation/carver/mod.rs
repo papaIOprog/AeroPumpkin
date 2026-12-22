@@ -453,7 +453,7 @@ fn overworld_carve_state(
 ) -> Option<(&'static BlockState, bool)> {
     // Vanilla `getCarveState`: lava at or below the carver's `lava_level`, else the aquifer.
     if lava_level.is_some_and(|level| y <= level) {
-        return Some((&pumpkin_data::Block::LAVA.default_state, false));
+        return Some((pumpkin_data::Block::LAVA.default_state, false));
     }
     if let Some(aquifer) = run.ctx.carver_aquifer.as_mut() {
         let result = aquifer.compute(&Vector3::new(x, y, z), 0.0);
