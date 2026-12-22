@@ -4,7 +4,9 @@ use std::sync::LazyLock;
 use pumpkin_data::chunk::Biome;
 use pumpkin_data::placed_feature::PlacedFeature;
 
-// The order of biomes in this array is used by FeatureSorter to break ties between otherwise independent features.
+// The order of biomes in these arrays is used by FeatureSorter to break ties between otherwise
+// independent features: it is the biome source's `possibleBiomes` order, which is the parameter
+// list order (`MultiNoiseBiomeSourceParameterList.Preset`, `TheEndBiomeSource.collectPossibleBiomes`).
 const OVERWORLD_BIOMES: &[&Biome] = &[
     &Biome::MUSHROOM_FIELDS,
     &Biome::DEEP_FROZEN_OCEAN,
@@ -61,6 +63,22 @@ const OVERWORLD_BIOMES: &[&Biome] = &[
     &Biome::DEEP_DARK,
 ];
 
+const NETHER_BIOMES: &[&Biome] = &[
+    &Biome::NETHER_WASTES,
+    &Biome::SOUL_SAND_VALLEY,
+    &Biome::CRIMSON_FOREST,
+    &Biome::WARPED_FOREST,
+    &Biome::BASALT_DELTAS,
+];
+
+const END_BIOMES: &[&Biome] = &[
+    &Biome::THE_END,
+    &Biome::END_HIGHLANDS,
+    &Biome::END_MIDLANDS,
+    &Biome::SMALL_END_ISLANDS,
+    &Biome::END_BARRENS,
+];
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct FeatureData {
     step: usize,
@@ -84,49 +102,70 @@ impl PartialOrd for FeatureData {
     }
 }
 
-static OVERWORLD_FEATURES_PER_STEP: LazyLock<Vec<Vec<PlacedFeature>>> =
-    LazyLock::new(|| sort_features_per_step(OVERWORLD_BIOMES));
-static OVERWORLD_BIOME_IDS: LazyLock<HashSet<u8>> =
-    LazyLock::new(|| OVERWORLD_BIOMES.iter().map(|biome| biome.id).collect());
+/// One dimension's feature order: the biomes it was built from and the features per step.
+struct FeatureOrder {
+    biome_ids: HashSet<u8>,
+    features_per_step: Vec<Vec<PlacedFeature>>,
+}
+
+impl FeatureOrder {
+    fn new(biomes: &'static [&'static Biome]) -> Self {
+        Self {
+            biome_ids: biomes.iter().map(|biome| biome.id).collect(),
+            features_per_step: sort_features_per_step(biomes),
+        }
+    }
+
+    fn select(&self, biome_ids: &[u8], step: usize) -> Vec<(usize, PlacedFeature)> {
+        let mut selected = HashSet::new();
+        for biome_id in biome_ids {
+            if !self.biome_ids.contains(biome_id) {
+                continue;
+            }
+            if let Some(features) =
+                Biome::from_id(*biome_id).and_then(|biome| biome.features.get(step))
+            {
+                selected.extend(features.iter().copied());
+            }
+        }
+
+        self.features_per_step
+            .get(step)
+            .into_iter()
+            .flatten()
+            .copied()
+            .enumerate()
+            .filter(|(_, feature)| selected.contains(feature))
+            .collect()
+    }
+}
+
+static FEATURE_ORDERS: LazyLock<Vec<FeatureOrder>> = LazyLock::new(|| {
+    [OVERWORLD_BIOMES, NETHER_BIOMES, END_BIOMES]
+        .iter()
+        .map(|&biomes| FeatureOrder::new(biomes))
+        .collect()
+});
 
 pub fn select_features(biome_ids: &[u8], step: usize) -> Vec<(usize, PlacedFeature)> {
-    // Feature generation does not currently carry its biome-source identity.
-    // TODO: Consider modeling the Nether and End biome feature orders
-    if !biome_ids
-        .iter()
-        .any(|biome_id| OVERWORLD_BIOME_IDS.contains(biome_id))
-    {
-        let mut selected: Vec<_> = biome_ids
+    if let Some(order) = FEATURE_ORDERS.iter().find(|order| {
+        biome_ids
             .iter()
-            .filter_map(|biome_id| Biome::from_id(*biome_id))
-            .filter_map(|biome| biome.features.get(step))
-            .flat_map(|features| features.iter().copied())
-            .collect();
-        selected.sort_unstable();
-        selected.dedup();
-        return selected.into_iter().enumerate().collect();
+            .any(|biome_id| order.biome_ids.contains(biome_id))
+    }) {
+        return order.select(biome_ids, step);
     }
 
-    let mut selected = HashSet::new();
-
-    for biome_id in biome_ids {
-        if !OVERWORLD_BIOME_IDS.contains(biome_id) {
-            continue;
-        }
-        if let Some(features) = Biome::from_id(*biome_id).and_then(|biome| biome.features.get(step))
-        {
-            selected.extend(features.iter().copied());
-        }
-    }
-
-    OVERWORLD_FEATURES_PER_STEP
-        .get(step)
-        .into_iter()
-        .flatten()
-        .copied()
-        .enumerate()
-        .filter(|(_, feature)| selected.contains(feature))
-        .collect()
+    // Biomes of no vanilla source have no vanilla order to match: sort them by feature.
+    let mut selected: Vec<_> = biome_ids
+        .iter()
+        .filter_map(|biome_id| Biome::from_id(*biome_id))
+        .filter_map(|biome| biome.features.get(step))
+        .flat_map(|features| features.iter().copied())
+        .collect();
+    selected.sort_unstable();
+    selected.dedup();
+    selected.into_iter().enumerate().collect()
 }
 
 fn sort_features_per_step(biomes: &[&Biome]) -> Vec<Vec<PlacedFeature>> {
@@ -202,7 +241,7 @@ mod tests {
 
     #[test]
     fn grass_features_are_part_of_vegetal_decoration_step() {
-        let step = &OVERWORLD_FEATURES_PER_STEP[9];
+        let step = &FEATURE_ORDERS[0].features_per_step[9];
         assert!(step.contains(&PlacedFeature::PatchGrassSavanna));
         assert!(step.contains(&PlacedFeature::PatchGrassBadlands));
     }
@@ -236,14 +275,17 @@ mod tests {
     }
 
     #[test]
-    fn non_overworld_selection_preserves_local_indexing() {
-        let selected = select_features(&[Biome::NETHER_WASTES.id], 9);
-        assert!(!selected.is_empty());
-        assert!(
-            selected
-                .iter()
-                .enumerate()
-                .all(|(index, (feature_index, _))| index == *feature_index)
-        );
+    fn nether_features_keep_their_indices_when_another_biome_joins() {
+        // Vanilla indexes features over the whole nether biome list, so a feature's seed does
+        // not depend on which nether biomes happen to be around the chunk.
+        let alone = select_features(&[Biome::NETHER_WASTES.id], 9);
+        assert!(!alone.is_empty());
+        let with_forest = select_features(&[Biome::NETHER_WASTES.id, Biome::CRIMSON_FOREST.id], 9);
+        for (index, feature) in alone {
+            assert!(
+                with_forest.contains(&(index, feature)),
+                "{feature:?} moved from index {index}"
+            );
+        }
     }
 }
