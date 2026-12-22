@@ -90,9 +90,10 @@ impl StructureGenerator for MineshaftGenerator {
 
         if self.is_mesa {
             let bbox = collector.get_bounding_box();
-            let center_x = i32::midpoint(bbox.min.x, bbox.max.x);
-            let center_z = i32::midpoint(bbox.min.z, bbox.max.z);
-            let center_y = i32::midpoint(bbox.min.y, bbox.max.y);
+            let center = bbox.get_center();
+            let center_x = center.x;
+            let center_z = center.z;
+            let center_y = center.y;
 
             let surface_height = context
                 .height_sampler
@@ -118,6 +119,10 @@ impl StructureGenerator for MineshaftGenerator {
         })
     }
 }
+
+const MAX_DEPTH: u32 = 8;
+
+const MAX_DISTANCE_FROM_START: i32 = 80;
 
 #[derive(Clone)]
 enum GeneratedPiece {
@@ -231,8 +236,15 @@ fn generate_and_add_piece(
     depth: u32,
     shaft_type: MineshaftType,
 ) -> Option<BlockBox> {
-    // Vanilla `generateAndAddPiece`: the piece joins the builder before it is expanded, and its
-    // children are generated recursively, so the random stream interleaves creation and expansion.
+    // Vanilla `generateAndAddPiece`: past `MAX_DEPTH` or 80 blocks from the start piece nothing
+    // is created. The piece joins the builder before it is expanded, and its children are
+    // generated recursively, so the random stream interleaves creation and expansion.
+    if depth > MAX_DEPTH
+        || (foot_x - start_piece_box.min.x).abs() > MAX_DISTANCE_FROM_START
+        || (foot_z - start_piece_box.min.z).abs() > MAX_DISTANCE_FROM_START
+    {
+        return None;
+    }
     let new_piece = create_random_shaft_piece(
         collector,
         random,
