@@ -282,76 +282,51 @@ pub(crate) fn apply_potion(stack: &mut ItemStack, potion_name: &str) {
 /// both spellings are accepted.
 fn explorer_map_target(
     destination: &str,
-) -> Option<(
-    &'static str,
-    pumpkin_data::structures::StructureKeys,
-    &'static str,
-    i32,
-)> {
+) -> Option<(pumpkin_data::structures::StructureKeys, &'static str, i32)> {
     use pumpkin_data::structures::StructureKeys;
 
     let destination = destination.strip_prefix('#').unwrap_or(destination);
     Some(match destination {
         "minecraft:on_jungle_pyramid_maps" | "minecraft:on_jungle_explorer_maps" => (
-            "jungle_temples",
             StructureKeys::JunglePyramid,
             "filled_map.explorer_jungle",
             32,
         ),
-        "minecraft:on_swamp_hut_maps" | "minecraft:on_swamp_explorer_maps" => (
-            "swamp_huts",
-            StructureKeys::SwampHut,
-            "filled_map.explorer_swamp",
-            33,
-        ),
+        "minecraft:on_swamp_hut_maps" | "minecraft:on_swamp_explorer_maps" => {
+            (StructureKeys::SwampHut, "filled_map.explorer_swamp", 33)
+        }
         "minecraft:on_desert_village_maps" => (
-            "villages",
             StructureKeys::VillageDesert,
             "filled_map.village_desert",
             27,
         ),
         "minecraft:on_plains_village_maps" => (
-            "villages",
             StructureKeys::VillagePlains,
             "filled_map.village_plains",
             28,
         ),
         "minecraft:on_savanna_village_maps" => (
-            "villages",
             StructureKeys::VillageSavanna,
             "filled_map.village_savanna",
             29,
         ),
-        "minecraft:on_snowy_village_maps" => (
-            "villages",
-            StructureKeys::VillageSnowy,
-            "filled_map.village_snowy",
-            30,
-        ),
-        "minecraft:on_taiga_village_maps" => (
-            "villages",
-            StructureKeys::VillageTaiga,
-            "filled_map.village_taiga",
-            31,
-        ),
-        "minecraft:on_ocean_monument_maps" | "minecraft:on_ocean_explorer_maps" => (
-            "ocean_monuments",
-            StructureKeys::Monument,
-            "filled_map.monument",
-            9,
-        ),
+        "minecraft:on_snowy_village_maps" => {
+            (StructureKeys::VillageSnowy, "filled_map.village_snowy", 30)
+        }
+        "minecraft:on_taiga_village_maps" => {
+            (StructureKeys::VillageTaiga, "filled_map.village_taiga", 31)
+        }
+        "minecraft:on_ocean_monument_maps" | "minecraft:on_ocean_explorer_maps" => {
+            (StructureKeys::Monument, "filled_map.monument", 9)
+        }
         "minecraft:on_buried_trial_chambers_maps" | "minecraft:on_trial_chambers_maps" => (
-            "trial_chambers",
             StructureKeys::TrialChambers,
             "filled_map.trial_chambers",
             34,
         ),
-        "minecraft:on_woodland_mansion_maps" | "minecraft:on_woodland_explorer_maps" => (
-            "woodland_mansions",
-            StructureKeys::Mansion,
-            "filled_map.mansion",
-            8,
-        ),
+        "minecraft:on_woodland_mansion_maps" | "minecraft:on_woodland_explorer_maps" => {
+            (StructureKeys::Mansion, "filled_map.mansion", 8)
+        }
         _ => return None,
     })
 }
@@ -625,20 +600,18 @@ impl VillagerEntity {
     fn create_explorer_map(&self, destination: &str, given: &ItemStack) -> Option<ItemStack> {
         use pumpkin_data::data_component::DataComponent;
         use pumpkin_data::data_component_impl::{DataComponentImpl, ItemNameImpl, MapIdImpl};
-        use pumpkin_data::structures::StructureSet;
-        use pumpkin_world::generation::generator::structure_finder::find_nearest_structure_start;
+        use pumpkin_world::generation::generator::structure_finder::find_nearest_map_structure;
 
-        let (structure_set, structure, name, icon_type) = explorer_map_target(destination)?;
+        let (structure, name, icon_type) = explorer_map_target(destination)?;
 
         let world = self.get_entity().world.load().clone();
-        let generator = world.level.world_gen();
-        let target = find_nearest_structure_start(
+        let target = find_nearest_map_structure(
             self.get_entity().block_pos.load(),
-            StructureSet::get(structure_set)?,
             &[structure],
             100,
-            &generator,
-        )?;
+            &world.level.world_gen(),
+        )?
+        .0;
         let server = world.server.upgrade()?;
         let map_id = server.next_map_id();
         let map = server.map_manager.create_map(

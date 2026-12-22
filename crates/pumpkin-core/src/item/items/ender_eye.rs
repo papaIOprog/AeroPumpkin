@@ -14,12 +14,12 @@ use pumpkin_data::entity::EntityType;
 use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::sound::{Sound, SoundCategory};
-use pumpkin_data::structures::StructureSet;
+use pumpkin_data::structures::StructureKeys;
 use pumpkin_data::world::WorldEvent;
 use pumpkin_data::{Block, BlockDirection};
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
-use pumpkin_world::generation::generator::structure_finder::find_nearest_structure;
+use pumpkin_world::generation::generator::structure_finder::find_nearest_map_structure;
 use pumpkin_world::world::BlockFlags;
 
 use crate::entity::player::Player;
@@ -131,19 +131,12 @@ impl ItemBehaviour for EnderEyeItem {
 }
 
 fn find_stronghold(world: &Arc<World>, origin: BlockPos) -> Option<BlockPos> {
-    let level = &world.level;
-    let generator = level.world_gen();
-    let seed = level.seed.0;
-
-    let global_cache = generator.global_structure_cache()?;
-
-    let strongholds = StructureSet::get("strongholds")?;
-
-    find_nearest_structure(
+    // The 100-ring search radius matches vanilla's `EnderEyeItem.use`.
+    find_nearest_map_structure(
         origin,
-        &[&strongholds.placement],
-        100, // max search radius in chunks, matches vanilla default
-        seed as i64,
-        global_cache,
+        &[StructureKeys::Stronghold],
+        100,
+        &world.level.world_gen(),
     )
+    .map(|(pos, _)| pos)
 }

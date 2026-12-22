@@ -1,298 +1,232 @@
 use pumpkin_data::structures::{
-    ConcentricRingsStructurePlacement, RandomSpreadStructurePlacement, StructurePlacement,
-    StructurePlacementType, StructureSet,
+    RandomSpreadStructurePlacement, Structure, StructureKeys, StructurePlacement,
+    StructurePlacementCalculator, StructurePlacementType, StructureSet,
 };
 use pumpkin_util::math::{floor_div, position::BlockPos};
 
-use crate::generation::structure::placement::{
-    GlobalStructureCache, get_structure_chunk_in_region,
+use crate::{
+    biome::BiomeSupplier,
+    generation::{
+        noise::router::multi_noise_sampler::MultiNoiseSampler,
+        structure::{
+            height_sampler::NoiseHeightSampler,
+            lazily_generate_structure,
+            placement::{
+                GlobalStructureCache, get_structure_chunk_in_region, should_generate_structure,
+            },
+            structures::{StructureGeneratorContext, create_chunk_random},
+        },
+    },
 };
 
-use super::WorldGenerator;
+use super::{VanillaGenerator, WorldGenerator};
 
-/// Block-level position of a found structure plus squared distance from the
-/// search origin, used internally to track the running nearest candidate.
-#[derive(Debug, Clone)]
-pub struct FoundStructure {
-    pub pos: BlockPos,
-    pub distance_sq: f64,
+/// A located structure: vanilla `getLocatePos` and the squared distance to the search origin.
+struct FoundStructure<T> {
+    pos: BlockPos,
+    distance_sq: f64,
+    found: T,
 }
 
-/// Finds the block position of the nearest structure whose placement is listed
-/// in `placements`, within `max_search_radius` chunk-region rings.
-///
-/// Mirrors the two-pass logic in vanilla's
-/// `ChunkGenerator.findNearestMapStructure`:
-///
-/// 1. **Concentric-rings** placements (strongholds) are resolved in one pass
-///    from the pre-computed [`GlobalStructureCache`].
-/// 2. **Random-spread** placements are searched ring-by-ring outward, stopping
-///    at the first radius that produces any result.
-///
-/// The best candidate from both passes is returned.
-pub fn find_nearest_structure(
-    origin: BlockPos,
-    placements: &[&StructurePlacement],
-    max_search_radius: i32,
-    world_seed: i64,
-    global_cache: &GlobalStructureCache,
-) -> Option<BlockPos> {
-    if placements.is_empty() {
-        return None;
-    }
-
-    let mut nearest: Option<FoundStructure> = None;
-
-    // ── Pass 1: Concentric-rings (strongholds) ──────────────────────────────
-    for p in placements {
-        if let StructurePlacementType::ConcentricRings(rings) = &p.placement_type
-            && let Some(found) = find_nearest_concentric(origin, rings, global_cache)
-            && nearest
-                .as_ref()
-                .is_none_or(|n| found.distance_sq < n.distance_sq)
-        {
-            nearest = Some(found);
-        }
-    }
-
-    let random_spread: Vec<(&RandomSpreadStructurePlacement, u32)> = placements
-        .iter()
-        .filter_map(|p| {
-            if let StructurePlacementType::RandomSpread(r) = &p.placement_type {
-                Some((r, p.salt))
-            } else {
-                None
-            }
-        })
-        .collect();
-
-    if !random_spread.is_empty() {
-        let chunk_origin_x = origin.0.x >> 4;
-        let chunk_origin_z = origin.0.z >> 4;
-
-        'radius: for radius in 0..=max_search_radius {
-            for (placement, salt) in &random_spread {
-                if let Some(found) = find_nearest_random_spread_at_radius(
-                    origin,
-                    chunk_origin_x,
-                    chunk_origin_z,
-                    radius,
-                    world_seed,
-                    placement,
-                    *salt,
-                ) {
-                    if nearest
-                        .as_ref()
-                        .is_none_or(|n| found.distance_sq < n.distance_sq)
-                    {
-                        nearest = Some(found);
-                    }
-                    break 'radius;
-                }
-            }
-        }
-    }
-
-    nearest.map(|f| f.pos)
+/// Vanilla `StructurePlacement.getLocatePos`: the chunk's corner plus the placement's
+/// `locate_offset`, at y 0.
+const fn locate_pos(chunk_x: i32, chunk_z: i32, placement: &StructurePlacement) -> BlockPos {
+    BlockPos::new(
+        (chunk_x << 4) + placement.locate_offset[0],
+        0,
+        (chunk_z << 4) + placement.locate_offset[1],
+    )
 }
 
-/// Finds the nearest candidate that actually produces one of `target_structures`.
-/// Explorer maps use this instead of pointing at a placement-only candidate whose
-/// biome may reject the requested structure.
+fn dist_sq(origin: &BlockPos, pos: &BlockPos) -> f64 {
+    let dx = f64::from(pos.0.x - origin.0.x);
+    let dy = f64::from(pos.0.y - origin.0.y);
+    let dz = f64::from(pos.0.z - origin.0.z);
+    dx * dx + dy * dy + dz * dz
+}
+
+/// Vanilla `findNearestMapStructure`: the nearest stronghold ring, or the first random-spread
+/// candidate of the first searched ring that generates a start, whichever is closer.
+///
+/// Candidates of a random spread are only *possible* sites: the biome at one can reject every
+/// structure in the set, so each candidate's start is generated like `getStructureGeneratingAt`
+/// does. Explorer maps and eyes of ender rely on this as much as `/locate`.
 #[must_use]
-#[expect(clippy::too_many_lines)]
-pub fn find_nearest_structure_start(
+pub fn find_nearest_map_structure(
     origin: BlockPos,
-    structure_set: &StructureSet,
-    target_structures: &[pumpkin_data::structures::StructureKeys],
+    structures: &[StructureKeys],
     max_search_radius: i32,
     generator: &WorldGenerator,
-) -> Option<BlockPos> {
-    use crate::{
-        biome::{BiomeSupplier, MultiNoiseBiomeSupplier},
-        generation::{
-            noise::router::multi_noise_sampler::MultiNoiseSampler,
-            structure::{
-                height_sampler::NoiseHeightSampler,
-                lazily_generate_structure,
-                placement::should_generate_structure,
-                structures::{StructureGeneratorContext, create_chunk_random},
-            },
-        },
-    };
-    use pumpkin_data::structures::Structure;
-
+) -> Option<(BlockPos, StructureKeys)> {
     let WorldGenerator::Noise(noise_generator) = generator else {
         return None;
     };
-    let StructurePlacementType::RandomSpread(placement) = &structure_set.placement.placement_type
-    else {
-        return None;
-    };
-
-    let chunk_origin_x = origin.0.x >> 4;
-    let chunk_origin_z = origin.0.z >> 4;
-    let region_origin_x = floor_div(chunk_origin_x, placement.spacing);
-    let region_origin_z = floor_div(chunk_origin_z, placement.spacing);
     let world_seed = noise_generator.random_config.seed as i64;
     let global_cache = &noise_generator.global_structure_cache;
 
-    for radius in 0..=max_search_radius {
-        let mut nearest: Option<FoundStructure> = None;
-        for region_x_offset in -radius..=radius {
-            for region_z_offset in -radius..=radius {
-                if region_x_offset.abs() != radius && region_z_offset.abs() != radius {
-                    continue;
-                }
-                let (chunk_x, chunk_z) = get_structure_chunk_in_region(
-                    placement,
-                    world_seed,
-                    region_origin_x + region_x_offset,
-                    region_origin_z + region_z_offset,
-                    structure_set.placement.salt,
-                );
-                if !should_generate_structure(
-                    &structure_set.placement,
-                    &noise_generator.structure_calculator,
-                    chunk_x,
-                    chunk_z,
-                    global_cache,
-                ) {
-                    continue;
-                }
+    // Vanilla groups the structures by their placement.
+    let mut sets: Vec<(&'static StructureSet, Vec<StructureKeys>)> = Vec::new();
+    for &key in structures {
+        let set = StructureSet::ALL
+            .iter()
+            .find(|set| set.structures.iter().any(|entry| entry.structure == key))?;
+        match sets.iter_mut().find(|(known, _)| std::ptr::eq(*known, set)) {
+            Some((_, keys)) => keys.push(key),
+            None => sets.push((set, vec![key])),
+        }
+    }
 
-                for &key in target_structures {
-                    let start =
-                        global_cache.get_or_compute_structure_start(key, chunk_x, chunk_z, || {
-                            let settings = noise_generator.settings;
-                            // The start is cached for generation, so it has to be
-                            // placed exactly as `set_structure_references` does.
-                            let mut height_sampler = NoiseHeightSampler::new(noise_generator);
-                            let mut biome_sampler = MultiNoiseSampler::generate(
-                                &noise_generator.base_router.multi_noise,
-                            );
-                            let biome_supplier: &dyn BiomeSupplier =
-                                &MultiNoiseBiomeSupplier::OVERWORLD;
-                            let context = StructureGeneratorContext {
-                                seed: world_seed,
-                                chunk_x,
-                                chunk_z,
-                                random: create_chunk_random(world_seed, chunk_x, chunk_z),
-                                sea_level: settings.sea_level,
-                                min_y: (settings.shape.min_y as i32)
-                                    .max(noise_generator.dimension.min_y),
-                                height: settings
-                                    .shape
-                                    .height
-                                    .min(noise_generator.dimension.height as u16),
-                                height_sampler: Some(&mut height_sampler),
-                                structure_key: Some(key),
-                            };
-                            lazily_generate_structure(
-                                &key,
-                                Structure::get(&key),
-                                context,
-                                biome_supplier,
-                                &mut biome_sampler,
-                            )
-                        });
-                    let Some(start) = start else {
-                        continue;
-                    };
-                    let position = start.start_pos;
-                    let dx = f64::from(position.0.x - origin.0.x);
-                    let dz = f64::from(position.0.z - origin.0.z);
-                    let found = FoundStructure {
-                        pos: position,
-                        distance_sq: dx * dx + dz * dz,
-                    };
-                    if nearest
-                        .as_ref()
-                        .is_none_or(|current| found.distance_sq < current.distance_sq)
-                    {
-                        nearest = Some(found);
-                    }
-                }
+    let mut best: Option<FoundStructure<StructureKeys>> = None;
+    for (set, keys) in &sets {
+        if let StructurePlacementType::ConcentricRings(_) = &set.placement.placement_type
+            && let Some(found) = nearest_ring_position(origin, &set.placement, global_cache)
+            && best
+                .as_ref()
+                .is_none_or(|b| found.distance_sq < b.distance_sq)
+        {
+            best = Some(FoundStructure {
+                pos: found.pos,
+                distance_sq: found.distance_sq,
+                found: keys[0],
+            });
+        }
+    }
+
+    let calculator = &noise_generator.structure_calculator;
+    for radius in 0..=max_search_radius {
+        let mut hit = false;
+        for (set, keys) in &sets {
+            let StructurePlacementType::RandomSpread(spread) = &set.placement.placement_type else {
+                continue;
+            };
+            if let Some(found) = first_start_at_radius(
+                origin,
+                radius,
+                &set.placement,
+                spread,
+                keys,
+                world_seed,
+                calculator,
+                noise_generator,
+            ) && best
+                .as_ref()
+                .is_none_or(|b| found.distance_sq < b.distance_sq)
+            {
+                best = Some(found);
+                hit = true;
             }
         }
-        if let Some(found) = nearest {
-            return Some(found.pos);
+        if hit {
+            break;
         }
     }
-    None
+
+    best.map(|found| (found.pos, found.found))
 }
 
-fn find_nearest_concentric(
+/// The nearest stronghold ring position, measured from the chunk centres like vanilla.
+fn nearest_ring_position(
     origin: BlockPos,
-    // Kept for potential future bounds / distance validation.
-    _rings: &ConcentricRingsStructurePlacement,
+    placement: &StructurePlacement,
     global_cache: &GlobalStructureCache,
-) -> Option<FoundStructure> {
-    let strongholds = global_cache.get_stronghold_chunks();
-    if strongholds.is_empty() {
-        return None;
-    }
-
-    let ox = origin.0.x as f64;
-    let oz = origin.0.z as f64;
-
-    strongholds
+) -> Option<FoundStructure<()>> {
+    global_cache
+        .get_stronghold_chunks()
         .iter()
-        .map(|(cx, cz)| {
-            // Centre of the chunk in block coords.
-            let bx = (cx << 4) + 8;
-            let bz = (cz << 4) + 8;
-            let dx = bx as f64 - ox;
-            let dz = bz as f64 - oz;
+        .map(|&(cx, cz)| {
+            let center = BlockPos::new((cx << 4) + 8, 32, (cz << 4) + 8);
             FoundStructure {
-                pos: BlockPos::new(bx, 0, bz),
-                distance_sq: dx * dx + dz * dz,
+                pos: locate_pos(cx, cz, placement),
+                distance_sq: dist_sq(&origin, &center),
+                found: (),
             }
         })
         .min_by(|a, b| a.distance_sq.total_cmp(&b.distance_sq))
 }
 
-fn find_nearest_random_spread_at_radius(
+/// Vanilla `getNearestGeneratedStructure` for one radius: the ring's edge is scanned x first and
+/// z second, and the first candidate that generates one of `keys` wins, whatever its distance.
+#[expect(clippy::too_many_arguments)]
+fn first_start_at_radius(
     origin: BlockPos,
-    chunk_origin_x: i32,
-    chunk_origin_z: i32,
     radius: i32,
+    placement: &StructurePlacement,
+    spread: &RandomSpreadStructurePlacement,
+    keys: &[StructureKeys],
     world_seed: i64,
-    placement: &RandomSpreadStructurePlacement,
-    salt: u32,
-) -> Option<FoundStructure> {
-    let spacing = placement.spacing;
-    let ox = origin.0.x as f64;
-    let oz = origin.0.z as f64;
+    calculator: &StructurePlacementCalculator,
+    generator: &VanillaGenerator,
+) -> Option<FoundStructure<StructureKeys>> {
+    let chunk_origin_x = origin.0.x >> 4;
+    let chunk_origin_z = origin.0.z >> 4;
 
-    let mut best: Option<FoundStructure> = None;
-
-    for rx_off in -radius..=radius {
-        for rz_off in -radius..=radius {
-            if rx_off.abs() != radius && rz_off.abs() != radius {
+    for x in -radius..=radius {
+        let x_edge = x == -radius || x == radius;
+        for z in -radius..=radius {
+            if !(x_edge || z == -radius || z == radius) {
                 continue;
             }
 
-            let rx = floor_div(chunk_origin_x, spacing) + rx_off;
-            let rz = floor_div(chunk_origin_z, spacing) + rz_off;
-
-            let (struct_cx, struct_cz) =
-                get_structure_chunk_in_region(placement, world_seed, rx, rz, salt);
-
-            let bx = (struct_cx << 4) + 8;
-            let bz = (struct_cz << 4) + 8;
-            let dx = bx as f64 - ox;
-            let dz = bz as f64 - oz;
-            let dist_sq = dx * dx + dz * dz;
-
-            if best.as_ref().is_none_or(|b| dist_sq < b.distance_sq) {
-                best = Some(FoundStructure {
-                    pos: BlockPos::new(bx, 0, bz),
-                    distance_sq: dist_sq,
-                });
+            // `getPotentialStructureChunk` of the chunk `spacing` chunks out in that direction.
+            let region_x = floor_div(chunk_origin_x + spread.spacing * x, spread.spacing);
+            let region_z = floor_div(chunk_origin_z + spread.spacing * z, spread.spacing);
+            let (chunk_x, chunk_z) = get_structure_chunk_in_region(
+                spread,
+                world_seed,
+                region_x,
+                region_z,
+                placement.salt,
+            );
+            if !should_generate_structure(
+                placement,
+                calculator,
+                chunk_x,
+                chunk_z,
+                &generator.global_structure_cache,
+            ) {
+                continue;
+            }
+            for &key in keys {
+                // The start is cached for generation, so it has to be placed exactly as
+                // `set_structure_references` does.
+                let start = generator
+                    .global_structure_cache
+                    .get_or_compute_structure_start(key, chunk_x, chunk_z, || {
+                        let settings = generator.settings;
+                        let mut height_sampler = NoiseHeightSampler::new(generator);
+                        let mut biome_sampler =
+                            MultiNoiseSampler::generate(&generator.base_router.multi_noise);
+                        let biome_supplier: &dyn BiomeSupplier = &generator.biome_supplier;
+                        let context = StructureGeneratorContext {
+                            seed: world_seed,
+                            chunk_x,
+                            chunk_z,
+                            random: create_chunk_random(world_seed, chunk_x, chunk_z),
+                            sea_level: settings.sea_level,
+                            min_y: (settings.shape.min_y as i32).max(generator.dimension.min_y),
+                            height: settings.shape.height.min(generator.dimension.height as u16),
+                            height_sampler: Some(&mut height_sampler),
+                            structure_key: Some(key),
+                        };
+                        lazily_generate_structure(
+                            &key,
+                            Structure::get(&key),
+                            context,
+                            biome_supplier,
+                            &mut biome_sampler,
+                        )
+                    });
+                if start.is_some() {
+                    let pos = locate_pos(chunk_x, chunk_z, placement);
+                    return Some(FoundStructure {
+                        distance_sq: dist_sq(&origin, &pos),
+                        pos,
+                        found: key,
+                    });
+                }
             }
         }
     }
 
-    best
+    None
 }

@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 
 use pumpkin_data::biome::Biome;
-use pumpkin_data::structures::{StructureKeys, StructurePlacementType, StructureSet};
+use pumpkin_data::structures::StructureKeys;
 use pumpkin_data::tag::{self, RegistryKey};
 use pumpkin_data::translation;
 use pumpkin_util::PermissionLvl;
@@ -11,9 +11,7 @@ use pumpkin_util::text::click::ClickEvent;
 use pumpkin_util::text::hover::HoverEvent;
 use pumpkin_util::text::{TextComponent, color::NamedColor};
 use pumpkin_world::generation::generator::biome_finder::find_closest_biome_3d;
-use pumpkin_world::generation::generator::structure_finder::{
-    find_nearest_structure, find_nearest_structure_start,
-};
+use pumpkin_world::generation::generator::structure_finder::find_nearest_map_structure;
 use rustc_hash::FxHashSet;
 
 use crate::command::argument_builder::{ArgumentBuilder, argument, command, literal};
@@ -153,60 +151,35 @@ impl CommandExecutor for LocateStructureExecutor {
     fn execute(&self, context: &CommandContext) -> CommandExecutorResult {
         let searched = context.get_argument::<ResourceOrTag>(ARG_STRUCTURE)?;
 
-        // The generator's placement data models vanilla's structure sets,
-        // so ids resolve against those. There is no structure tag data,
-        // hence tags cannot name any known structure (yet).
-        let set = if let ResourceOrTag::Resource(id) = searched
-            && id.is_vanilla()
-        {
-            StructureSet::get(id.path())
-        } else {
-            None
+        // Vanilla resolves the argument against the structure registry and the structure tags.
+        let structures: Vec<StructureKeys> = match &searched {
+            ResourceOrTag::Resource(id) => id
+                .is_vanilla_then()
+                .and_then(StructureKeys::from_name)
+                .into_iter()
+                .collect(),
+            ResourceOrTag::Tag(id) => {
+                tag::get_tag_values(RegistryKey::WorldgenStructure, &id.to_string())
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|name| StructureKeys::from_name(name))
+                    .collect()
+            }
         };
 
-        let Some(set) = set else {
+        if structures.is_empty() {
             return Err(STRUCTURE_INVALID_ERROR_TYPE
                 .create_without_context(TextComponent::text(searched.printable())));
-        };
+        }
 
         let origin = BlockPos::floored_v(context.source.position);
 
         let world = context.source.world();
-        let seed = world.level.seed.0;
         let world_gen = world.level.world_gen.load_full();
 
-        let found = match &set.placement.placement_type {
-            // Strongholds come out of the pre-computed ring cache, which
-            // already holds positions they really occupy.
-            StructurePlacementType::ConcentricRings(_) => {
-                world_gen.global_structure_cache().and_then(|global_cache| {
-                    find_nearest_structure(
-                        origin,
-                        &[&set.placement],
-                        STRUCTURE_SEARCH_RADIUS,
-                        seed as i64,
-                        global_cache,
-                    )
-                })
-            }
-            // Everything else is spread over a grid whose candidate chunks
-            // are only *possible* sites: the biome at a candidate can still
-            // reject every structure in the set. Resolving the start makes
-            // sure the reported position actually holds one.
-            StructurePlacementType::RandomSpread(_) => {
-                let targets: Vec<StructureKeys> =
-                    set.structures.iter().map(|entry| entry.structure).collect();
-                find_nearest_structure_start(
-                    origin,
-                    set,
-                    &targets,
-                    STRUCTURE_SEARCH_RADIUS,
-                    &world_gen,
-                )
-            }
-        };
-
-        let Some(target) = found else {
+        let Some((target, found)) =
+            find_nearest_map_structure(origin, &structures, STRUCTURE_SEARCH_RADIUS, &world_gen)
+        else {
             return Err(STRUCTURE_NOT_FOUND_ERROR_TYPE
                 .create_without_context(TextComponent::text(searched.printable())));
         };
@@ -216,7 +189,7 @@ impl CommandExecutor for LocateStructureExecutor {
             context,
             translation::java::COMMANDS_LOCATE_STRUCTURE_SUCCESS,
             translation::bedrock::COMMANDS_LOCATE_STRUCTURE_SUCCESS,
-            searched.printable(),
+            result_name(searched, found.to_name()),
             &target,
             false,
             distance,

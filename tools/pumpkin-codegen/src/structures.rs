@@ -33,9 +33,16 @@ pub struct StructurePlacementStruct {
     pub salt: u32,
     /// Optional exclusion zone to prevent this structure from generating near others.
     pub exclusion_zone: Option<ExclusionZoneStruct>,
+    /// `[x, y, z]` offset from a located chunk's corner; vanilla only reads x and z.
+    #[serde(default = "default_locate_offset")]
+    pub locate_offset: [i32; 3],
     /// The specific placement algorithm and its parameters.
     #[serde(flatten)]
     pub r#type: StructurePlacementTypeStruct,
+}
+
+const fn default_locate_offset() -> [i32; 3] {
+    [0, 0, 0]
 }
 
 /// Deserialized exclusion zone configuration.
@@ -268,6 +275,7 @@ impl ToTokens for StructurePlacementStruct {
 
         let salt = self.salt;
         let placement_type = &self.r#type;
+        let [locate_offset_x, _, locate_offset_z] = self.locate_offset;
 
         tokens.extend(quote!(
             StructurePlacement {
@@ -275,6 +283,7 @@ impl ToTokens for StructurePlacementStruct {
                 frequency: #frequency,
                 salt: #salt,
                 exclusion_zone: #exclusion_zone,
+                locate_offset: [#locate_offset_x, #locate_offset_z],
                 placement_type: #placement_type,
             }
         ));
@@ -909,6 +918,8 @@ pub fn build() -> TokenStream {
             pub frequency: Option<f32>,
             pub salt: u32,
             pub exclusion_zone: Option<ExclusionZone>,
+            /// `[x, z]` of vanilla `locate_offset`: where `/locate` points inside the start chunk.
+            pub locate_offset: [i32; 2],
             pub placement_type: StructurePlacementType,
         }
 

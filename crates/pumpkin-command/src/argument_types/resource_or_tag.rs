@@ -62,13 +62,18 @@ fn suggest_for_registry(registry: &Identifier, builder: SuggestionsBuilder) -> S
     let tag_names = |key: RegistryKey| tag::get_latest_map(key).keys().map(|tag| format!("#{tag}"));
 
     if *registry == STRUCTURE_REGISTRY {
-        // The generator models vanilla's structure sets, so those are the
-        // locatable names. There is no structure tag data to offer.
+        let mut names: Vec<String> = StructureSet::ALL
+            .iter()
+            .flat_map(|set| set.structures.iter())
+            .map(|entry| format!("minecraft:{}", entry.structure.to_name()))
+            .collect();
+        names.sort_unstable();
+        names.dedup();
         builder
             .filter_and_suggest_iter(
-                StructureSet::NAMES
-                    .iter()
-                    .map(|name| format!("minecraft:{name}")),
+                names
+                    .into_iter()
+                    .chain(tag_names(RegistryKey::WorldgenStructure)),
             )
             .build()
     } else if *registry == BIOME_REGISTRY {
