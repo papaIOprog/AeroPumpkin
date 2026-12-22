@@ -140,6 +140,7 @@ pub(super) fn is_controller(entity: &dyn BlockEntity) -> bool {
         || elevator::is_controller(entity)
         || piston::is_controller(entity)
         || pulley::is_controller(entity)
+        || crate::mods::offroad::borehead::is_controller(entity)
 }
 
 /// `IControlContraption.attach`: the controller takes `contraption`, one
@@ -154,6 +155,7 @@ pub(super) fn attach_contraption(
     elevator::attach(world, entity, contraption);
     piston::attach(world, entity, contraption);
     pulley::attach(world, entity, contraption);
+    crate::mods::offroad::borehead::attach(world, entity, contraption);
 }
 
 /// `ControlledContraptionEntity.isController`'s question of the block
@@ -168,6 +170,7 @@ pub(super) fn holds_contraption(
         || elevator::holds(entity, contraption)
         || piston::holds(entity, contraption)
         || pulley::holds(entity, contraption)
+        || crate::mods::offroad::borehead::holds(entity, contraption)
 }
 
 /// Notifies a contraption's controller when an actor stalls it.
@@ -186,7 +189,7 @@ pub(super) fn on_stall(world: &Arc<World>, entity: &dyn BlockEntity) {
 
 /// `AssemblyException.write`: saves a contraption assembly error as Create's
 /// `LastException` compound (`{ Component: <json> }`).
-pub(super) fn write_assembly_exception(
+pub(crate) fn write_assembly_exception(
     nbt: &mut pumpkin_nbt::compound::NbtCompound,
     message: Option<&str>,
 ) {
@@ -201,7 +204,7 @@ pub(super) fn write_assembly_exception(
 
 /// `AssemblyException.read`: reads `LastException.Component` back as text.
 #[must_use]
-pub(super) fn read_assembly_exception(nbt: &pumpkin_nbt::compound::NbtCompound) -> Option<String> {
+pub(crate) fn read_assembly_exception(nbt: &pumpkin_nbt::compound::NbtCompound) -> Option<String> {
     let exc = nbt.get_compound("LastException")?;
     let raw = exc.get_string("Component")?;
     if let Ok(value) = pumpkin_util::serde_json::from_str::<pumpkin_util::serde_json::Value>(raw)
@@ -239,7 +242,7 @@ pub(super) fn movement_necessary(block: &Block, state: &BlockState) -> bool {
         || mods::block_has_tag(block, "create:movable_empty_collider")
 }
 
-pub(super) fn facing_of(state: BlockStateId) -> Option<BlockDirection> {
+pub(crate) fn facing_of(state: BlockStateId) -> Option<BlockDirection> {
     mods::state_prop(state, "facing").and_then(direction)
 }
 

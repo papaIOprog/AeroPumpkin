@@ -86,4 +86,4 @@ Not blocks, listed so that nothing of the mod is forgotten:
 
 ## Other namespaces of the pack
 
-Two more mods have blocks in the dump. Simulated's 95 blocks (the physics assembler, handles, symmetric sails, springs, sensors, the redstone magnet, the swivel bearing, docking and rope) are in [simulated-blocks.md](simulated-blocks.md). Offroad's 3 blocks (`offroad:borehead_bearing`, `rockcutting_wheel`, `wheel_mount`) and its `borehead_contraption_entity` are not ported yet.
+Two more mods have blocks in the dump. Simulated's 95 blocks (the physics assembler, handles, symmetric sails, springs, sensors, the redstone magnet, the swivel bearing, docking and rope) are in [simulated-blocks.md](simulated-blocks.md). Offroad's 3 blocks (`offroad:borehead_bearing`, `rockcutting_wheel`, `wheel_mount`) and its `borehead_contraption_entity` are in [offroad-blocks.md](offroad-blocks.md): the borehead is written but cannot run on this dump, whose block states overflow the server's ids.

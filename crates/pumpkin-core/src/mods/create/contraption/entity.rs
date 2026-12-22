@@ -108,6 +108,9 @@ enum ActorKind {
     FluidPsi,
     Roller,
     Deployer,
+    /// Offroad's `RockCuttingWheelActor`: a wheel on a borehead
+    /// contraption, which tells its bearing where it rolls.
+    RockCuttingWheel,
 }
 
 impl ActorKind {
@@ -121,6 +124,7 @@ impl ActorKind {
             "create:portable_fluid_interface" => Some(Self::FluidPsi),
             "create:mechanical_roller" => Some(Self::Roller),
             "create:deployer" => Some(Self::Deployer),
+            crate::mods::offroad::ROCK_CUTTING_WHEEL => Some(Self::RockCuttingWheel),
             _ => None,
         }
     }
@@ -135,6 +139,7 @@ impl ActorKind {
             Self::FluidPsi => "create:portable_fluid_interface",
             Self::Roller => "create:mechanical_roller",
             Self::Deployer => "create:deployer",
+            Self::RockCuttingWheel => crate::mods::offroad::ROCK_CUTTING_WHEEL,
         }
     }
 
@@ -151,6 +156,8 @@ impl ActorKind {
             Self::Psi | Self::FluidPsi => dir * 1.85,
             Self::Roller => dir * 0.45 + Vector3::new(0.0, -2.0, 0.0),
             Self::Deployer => dir * 2.0,
+            // `RockCuttingWheelActor.SEARCH_ORIGIN_OFFSET`.
+            Self::RockCuttingWheel => dir,
         }
     }
 }
@@ -182,6 +189,9 @@ struct ActorState {
     /// Deployer held item & mode.
     held_item: ItemStack,
     deployer_punch: bool,
+    /// Rock cutting wheel: the index its bearing knows it by (`Index`),
+    /// once it has asked (`Initialized`).
+    wheel_index: Option<usize>,
 }
 
 impl ActorState {
@@ -230,6 +240,7 @@ impl ActorState {
             filter,
             held_item,
             deployer_punch,
+            wheel_index: None,
         }
     }
 }
@@ -833,12 +844,15 @@ fn has_matching_item(storages: &[Arc<MountedInventory>], filter: &ItemStack) -> 
 /// Which kind of bearing's contraption an entity carries: the entity it
 /// is, the NBT `Contraption`'s `Type` and what else it says of itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum ContraptionKind {
+pub(crate) enum ContraptionKind {
     /// `create:bearing`, of a mechanical or windmill bearing.
     Bearing,
     /// `create:bearing` in Aeronautics' own entity: the sails a propeller
     /// bearing turns.
     PropellerBearing,
+    /// `offroad:borehead_contraption`: the rock cutting wheels and storage
+    /// a borehead bearing turns, mining what the wheels roll over.
+    BoreheadBearing,
     /// `create:clockwork`: one hand of a clockwork bearing, whose blocks
     /// start `offset` blocks along the bearing's facing.
     Clockwork { hand: ClockHand, offset: i32 },
@@ -872,7 +886,7 @@ pub(super) enum ContraptionKind {
 
 /// `ClockworkContraption.HandType`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum ClockHand {
+pub(crate) enum ClockHand {
     Hour,
     Minute,
 }
@@ -892,6 +906,7 @@ impl ContraptionKind {
     const fn type_name(self) -> &'static str {
         match self {
             Self::Bearing | Self::PropellerBearing => "create:bearing",
+            Self::BoreheadBearing => crate::mods::offroad::BOREHEAD_CONTRAPTION_TYPE,
             Self::Clockwork { .. } => "create:clockwork",
             Self::Elevator { .. } => "create:elevator",
             Self::Piston { .. } => "create:piston",
@@ -905,6 +920,7 @@ impl ContraptionKind {
     const fn entity_type(self) -> &'static str {
         match self {
             Self::PropellerBearing => super::propeller::PROPELLER_CONTRAPTION_ENTITY,
+            Self::BoreheadBearing => crate::mods::offroad::BOREHEAD_CONTRAPTION_ENTITY,
             Self::Gantry { .. } => GANTRY_CONTRAPTION_ENTITY,
             Self::Mounted { .. } => ORIENTED_CONTRAPTION_ENTITY,
             Self::Bearing
@@ -1171,7 +1187,7 @@ impl ControlledContraptionEntity {
     /// bearing's is an entity of its own, and an elevator's cabin is found
     /// its contact by (`ElevatorContraption.assemble`).
     #[expect(clippy::too_many_lines)]
-    pub(super) fn assemble_kind(
+    pub(crate) fn assemble_kind(
         world: &Arc<World>,
         controller_pos: BlockPos,
         anchor: BlockPos,
@@ -1190,6 +1206,7 @@ impl ControlledContraptionEntity {
         let mut storages = Vec::new();
         let mut tanks = Vec::new();
         let mut sail_blocks = 0;
+        let mut cutting_wheels = 0;
         let mut seen = FxHashSet::default();
         let mut cabin = Cabin::default();
         for &world_pos in &gathered.blocks {
@@ -1201,6 +1218,9 @@ impl ControlledContraptionEntity {
             let (block, state) = world.get_block_and_state(&pos);
             if mods::block_has_tag(block, "create:windmill_sails") {
                 sail_blocks += 1;
+            }
+            if block.name == crate::mods::offroad::ROCK_CUTTING_WHEEL {
+                cutting_wheels += 1;
             }
             cabin.capture(kind, block, state.id, local);
             let (nbt, update_tag) = world.get_block_entity(&pos).map_or((None, None), |be| {
@@ -1243,6 +1263,16 @@ impl ControlledContraptionEntity {
             return Err(format!(
                 "not enough windmill sails ({sail_blocks}/{min_sails})"
             ));
+        }
+        // `BoreheadBearingContraption.assemble`: a borehead needs a rock
+        // cutting wheel to mine with, and an inventory to mine into.
+        if matches!(kind, ContraptionKind::BoreheadBearing) {
+            if cutting_wheels < 1 {
+                return Err(crate::mods::offroad::borehead::NO_CUTTING_WHEELS.to_owned());
+            }
+            if storages.is_empty() {
+                return Err(crate::mods::offroad::borehead::NO_INVENTORY.to_owned());
+            }
         }
         kind = cabin.checked(kind, world, &anchor)?;
 
@@ -2289,6 +2319,19 @@ impl ControlledContraptionEntity {
             .sail_blocks
     }
 
+    /// How many of the contraption's blocks are `name`, as `addBlock`
+    /// counted them on the way in.
+    #[must_use]
+    pub(crate) fn count_blocks(&self, name: &str) -> usize {
+        self.data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .blocks
+            .iter()
+            .filter(|block| Block::from_state_id(block.state_id).name == name)
+            .count()
+    }
+
     /// `PropellerBearingBlockEntity.findSails`: the rings of sails, as
     /// their offset along the way the bearing faces (`offset + 1`) and
     /// their outer radius: the furthest sail's distance from the axis, and
@@ -2361,6 +2404,33 @@ impl ControlledContraptionEntity {
     #[must_use]
     pub const fn id(&self) -> i32 {
         self.entity.entity_id
+    }
+
+    /// `MountedStorageManager`'s items over every mounted storage: what
+    /// the contraption's actors mine into. Returns what did not fit.
+    pub(crate) fn store_drops(&self, stack: ItemStack) -> ItemStack {
+        let storages = self
+            .data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .storages
+            .clone();
+        insert_into_storages(&storages, stack)
+    }
+
+    /// Whether any mounted storage can still take a stack.
+    #[must_use]
+    pub(crate) fn storage_has_room(&self) -> bool {
+        let data = self
+            .data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        data.storages.iter().any(|storage| {
+            (0..storage.size()).any(|slot| {
+                let stack = storage.get_stack(slot);
+                stack.is_empty() || stack.item_count < stack.get_max_stack_size()
+            })
+        })
     }
 
     /// Whether any actor currently holds this contraption stalled.
@@ -2460,6 +2530,10 @@ impl ControlledContraptionEntity {
                     pos.z.floor() as i32,
                 ));
                 StructureTransform::from_angle(anchor_pos, Axis::Y, data.angle)
+            } else if matches!(data.kind, ContraptionKind::BoreheadBearing) {
+                // `BoreheadContraptionEntity.makeStructureTransform`: a
+                // borehead always comes back apart where it was assembled.
+                StructureTransform::from_angle(data.anchor, Axis::X, 0.0)
             } else {
                 StructureTransform::from_angle(data.anchor, data.rotation_axis, data.angle)
             };
@@ -2622,11 +2696,20 @@ impl ControlledContraptionEntity {
             let entity_id = self.entity.entity_id;
 
             let mut any_stalled = false;
+            let controller_pos = data.controller_pos;
             for actor in &mut data.actors {
+                // `BoreheadContraptionEntity.isActorActive`: only the rock
+                // cutting wheels act on a borehead's contraption.
+                if matches!(kind, ContraptionKind::BoreheadBearing)
+                    && actor.kind != ActorKind::RockCuttingWheel
+                {
+                    actor.disabled = true;
+                }
                 tick_one_actor(
                     world,
                     entity_id,
                     kind,
+                    controller_pos,
                     actor,
                     &storages,
                     &tanks,
@@ -2873,7 +2956,9 @@ impl ControlledContraptionEntity {
                 contraption.put_int("offset", offset);
                 contraption.put_string("HandType", hand.name().to_owned());
             }
-            ContraptionKind::Bearing | ContraptionKind::PropellerBearing => {
+            ContraptionKind::Bearing
+            | ContraptionKind::PropellerBearing
+            | ContraptionKind::BoreheadBearing => {
                 // `BearingContraption.writeNBT`.
                 contraption.put_int("Sails", data.sail_blocks);
                 contraption.put_int("Facing", i32::from(data.facing.to_index()));
@@ -2913,7 +2998,10 @@ impl ControlledContraptionEntity {
         let anchor = nbt_block_pos(saved, "Anchor");
         let propeller =
             self.entity.entity_type.resource_name == super::propeller::PROPELLER_CONTRAPTION_ENTITY;
-        let (kind, facing) = read_kind(root, saved, propeller)?;
+        // A borehead saved before its type existed says `create:bearing`.
+        let borehead = self.entity.entity_type.resource_name
+            == crate::mods::offroad::BOREHEAD_CONTRAPTION_ENTITY;
+        let (kind, facing) = read_kind(root, saved, propeller, borehead)?;
         let blocks = saved
             .get_compound("Blocks")
             .and_then(read_blocks_compound)
@@ -3078,7 +3166,7 @@ impl ControlledContraptionEntity {
     }
 
     /// What kind of bearing's contraption this is.
-    pub(super) fn kind(&self) -> ContraptionKind {
+    pub(crate) fn kind(&self) -> ContraptionKind {
         self.data
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -3279,10 +3367,15 @@ fn read_kind(
     root: &NbtCompound,
     saved: &NbtCompound,
     propeller: bool,
+    borehead: bool,
 ) -> Option<(ContraptionKind, BlockDirection)> {
     match saved.get_string("Type") {
-        Some("create:bearing") => Some((
-            if propeller {
+        Some("create:bearing" | crate::mods::offroad::BOREHEAD_CONTRAPTION_TYPE) => Some((
+            if borehead
+                || saved.get_string("Type") == Some(crate::mods::offroad::BOREHEAD_CONTRAPTION_TYPE)
+            {
+                ContraptionKind::BoreheadBearing
+            } else if propeller {
                 ContraptionKind::PropellerBearing
             } else {
                 ContraptionKind::Bearing
@@ -3956,6 +4049,7 @@ fn tick_one_actor(
     world: &Arc<World>,
     entity_id: i32,
     contraption_kind: ContraptionKind,
+    controller_pos: BlockPos,
     actor: &mut ActorState,
     storages: &[Arc<MountedInventory>],
     tanks: &[Arc<MountedTank>],
@@ -3979,6 +4073,18 @@ fn tick_one_actor(
     );
     let actor_pos = to_global_vec(origin, f64::from(angle), axis, local_center);
     let grid_pos = block_pos_containing(actor_pos);
+
+    // Offroad's `RockCuttingWheelActor`: the wheel only tells its bearing
+    // where it rolls; the bearing mines from there.
+    if actor.kind == ActorKind::RockCuttingWheel {
+        crate::mods::offroad::borehead::wheel_tick(
+            world,
+            controller_pos,
+            &mut actor.wheel_index,
+            actor_pos,
+        );
+        return;
+    }
 
     // Short-circuit when stalled, matching `AbstractContraptionEntity.tickActors`:
     // `motion` and `relative_motion` keep their pre-stall values while breaking.
@@ -4014,7 +4120,11 @@ fn tick_one_actor(
 
     // Saws, harvesters, ploughs and rollers do not act while moving backwards.
     let active = match actor.kind {
-        ActorKind::Drill | ActorKind::Deployer | ActorKind::Psi | ActorKind::FluidPsi => true,
+        ActorKind::Drill
+        | ActorKind::Deployer
+        | ActorKind::Psi
+        | ActorKind::FluidPsi
+        | ActorKind::RockCuttingWheel => true,
         ActorKind::Saw | ActorKind::Harvester | ActorKind::Plough => {
             !is_vec_pointing_towards(actor.relative_motion, facing.opposite())
         }
@@ -4638,7 +4748,12 @@ fn can_break_actor(world: &Arc<World>, pos: &BlockPos, kind: ActorKind) -> Optio
                 return None;
             }
         }
-        ActorKind::Harvester | ActorKind::Psi | ActorKind::FluidPsi => return None,
+        ActorKind::Harvester
+        | ActorKind::Psi
+        | ActorKind::FluidPsi
+        | ActorKind::RockCuttingWheel => {
+            return None;
+        }
         ActorKind::Deployer => {
             state.get_block_collision_shapes().next()?;
         }
@@ -5374,7 +5489,10 @@ fn is_colliding_with_world(
                     }
                     continue;
                 }
-                ActorKind::Psi | ActorKind::FluidPsi | ActorKind::Deployer => {}
+                ActorKind::Psi
+                | ActorKind::FluidPsi
+                | ActorKind::Deployer
+                | ActorKind::RockCuttingWheel => {}
             }
         }
         if allow_pulley_magnet_at_zero

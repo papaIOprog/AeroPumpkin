@@ -12,6 +12,9 @@ convertable = "convertable"
 # Create TrackShape.ND ("nd" = negative diagonal)
 # Simulated packet id `simulated:configure_modulating_linked_reciever`, as the mod spells it
 reciever = "reciever"
+# Offroad method names `getDestroyProgressByted` and `startUnstalling`, as the mod spells them
+Byted = "Byted"
+Unstalling = "Unstalling"
 nd = "nd"
 
 [default.extend-identifiers]

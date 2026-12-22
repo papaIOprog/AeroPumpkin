@@ -257,9 +257,9 @@ fn rotation_of_state(block: &Block, state: BlockStateId) -> Option<Rotation> {
             }
         }
         // `GaugeBlock`, `DeployerBlock`, `MechanicalPistonBlock`,
-        // `GantryCarriageBlock` and `FluidValveBlock`, and Simulated's
-        // `RopeWinchBlock`: `DirectionalAxisKineticBlock`, about the axis
-        // across the way they face.
+        // `GantryCarriageBlock` and `FluidValveBlock`, Simulated's
+        // `RopeWinchBlock` and Offroad's `BoreheadBearingBlock`:
+        // `DirectionalAxisKineticBlock`, about the axis across the way they face.
         "create:speedometer"
         | "create:stressometer"
         | "create:deployer"
@@ -268,7 +268,8 @@ fn rotation_of_state(block: &Block, state: BlockStateId) -> Option<Rotation> {
         | "create:gantry_carriage"
         | "create:fluid_valve"
         | "simulated:directional_gearshift"
-        | "simulated:rope_winch" => {
+        | "simulated:rope_winch"
+        | "offroad:borehead_bearing" => {
             plain(axis_across(facing?, along_first(state)), Shafts::AlongAxis)
         }
         // Simulated's `TorsionSpringBlock`: turned from behind, about the way
@@ -699,14 +700,19 @@ fn large_to_small(large: Rotation, small: Rotation, diff: Vector3<i32>) -> bool 
 }
 
 /// `RotationPropagator.getAxisModifier`: a relay with halves turns its
-/// shafts at different speeds.
+/// shafts at different speeds, and so does a driven borehead bearing
+/// (Offroad's `RotationPropagatorMixin`).
 fn axis_modifier(world: &Arc<World>, entity: &Arc<dyn BlockEntity>, face: BlockDirection) -> f32 {
     let Some(kinetic) = kinetics::of(entity) else {
         return 1.0;
     };
     let data = kinetics::data(entity);
     let driven = data.source.is_some() || is_source(entity, world);
-    if driven && kinetic.halves() {
+    let borehead = entity
+        .as_any()
+        .downcast_ref::<crate::mods::offroad::borehead::BoreheadBearingBlockEntity>()
+        .is_some();
+    if driven && (kinetic.halves() || borehead) {
         kinetic.shaft_modifier(world, entity, face)
     } else {
         1.0

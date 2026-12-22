@@ -2473,7 +2473,7 @@ fn send_payload(player: &Player, channel: &str, data: &[u8]) {
 
 /// The same for a mod's channel, which only a client that announced it
 /// may be sent on.
-fn send_mod_payload(player: &Player, channel: &str, data: &[u8]) {
+pub(crate) fn send_mod_payload(player: &Player, channel: &str, data: &[u8]) {
     let Some(java) = player.client.java() else {
         return;
     };

@@ -90,9 +90,12 @@ pub(crate) fn not_supportive(block: &Block, state: &BlockState, side: BlockDirec
                 .is_some_and(|facing| facing.to_axis() != side.to_axis())
         }
         "create:rope_pulley" | "create:cart_assembler" => side == BlockDirection::Down,
+        // Offroad's `RockCuttingWheelBlock` too: it holds nothing on the
+        // side it faces.
         "create:portable_storage_interface"
         | "create:mechanical_harvester"
-        | "create:mechanical_plough" => {
+        | "create:mechanical_plough"
+        | "offroad:rockcutting_wheel" => {
             crate::mods::simulated::directional_axis::facing(state.id) == Some(side)
         }
         _ => false,
@@ -137,6 +140,11 @@ pub(crate) fn attached_towards(
     {
         return crate::mods::simulated::directional_axis::facing(state.id)
             == Some(direction.opposite());
+    }
+    // Offroad's rock cutting wheel is fastened to everything it touches
+    // but what it faces.
+    if block.name == crate::mods::offroad::ROCK_CUTTING_WHEEL {
+        return crate::mods::simulated::directional_axis::facing(state.id) != Some(direction);
     }
     // Simulated's symmetric sails hold onto what lies beside them, across
     // their normal, and a spring onto the block it is fastened to.

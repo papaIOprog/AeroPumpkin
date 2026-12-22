@@ -397,26 +397,26 @@ impl BlockEntity for PropellerBlockEntity {
 /// `BearingSlowdownController`: how a propeller bearing winds down to a
 /// stop where its sails look the same.
 #[derive(Debug, Default)]
-struct Slowdown {
-    max_time: f32,
-    initial_velocity: f32,
-    clamped_time: f32,
-    countdown: f32,
-    initial_angle: f32,
-    symmetry_angle: f32,
-    linear_distance: f32,
-    scaled_offset: f32,
-    target_stopping_point: f32,
+pub(crate) struct Slowdown {
+    pub(crate) max_time: f32,
+    pub(crate) initial_velocity: f32,
+    pub(crate) clamped_time: f32,
+    pub(crate) countdown: f32,
+    pub(crate) initial_angle: f32,
+    pub(crate) symmetry_angle: f32,
+    pub(crate) linear_distance: f32,
+    pub(crate) scaled_offset: f32,
+    pub(crate) target_stopping_point: f32,
 }
 
 /// `BearingSlowdownController.TIMER_SCALE` and `SMOOTHING_FACTOR`.
-const SLOWDOWN_SCALE: f32 = 3.5;
+pub(crate) const SLOWDOWN_SCALE: f32 = 3.5;
 const SMOOTHING: f32 = 2.5;
 const SLOWDOWN_MAX_TIME: f32 = 30.0;
 
 impl Slowdown {
     /// `generate`.
-    fn generate(
+    pub(crate) fn generate(
         &mut self,
         max_time: f32,
         initial_angle: f32,
@@ -434,7 +434,7 @@ impl Slowdown {
     }
 
     /// `generateConstants`.
-    fn generate_constants(&mut self) {
+    pub(crate) fn generate_constants(&mut self) {
         self.linear_distance = self.max_time * self.initial_velocity;
         let optimal = self.initial_angle + self.linear_distance / SMOOTHING;
         self.target_stopping_point = self.symmetry_angle * (optimal / self.symmetry_angle).round();
@@ -446,7 +446,7 @@ impl Slowdown {
     }
 
     /// `applyVelocityClamping`: a slow propeller takes less time.
-    fn clamp_velocity(&mut self) {
+    pub(crate) fn clamp_velocity(&mut self) {
         let offset = self.angle_offset();
         let a = (1.0 + SMOOTHING) * offset + self.linear_distance;
         let b = (1.0 + SMOOTHING) * (SMOOTHING * offset + self.linear_distance);
@@ -466,7 +466,7 @@ impl Slowdown {
     }
 
     /// `stepGoal`: whether the slowdown has come to its end.
-    fn step_goal(&mut self) -> bool {
+    pub(crate) fn step_goal(&mut self) -> bool {
         if self.countdown > 0.0 {
             self.countdown -= 1.0;
             if self.countdown <= 0.5 {
@@ -478,8 +478,13 @@ impl Slowdown {
     }
 
     /// `getAngle`.
-    fn angle(&self) -> f32 {
-        let time = self.clamped_time - self.countdown;
+    pub(crate) fn angle(&self) -> f32 {
+        self.angle_at(0.0)
+    }
+
+    /// `getAngle(partialTick)`.
+    pub(crate) fn angle_at(&self, partial_tick: f32) -> f32 {
+        let time = self.clamped_time - self.countdown + partial_tick;
         if time >= self.clamped_time {
             return self.target_stopping_point;
         }
@@ -489,8 +494,13 @@ impl Slowdown {
     }
 
     /// `getSpeed`.
-    fn speed(&self) -> f32 {
-        let time = self.clamped_time - self.countdown;
+    pub(crate) fn speed(&self) -> f32 {
+        self.speed_at(0.0)
+    }
+
+    /// `getSpeed(partialTick)`.
+    pub(crate) fn speed_at(&self, partial_tick: f32) -> f32 {
+        let time = self.clamped_time - self.countdown + partial_tick;
         if time >= self.clamped_time {
             return 0.0;
         }
@@ -498,6 +508,46 @@ impl Slowdown {
         let derivative = (1.0 - normalized).powf(SMOOTHING - 1.0);
         (self.linear_distance - (1.0 + SMOOTHING) * normalized * self.scaled_offset) * derivative
             / self.clamped_time
+    }
+
+    /// `serializeIntoNBT`.
+    pub(crate) fn write_nbt(&self, nbt: &mut NbtCompound) {
+        nbt.put_float("CurrentTime", self.countdown);
+        nbt.put_float("DisassemblyTimerTotal", self.max_time);
+        nbt.put_int(
+            "Symmetry",
+            match self.symmetry_angle as i32 {
+                90 => 2,
+                180 => 1,
+                _ => 0,
+            },
+        );
+        nbt.put_float("InitialSlowdownAngle", self.initial_angle);
+        nbt.put_float("InitialSlowdownVelocity", self.initial_velocity);
+    }
+
+    /// `deserializeFromNBT`: the constants come back from what was saved,
+    /// the countdown stays where it was.
+    pub(crate) fn read_nbt(nbt: &NbtCompound) -> Option<Self> {
+        let mut slowdown = Self {
+            countdown: nbt.get_float("CurrentTime").unwrap_or(0.0),
+            max_time: nbt.get_float("DisassemblyTimerTotal").unwrap_or(0.0),
+            symmetry_angle: match nbt.get_int("Symmetry") {
+                Some(2) => 90.0,
+                Some(1) => 180.0,
+                Some(0) => 360.0,
+                _ => return None,
+            },
+            initial_angle: nbt.get_float("InitialSlowdownAngle").unwrap_or(0.0),
+            initial_velocity: nbt.get_float("InitialSlowdownVelocity").unwrap_or(0.0),
+            ..Self::default()
+        };
+        if slowdown.max_time <= 0.0 {
+            return None;
+        }
+        slowdown.generate_constants();
+        slowdown.clamp_velocity();
+        Some(slowdown)
     }
 
     /// `getCountdown` over `getMaxTime`: how much of the slowdown is left.

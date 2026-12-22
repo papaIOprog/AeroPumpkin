@@ -1577,7 +1577,7 @@ impl<const STRESS: bool> BlockBehaviour for GaugeBlock<STRESS> {
 /// way the player looks (towards it sneaking), with its axis where a shaft
 /// beside it prefers. `along_first_first` is the block's own
 /// `getAxisAlignmentForPlacement` for an upright facing.
-pub(super) fn directional_axis_kinetic_on(
+pub(in crate::mods) fn directional_axis_kinetic_on(
     args: &OnPlaceArgs<'_>,
     along_first_first: bool,
 ) -> BlockStateId {

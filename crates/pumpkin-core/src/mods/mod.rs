@@ -8,6 +8,7 @@
 pub mod aeronautics;
 pub mod create;
 pub mod glue;
+pub mod offroad;
 pub mod packets;
 pub mod profile;
 pub mod sails;
@@ -188,6 +189,7 @@ pub fn register_blocks(blocks: &mut crate::block::registry::BlockRegistry) {
     create::register_blocks(blocks);
     simulated::register_blocks(blocks);
     aeronautics::register_blocks(blocks);
+    offroad::register_blocks(blocks);
     blocks.register(aeronautics::levitite::LevititeBlendBlock);
     blocks.register(sails::SailBlock);
     blocks.register(sails::SailFrameBlock);
@@ -253,6 +255,7 @@ pub(crate) fn create_block_entity(
     create::kinetics::blocks::create_block_entity(kind, position)
         .or_else(|| simulated::create_block_entity(kind, position))
         .or_else(|| aeronautics::create_block_entity(kind, position))
+        .or_else(|| offroad::create_block_entity(kind, position))
 }
 
 /// The same from the NBT a chunk or a move kept of it.
@@ -264,6 +267,7 @@ pub(crate) fn block_entity_from_nbt(
     create::kinetics::blocks::block_entity_from_nbt(kind, nbt, position)
         .or_else(|| simulated::block_entity_from_nbt(kind, nbt, position))
         .or_else(|| aeronautics::block_entity_from_nbt(kind, nbt, position))
+        .or_else(|| offroad::block_entity_from_nbt(kind, nbt, position))
 }
 
 /// What gives an entity of a mod's type its behaviour (`EntityType.create`),
@@ -276,7 +280,8 @@ pub(crate) fn entity_constructor(
         create::contraption::entity::CONTRAPTION_ENTITY
         | create::contraption::entity::GANTRY_CONTRAPTION_ENTITY
         | create::contraption::entity::ORIENTED_CONTRAPTION_ENTITY
-        | create::contraption::propeller::PROPELLER_CONTRAPTION_ENTITY => Some(|entity| {
+        | create::contraption::propeller::PROPELLER_CONTRAPTION_ENTITY
+        | offroad::BOREHEAD_CONTRAPTION_ENTITY => Some(|entity| {
             create::contraption::entity::ControlledContraptionEntity::from_entity(entity)
                 as EntityBaseRef
         }),

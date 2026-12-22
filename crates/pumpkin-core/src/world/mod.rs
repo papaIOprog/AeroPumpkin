@@ -284,6 +284,9 @@ pub struct World {
     pub sublevels: std::sync::Mutex<sublevel::SubLevelManager>,
     /// Simulated's `ServerLevelRopeManager`: the ropes, by their owners.
     ropes: std::sync::Mutex<sublevel::rope::RopeManager>,
+    /// Offroad's `MultiMiningServerManager`: the blocks the borehead
+    /// bearings of this world are mining.
+    pub(crate) multi_mining: std::sync::Mutex<crate::mods::offroad::borehead::MultiMining>,
     /// Create's kinetic networks, by the place of the generator that
     /// started each.
     pub kinetics: std::sync::Mutex<crate::mods::create::kinetics::Kinetics>,
@@ -457,6 +460,7 @@ impl World {
             raids: std::sync::Mutex::new(raid::Raids::default()),
             sublevels: std::sync::Mutex::new(sublevel::SubLevelManager::with_air(sublevel_air)),
             ropes: std::sync::Mutex::new(sublevel::rope::RopeManager::default()),
+            multi_mining: std::sync::Mutex::new(crate::mods::offroad::borehead::MultiMining::new()),
             kinetics: std::sync::Mutex::new(crate::mods::create::kinetics::Kinetics::default()),
             balloons: std::sync::Mutex::new(
                 crate::mods::aeronautics::balloon::WorldBalloons::default(),
@@ -1794,6 +1798,9 @@ impl World {
         self.flush_comparator_updates(&block_entities);
         drop(guard);
         let block_entity_elapsed = t_be.elapsed();
+        // Offroad's `LevelTickEvent`: what the borehead bearings told their
+        // manager of this tick is mined.
+        crate::mods::offroad::borehead::tick_multi_mining(self);
 
         // Where Create's contraptions collide what stands on them
         // (`LevelTickEvent.Post`): once the block entities have moved them.
