@@ -79,29 +79,14 @@ impl StructureGenerator for MineshaftGenerator {
 
         let mut collector = StructurePiecesCollector::default();
         let start_piece_box = start_room.piece.bounding_box;
+        collector.add_piece(Box::new(start_room.clone()));
 
-        let mut children = Vec::new();
         start_room.add_children_to_list(
             &start_piece_box,
             shaft_type,
-            &collector,
+            &mut collector,
             &mut context.random,
-            &mut children,
         );
-
-        collector.add_piece(Box::new(start_room));
-
-        while !children.is_empty() {
-            let next_piece = children.remove(0);
-            next_piece.build_children(
-                &start_piece_box,
-                shaft_type,
-                &collector,
-                &mut context.random,
-                &mut children,
-            );
-            collector.add_piece(next_piece.into_piece_base());
-        }
 
         if self.is_mesa {
             let bbox = collector.get_bounding_box();
@@ -134,6 +119,7 @@ impl StructureGenerator for MineshaftGenerator {
     }
 }
 
+#[derive(Clone)]
 enum GeneratedPiece {
     Corridor(MineShaftCorridor),
     Crossing(MineShaftCrossing),
@@ -145,20 +131,27 @@ impl GeneratedPiece {
         &self,
         start_piece_box: &BlockBox,
         shaft_type: MineshaftType,
-        collector: &StructurePiecesCollector,
+        collector: &mut StructurePiecesCollector,
         random: &mut RandomGenerator,
-        children: &mut Vec<Self>,
     ) {
         match self {
             Self::Corridor(c) => {
-                c.add_children_to_list(start_piece_box, shaft_type, collector, random, children);
+                c.add_children_to_list(start_piece_box, shaft_type, collector, random);
             }
             Self::Crossing(cr) => {
-                cr.add_children_to_list(start_piece_box, shaft_type, collector, random, children);
+                cr.add_children_to_list(start_piece_box, shaft_type, collector, random);
             }
             Self::Stairs(s) => {
-                s.add_children_to_list(start_piece_box, shaft_type, collector, random, children);
+                s.add_children_to_list(start_piece_box, shaft_type, collector, random);
             }
+        }
+    }
+
+    const fn bounding_box(&self) -> BlockBox {
+        match self {
+            Self::Corridor(c) => c.piece.bounding_box,
+            Self::Crossing(cr) => cr.piece.bounding_box,
+            Self::Stairs(s) => s.piece.bounding_box,
         }
     }
 
@@ -171,9 +164,19 @@ impl GeneratedPiece {
     }
 }
 
+/// Vanilla `MineShaftPiece.canBeReplaced`: a shaft never overwrites its own planks, wood or
+/// fence, nor chains (another piece's supports and the chain pillars).
+fn can_replace(shaft_type: MineshaftType, existing: pumpkin_data::BlockStateId) -> bool {
+    let existing = existing.to_block_id();
+    existing != shaft_type.planks().id.to_block_id()
+        && existing != shaft_type.wood().id.to_block_id()
+        && existing != shaft_type.fence().id.to_block_id()
+        && existing != pumpkin_data::Block::CHAIN.id
+}
+
 #[expect(clippy::too_many_arguments)]
 fn create_random_shaft_piece(
-    collector: &StructurePiecesCollector,
+    collector: &mut StructurePiecesCollector,
     random: &mut RandomGenerator,
     foot_x: i32,
     foot_y: i32,
@@ -219,7 +222,7 @@ fn create_random_shaft_piece(
 #[expect(clippy::too_many_arguments)]
 fn generate_and_add_piece(
     start_piece_box: &BlockBox,
-    collector: &StructurePiecesCollector,
+    collector: &mut StructurePiecesCollector,
     random: &mut RandomGenerator,
     foot_x: i32,
     foot_y: i32,
@@ -227,26 +230,25 @@ fn generate_and_add_piece(
     direction: BlockDirection,
     depth: u32,
     shaft_type: MineshaftType,
-    children: &mut Vec<GeneratedPiece>,
-) {
-    if depth <= 8
-        && (foot_x - start_piece_box.min.x).abs() <= 80
-        && (foot_z - start_piece_box.min.z).abs() <= 80
-        && let Some(new_piece) = create_random_shaft_piece(
-            collector,
-            random,
-            foot_x,
-            foot_y,
-            foot_z,
-            direction,
-            depth + 1,
-            shaft_type,
-        )
-    {
-        children.push(new_piece);
-    }
+) -> Option<BlockBox> {
+    // Vanilla `generateAndAddPiece`: the piece joins the builder before it is expanded, and its
+    // children are generated recursively, so the random stream interleaves creation and expansion.
+    let new_piece = create_random_shaft_piece(
+        collector,
+        random,
+        foot_x,
+        foot_y,
+        foot_z,
+        direction,
+        depth + 1,
+        shaft_type,
+    )?;
+    collector.add_piece(new_piece.clone().into_piece_base());
+    new_piece.build_children(start_piece_box, shaft_type, collector, random);
+    Some(new_piece.bounding_box())
 }
 
+#[derive(Clone)]
 pub struct MineShaftRoom {
     pub piece: StructurePiece,
     pub shaft_type: MineshaftType,
@@ -278,9 +280,8 @@ impl MineShaftRoom {
         &mut self,
         start_piece_box: &BlockBox,
         shaft_type: MineshaftType,
-        collector: &StructurePiecesCollector,
+        collector: &mut StructurePiecesCollector,
         random: &mut RandomGenerator,
-        children: &mut Vec<GeneratedPiece>,
     ) {
         let depth = self.piece.chain_length;
         let y_span = self.piece.bounding_box.max.y - self.piece.bounding_box.min.y + 1;
@@ -302,8 +303,7 @@ impl MineShaftRoom {
             let child_y = self.piece.bounding_box.min.y + random.next_bounded_i32(height_space) + 1;
             let child_z = self.piece.bounding_box.min.z - 1;
 
-            let prev_len = children.len();
-            generate_and_add_piece(
+            if let Some(bb) = generate_and_add_piece(
                 start_piece_box,
                 collector,
                 random,
@@ -313,14 +313,7 @@ impl MineShaftRoom {
                 BlockDirection::North,
                 depth,
                 shaft_type,
-                children,
-            );
-            if children.len() > prev_len {
-                let bb = match &children[prev_len] {
-                    GeneratedPiece::Corridor(c) => c.piece.bounding_box,
-                    GeneratedPiece::Crossing(c) => c.piece.bounding_box,
-                    GeneratedPiece::Stairs(s) => s.piece.bounding_box,
-                };
+            ) {
                 self.child_entrance_boxes.push(BlockBox::new(
                     bb.min.x,
                     bb.min.y,
@@ -343,8 +336,7 @@ impl MineShaftRoom {
             let child_y = self.piece.bounding_box.min.y + random.next_bounded_i32(height_space) + 1;
             let child_z = self.piece.bounding_box.max.z + 1;
 
-            let prev_len = children.len();
-            generate_and_add_piece(
+            if let Some(bb) = generate_and_add_piece(
                 start_piece_box,
                 collector,
                 random,
@@ -354,14 +346,7 @@ impl MineShaftRoom {
                 BlockDirection::South,
                 depth,
                 shaft_type,
-                children,
-            );
-            if children.len() > prev_len {
-                let bb = match &children[prev_len] {
-                    GeneratedPiece::Corridor(c) => c.piece.bounding_box,
-                    GeneratedPiece::Crossing(c) => c.piece.bounding_box,
-                    GeneratedPiece::Stairs(s) => s.piece.bounding_box,
-                };
+            ) {
                 self.child_entrance_boxes.push(BlockBox::new(
                     bb.min.x,
                     bb.min.y,
@@ -384,8 +369,7 @@ impl MineShaftRoom {
             let child_y = self.piece.bounding_box.min.y + random.next_bounded_i32(height_space) + 1;
             let child_z = self.piece.bounding_box.min.z + pos;
 
-            let prev_len = children.len();
-            generate_and_add_piece(
+            if let Some(bb) = generate_and_add_piece(
                 start_piece_box,
                 collector,
                 random,
@@ -395,14 +379,7 @@ impl MineShaftRoom {
                 BlockDirection::West,
                 depth,
                 shaft_type,
-                children,
-            );
-            if children.len() > prev_len {
-                let bb = match &children[prev_len] {
-                    GeneratedPiece::Corridor(c) => c.piece.bounding_box,
-                    GeneratedPiece::Crossing(c) => c.piece.bounding_box,
-                    GeneratedPiece::Stairs(s) => s.piece.bounding_box,
-                };
+            ) {
                 self.child_entrance_boxes.push(BlockBox::new(
                     self.piece.bounding_box.min.x,
                     bb.min.y,
@@ -425,8 +402,7 @@ impl MineShaftRoom {
             let child_y = self.piece.bounding_box.min.y + random.next_bounded_i32(height_space) + 1;
             let child_z = self.piece.bounding_box.min.z + pos;
 
-            let prev_len = children.len();
-            generate_and_add_piece(
+            if let Some(bb) = generate_and_add_piece(
                 start_piece_box,
                 collector,
                 random,
@@ -436,14 +412,7 @@ impl MineShaftRoom {
                 BlockDirection::East,
                 depth,
                 shaft_type,
-                children,
-            );
-            if children.len() > prev_len {
-                let bb = match &children[prev_len] {
-                    GeneratedPiece::Corridor(c) => c.piece.bounding_box,
-                    GeneratedPiece::Crossing(c) => c.piece.bounding_box,
-                    GeneratedPiece::Stairs(s) => s.piece.bounding_box,
-                };
+            ) {
                 self.child_entrance_boxes.push(BlockBox::new(
                     self.piece.bounding_box.max.x - 1,
                     bb.min.y,
@@ -493,7 +462,12 @@ impl StructurePieceBase for MineShaftRoom {
         for y in (bb.min.y + 1)..=max_clear_y {
             for x in bb.min.x..=bb.max.x {
                 for z in bb.min.z..=bb.max.z {
-                    if chunk_box.contains(x, y, z) {
+                    if chunk_box.contains(x, y, z)
+                        && can_replace(
+                            self.shaft_type,
+                            chunk.get_block_state(&Vector3::new(x, y, z)),
+                        )
+                    {
                         chunk.set_block_state(x, y, z, air);
                     }
                 }
@@ -504,7 +478,12 @@ impl StructurePieceBase for MineShaftRoom {
             for y in (entrance.max.y - 2)..=entrance.max.y {
                 for x in entrance.min.x..=entrance.max.x {
                     for z in entrance.min.z..=entrance.max.z {
-                        if chunk_box.contains(x, y, z) {
+                        if chunk_box.contains(x, y, z)
+                            && can_replace(
+                                self.shaft_type,
+                                chunk.get_block_state(&Vector3::new(x, y, z)),
+                            )
+                        {
                             chunk.set_block_state(x, y, z, air);
                         }
                     }
@@ -526,7 +505,13 @@ impl StructurePieceBase for MineShaftRoom {
                     let nx = (x as f32 - cx) / (diag_x * 0.5);
                     for z in bb.min.z..=bb.max.z {
                         let nz = (z as f32 - cz) / (diag_z * 0.5);
-                        if nx * nx + ny * ny + nz * nz <= 1.05 && chunk_box.contains(x, y, z) {
+                        if nx * nx + ny * ny + nz * nz <= 1.05
+                            && chunk_box.contains(x, y, z)
+                            && can_replace(
+                                self.shaft_type,
+                                chunk.get_block_state(&Vector3::new(x, y, z)),
+                            )
+                        {
                             chunk.set_block_state(x, y, z, air);
                         }
                     }
@@ -536,6 +521,7 @@ impl StructurePieceBase for MineShaftRoom {
     }
 }
 
+#[derive(Clone)]
 pub struct MineShaftCorridor {
     pub piece: StructurePiece,
     pub shaft_type: MineshaftType,
@@ -582,7 +568,7 @@ impl MineShaftCorridor {
 
     #[must_use]
     pub fn find_corridor_size(
-        collector: &StructurePiecesCollector,
+        collector: &mut StructurePiecesCollector,
         random: &mut RandomGenerator,
         foot_x: i32,
         foot_y: i32,
@@ -611,9 +597,8 @@ impl MineShaftCorridor {
         &self,
         start_piece_box: &BlockBox,
         shaft_type: MineshaftType,
-        collector: &StructurePiecesCollector,
+        collector: &mut StructurePiecesCollector,
         random: &mut RandomGenerator,
-        children: &mut Vec<GeneratedPiece>,
     ) {
         let depth = self.piece.chain_length;
         let end_selection = random.next_bounded_i32(4);
@@ -633,7 +618,6 @@ impl MineShaftCorridor {
                         orientation,
                         depth,
                         shaft_type,
-                        children,
                     );
                 } else if end_selection == 2 {
                     generate_and_add_piece(
@@ -646,7 +630,6 @@ impl MineShaftCorridor {
                         BlockDirection::West,
                         depth,
                         shaft_type,
-                        children,
                     );
                 } else {
                     generate_and_add_piece(
@@ -659,7 +642,6 @@ impl MineShaftCorridor {
                         BlockDirection::East,
                         depth,
                         shaft_type,
-                        children,
                     );
                 }
             }
@@ -675,7 +657,6 @@ impl MineShaftCorridor {
                         orientation,
                         depth,
                         shaft_type,
-                        children,
                     );
                 } else if end_selection == 2 {
                     generate_and_add_piece(
@@ -688,7 +669,6 @@ impl MineShaftCorridor {
                         BlockDirection::West,
                         depth,
                         shaft_type,
-                        children,
                     );
                 } else {
                     generate_and_add_piece(
@@ -701,7 +681,6 @@ impl MineShaftCorridor {
                         BlockDirection::East,
                         depth,
                         shaft_type,
-                        children,
                     );
                 }
             }
@@ -717,7 +696,6 @@ impl MineShaftCorridor {
                         orientation,
                         depth,
                         shaft_type,
-                        children,
                     );
                 } else if end_selection == 2 {
                     generate_and_add_piece(
@@ -730,7 +708,6 @@ impl MineShaftCorridor {
                         BlockDirection::North,
                         depth,
                         shaft_type,
-                        children,
                     );
                 } else {
                     generate_and_add_piece(
@@ -743,7 +720,6 @@ impl MineShaftCorridor {
                         BlockDirection::South,
                         depth,
                         shaft_type,
-                        children,
                     );
                 }
             }
@@ -759,7 +735,6 @@ impl MineShaftCorridor {
                         orientation,
                         depth,
                         shaft_type,
-                        children,
                     );
                 } else if end_selection == 2 {
                     generate_and_add_piece(
@@ -772,7 +747,6 @@ impl MineShaftCorridor {
                         BlockDirection::North,
                         depth,
                         shaft_type,
-                        children,
                     );
                 } else {
                     generate_and_add_piece(
@@ -785,7 +759,6 @@ impl MineShaftCorridor {
                         BlockDirection::South,
                         depth,
                         shaft_type,
-                        children,
                     );
                 }
             }
@@ -808,7 +781,6 @@ impl MineShaftCorridor {
                             BlockDirection::North,
                             depth + 1,
                             shaft_type,
-                            children,
                         );
                     } else if sel == 1 {
                         generate_and_add_piece(
@@ -821,7 +793,6 @@ impl MineShaftCorridor {
                             BlockDirection::South,
                             depth + 1,
                             shaft_type,
-                            children,
                         );
                     }
                     x += 5;
@@ -841,7 +812,6 @@ impl MineShaftCorridor {
                             BlockDirection::West,
                             depth + 1,
                             shaft_type,
-                            children,
                         );
                     } else if sel == 1 {
                         generate_and_add_piece(
@@ -854,7 +824,6 @@ impl MineShaftCorridor {
                             BlockDirection::East,
                             depth + 1,
                             shaft_type,
-                            children,
                         );
                     }
                     z += 5;
@@ -902,11 +871,15 @@ impl MineShaftCorridor {
 
             if random.next_f32() < 0.05 {
                 self.piece
-                    .add_block(chunk, torch_s, x0 + 1, y1, z - 1, chunk_box);
+                    .add_block_if(chunk, torch_s, x0 + 1, y1, z - 1, chunk_box, |s| {
+                        can_replace(self.shaft_type, s)
+                    });
             }
             if random.next_f32() < 0.05 {
                 self.piece
-                    .add_block(chunk, torch_n, x0 + 1, y1, z + 1, chunk_box);
+                    .add_block_if(chunk, torch_n, x0 + 1, y1, z + 1, chunk_box, |s| {
+                        can_replace(self.shaft_type, s)
+                    });
             }
         }
     }
@@ -938,7 +911,17 @@ impl MineShaftCorridor {
                     state_below.to_state().is_air() || state_below.to_block_id() == Block::WATER.id;
                 if !empty_below && state_below.to_block_id() != Block::LAVA.id {
                     for py in (below_y + 1)..=world_y {
-                        chunk.set_block_state(world_pos.x, py, world_pos.z, self.shaft_type.wood());
+                        if can_replace(
+                            self.shaft_type,
+                            chunk.get_block_state(&Vector3::new(world_pos.x, py, world_pos.z)),
+                        ) {
+                            chunk.set_block_state(
+                                world_pos.x,
+                                py,
+                                world_pos.z,
+                                self.shaft_type.wood(),
+                            );
+                        }
                     }
                     return;
                 }
@@ -951,19 +934,29 @@ impl MineShaftCorridor {
                     chunk.get_block_state(&Vector3::new(world_pos.x, above_y, world_pos.z));
                 let empty_above = state_above.to_state().is_air();
                 if !empty_above {
-                    chunk.set_block_state(
-                        world_pos.x,
-                        world_y + 1,
-                        world_pos.z,
-                        self.shaft_type.fence(),
-                    );
-                    for py in (world_y + 2)..=above_y {
+                    if can_replace(
+                        self.shaft_type,
+                        chunk.get_block_state(&Vector3::new(world_pos.x, world_y + 1, world_pos.z)),
+                    ) {
                         chunk.set_block_state(
                             world_pos.x,
-                            py,
+                            world_y + 1,
                             world_pos.z,
-                            Block::CHAIN.default_state,
+                            self.shaft_type.fence(),
                         );
+                    }
+                    for py in (world_y + 2)..=above_y {
+                        if can_replace(
+                            self.shaft_type,
+                            chunk.get_block_state(&Vector3::new(world_pos.x, py, world_pos.z)),
+                        ) {
+                            chunk.set_block_state(
+                                world_pos.x,
+                                py,
+                                world_pos.z,
+                                Block::CHAIN.default_state,
+                            );
+                        }
                     }
                     return;
                 }
@@ -1007,11 +1000,21 @@ impl StructurePieceBase for MineShaftCorridor {
         for z in 0..=length {
             for x in 0..=2 {
                 if random.next_f32() < 0.8 {
-                    self.piece.add_block(chunk, air, x, 2, z, chunk_box);
+                    self.piece
+                        .add_block_if(chunk, air, x, 2, z, chunk_box, |s| {
+                            can_replace(self.shaft_type, s)
+                        });
                 }
                 if self.spider_corridor && random.next_f32() < 0.6 {
-                    self.piece
-                        .add_block(chunk, Block::COBWEB.default_state, x, 0, z, chunk_box);
+                    self.piece.add_block_if(
+                        chunk,
+                        Block::COBWEB.default_state,
+                        x,
+                        0,
+                        z,
+                        chunk_box,
+                        |s| can_replace(self.shaft_type, s),
+                    );
                 }
             }
         }
@@ -1031,8 +1034,15 @@ impl StructurePieceBase for MineShaftCorridor {
                 (2, 2, z + 2, 0.05),
             ] {
                 if random.next_f32() < prob {
-                    self.piece
-                        .add_block(chunk, Block::COBWEB.default_state, cx, cy, cz, chunk_box);
+                    self.piece.add_block_if(
+                        chunk,
+                        Block::COBWEB.default_state,
+                        cx,
+                        cy,
+                        cz,
+                        chunk_box,
+                        |s| can_replace(self.shaft_type, s),
+                    );
                 }
             }
 
@@ -1064,12 +1074,21 @@ impl StructurePieceBase for MineShaftCorridor {
                 let spawner_pos = self.piece.offset_pos(1, 0, spawner_z);
                 if chunk_box.contains_pos(&spawner_pos) {
                     self.has_placed_spider = true;
-                    chunk.set_block_state(
-                        spawner_pos.x,
-                        spawner_pos.y,
-                        spawner_pos.z,
-                        Block::SPAWNER.default_state,
-                    );
+                    if can_replace(
+                        self.shaft_type,
+                        chunk.get_block_state(&Vector3::new(
+                            spawner_pos.x,
+                            spawner_pos.y,
+                            spawner_pos.z,
+                        )),
+                    ) {
+                        chunk.set_block_state(
+                            spawner_pos.x,
+                            spawner_pos.y,
+                            spawner_pos.z,
+                            Block::SPAWNER.default_state,
+                        );
+                    }
 
                     let mut nbt = NbtCompound::new();
                     nbt.put_string("id", "minecraft:mob_spawner".to_string());
@@ -1091,7 +1110,16 @@ impl StructurePieceBase for MineShaftCorridor {
                 let world_pos = self.piece.offset_pos(x, -1, z);
                 if chunk_box.contains_pos(&world_pos) {
                     let below = chunk.get_block_state(&world_pos);
-                    if below.to_state().is_air() {
+                    if below.to_state().is_air()
+                        && can_replace(
+                            self.shaft_type,
+                            chunk.get_block_state(&Vector3::new(
+                                world_pos.x,
+                                world_pos.y,
+                                world_pos.z,
+                            )),
+                        )
+                    {
                         chunk.set_block_state(world_pos.x, world_pos.y, world_pos.z, planks);
                     }
                 }
@@ -1113,7 +1141,10 @@ impl StructurePieceBase for MineShaftCorridor {
                 if chunk_box.contains_pos(&floor_pos) {
                     let floor_state = chunk.get_block_state(&floor_pos);
                     if !floor_state.to_state().is_air() && random.next_f32() < 0.7 {
-                        self.piece.add_block(chunk, rail, 1, 0, z, chunk_box);
+                        self.piece
+                            .add_block_if(chunk, rail, 1, 0, z, chunk_box, |s| {
+                                can_replace(self.shaft_type, s)
+                            });
                     }
                 }
             }
@@ -1121,6 +1152,7 @@ impl StructurePieceBase for MineShaftCorridor {
     }
 }
 
+#[derive(Clone)]
 pub struct MineShaftCrossing {
     pub piece: StructurePiece,
     pub shaft_type: MineshaftType,
@@ -1153,7 +1185,7 @@ impl MineShaftCrossing {
 
     #[must_use]
     pub fn find_crossing(
-        collector: &StructurePiecesCollector,
+        collector: &mut StructurePiecesCollector,
         random: &mut RandomGenerator,
         foot_x: i32,
         foot_y: i32,
@@ -1183,9 +1215,8 @@ impl MineShaftCrossing {
         &self,
         start_piece_box: &BlockBox,
         shaft_type: MineshaftType,
-        collector: &StructurePiecesCollector,
+        collector: &mut StructurePiecesCollector,
         random: &mut RandomGenerator,
-        children: &mut Vec<GeneratedPiece>,
     ) {
         let depth = self.piece.chain_length;
         let dir = self.direction.unwrap_or(BlockDirection::North);
@@ -1202,7 +1233,6 @@ impl MineShaftCrossing {
                     BlockDirection::North,
                     depth,
                     shaft_type,
-                    children,
                 );
                 generate_and_add_piece(
                     start_piece_box,
@@ -1214,7 +1244,6 @@ impl MineShaftCrossing {
                     BlockDirection::West,
                     depth,
                     shaft_type,
-                    children,
                 );
                 generate_and_add_piece(
                     start_piece_box,
@@ -1226,7 +1255,6 @@ impl MineShaftCrossing {
                     BlockDirection::East,
                     depth,
                     shaft_type,
-                    children,
                 );
             }
             BlockDirection::South => {
@@ -1240,7 +1268,6 @@ impl MineShaftCrossing {
                     BlockDirection::South,
                     depth,
                     shaft_type,
-                    children,
                 );
                 generate_and_add_piece(
                     start_piece_box,
@@ -1252,7 +1279,6 @@ impl MineShaftCrossing {
                     BlockDirection::West,
                     depth,
                     shaft_type,
-                    children,
                 );
                 generate_and_add_piece(
                     start_piece_box,
@@ -1264,7 +1290,6 @@ impl MineShaftCrossing {
                     BlockDirection::East,
                     depth,
                     shaft_type,
-                    children,
                 );
             }
             BlockDirection::West => {
@@ -1278,7 +1303,6 @@ impl MineShaftCrossing {
                     BlockDirection::North,
                     depth,
                     shaft_type,
-                    children,
                 );
                 generate_and_add_piece(
                     start_piece_box,
@@ -1290,7 +1314,6 @@ impl MineShaftCrossing {
                     BlockDirection::South,
                     depth,
                     shaft_type,
-                    children,
                 );
                 generate_and_add_piece(
                     start_piece_box,
@@ -1302,7 +1325,6 @@ impl MineShaftCrossing {
                     BlockDirection::West,
                     depth,
                     shaft_type,
-                    children,
                 );
             }
             BlockDirection::East => {
@@ -1316,7 +1338,6 @@ impl MineShaftCrossing {
                     BlockDirection::North,
                     depth,
                     shaft_type,
-                    children,
                 );
                 generate_and_add_piece(
                     start_piece_box,
@@ -1328,7 +1349,6 @@ impl MineShaftCrossing {
                     BlockDirection::South,
                     depth,
                     shaft_type,
-                    children,
                 );
                 generate_and_add_piece(
                     start_piece_box,
@@ -1340,7 +1360,6 @@ impl MineShaftCrossing {
                     BlockDirection::East,
                     depth,
                     shaft_type,
-                    children,
                 );
             }
             _ => {}
@@ -1358,7 +1377,6 @@ impl MineShaftCrossing {
                     BlockDirection::North,
                     depth,
                     shaft_type,
-                    children,
                 );
             }
             if random.next_bool() {
@@ -1372,7 +1390,6 @@ impl MineShaftCrossing {
                     BlockDirection::West,
                     depth,
                     shaft_type,
-                    children,
                 );
             }
             if random.next_bool() {
@@ -1386,7 +1403,6 @@ impl MineShaftCrossing {
                     BlockDirection::East,
                     depth,
                     shaft_type,
-                    children,
                 );
             }
             if random.next_bool() {
@@ -1400,7 +1416,6 @@ impl MineShaftCrossing {
                     BlockDirection::South,
                     depth,
                     shaft_type,
-                    children,
                 );
             }
         }
@@ -1437,14 +1452,24 @@ impl StructurePieceBase for MineShaftCrossing {
             for y in bb.min.y..=(bb.min.y + 2) {
                 for x in (bb.min.x + 1)..bb.max.x {
                     for z in bb.min.z..=bb.max.z {
-                        if chunk_box.contains(x, y, z) {
+                        if chunk_box.contains(x, y, z)
+                            && can_replace(
+                                self.shaft_type,
+                                chunk.get_block_state(&Vector3::new(x, y, z)),
+                            )
+                        {
                             chunk.set_block_state(x, y, z, air);
                         }
                     }
                 }
                 for x in bb.min.x..=bb.max.x {
                     for z in (bb.min.z + 1)..bb.max.z {
-                        if chunk_box.contains(x, y, z) {
+                        if chunk_box.contains(x, y, z)
+                            && can_replace(
+                                self.shaft_type,
+                                chunk.get_block_state(&Vector3::new(x, y, z)),
+                            )
+                        {
                             chunk.set_block_state(x, y, z, air);
                         }
                     }
@@ -1453,14 +1478,24 @@ impl StructurePieceBase for MineShaftCrossing {
             for y in (bb.max.y - 2)..=bb.max.y {
                 for x in (bb.min.x + 1)..bb.max.x {
                     for z in bb.min.z..=bb.max.z {
-                        if chunk_box.contains(x, y, z) {
+                        if chunk_box.contains(x, y, z)
+                            && can_replace(
+                                self.shaft_type,
+                                chunk.get_block_state(&Vector3::new(x, y, z)),
+                            )
+                        {
                             chunk.set_block_state(x, y, z, air);
                         }
                     }
                 }
                 for x in bb.min.x..=bb.max.x {
                     for z in (bb.min.z + 1)..bb.max.z {
-                        if chunk_box.contains(x, y, z) {
+                        if chunk_box.contains(x, y, z)
+                            && can_replace(
+                                self.shaft_type,
+                                chunk.get_block_state(&Vector3::new(x, y, z)),
+                            )
+                        {
                             chunk.set_block_state(x, y, z, air);
                         }
                     }
@@ -1469,7 +1504,12 @@ impl StructurePieceBase for MineShaftCrossing {
             let mid_y = bb.min.y + 3;
             for x in (bb.min.x + 1)..bb.max.x {
                 for z in (bb.min.z + 1)..bb.max.z {
-                    if chunk_box.contains(x, mid_y, z) {
+                    if chunk_box.contains(x, mid_y, z)
+                        && can_replace(
+                            self.shaft_type,
+                            chunk.get_block_state(&Vector3::new(x, mid_y, z)),
+                        )
+                    {
                         chunk.set_block_state(x, mid_y, z, air);
                     }
                 }
@@ -1478,14 +1518,24 @@ impl StructurePieceBase for MineShaftCrossing {
             for y in bb.min.y..=bb.max.y {
                 for x in (bb.min.x + 1)..bb.max.x {
                     for z in bb.min.z..=bb.max.z {
-                        if chunk_box.contains(x, y, z) {
+                        if chunk_box.contains(x, y, z)
+                            && can_replace(
+                                self.shaft_type,
+                                chunk.get_block_state(&Vector3::new(x, y, z)),
+                            )
+                        {
                             chunk.set_block_state(x, y, z, air);
                         }
                     }
                 }
                 for x in bb.min.x..=bb.max.x {
                     for z in (bb.min.z + 1)..bb.max.z {
-                        if chunk_box.contains(x, y, z) {
+                        if chunk_box.contains(x, y, z)
+                            && can_replace(
+                                self.shaft_type,
+                                chunk.get_block_state(&Vector3::new(x, y, z)),
+                            )
+                        {
                             chunk.set_block_state(x, y, z, air);
                         }
                     }
@@ -1502,7 +1552,12 @@ impl StructurePieceBase for MineShaftCrossing {
             let above = chunk.get_block_state(&Vector3::new(cx, bb.max.y + 1, cz));
             if !above.to_state().is_air() {
                 for py in bb.min.y..=bb.max.y {
-                    if chunk_box.contains(cx, py, cz) {
+                    if chunk_box.contains(cx, py, cz)
+                        && can_replace(
+                            self.shaft_type,
+                            chunk.get_block_state(&Vector3::new(cx, py, cz)),
+                        )
+                    {
                         chunk.set_block_state(cx, py, cz, planks);
                     }
                 }
@@ -1514,7 +1569,12 @@ impl StructurePieceBase for MineShaftCrossing {
             for z in bb.min.z..=bb.max.z {
                 if chunk_box.contains(x, floor_y, z) {
                     let state = chunk.get_block_state(&Vector3::new(x, floor_y, z));
-                    if state.to_state().is_air() {
+                    if state.to_state().is_air()
+                        && can_replace(
+                            self.shaft_type,
+                            chunk.get_block_state(&Vector3::new(x, floor_y, z)),
+                        )
+                    {
                         chunk.set_block_state(x, floor_y, z, planks);
                     }
                 }
@@ -1523,6 +1583,7 @@ impl StructurePieceBase for MineShaftCrossing {
     }
 }
 
+#[derive(Clone)]
 pub struct MineShaftStairs {
     pub piece: StructurePiece,
     pub shaft_type: MineshaftType,
@@ -1544,7 +1605,7 @@ impl MineShaftStairs {
 
     #[must_use]
     pub fn find_stairs(
-        collector: &StructurePiecesCollector,
+        collector: &mut StructurePiecesCollector,
         _random: &mut RandomGenerator,
         foot_x: i32,
         foot_y: i32,
@@ -1568,9 +1629,8 @@ impl MineShaftStairs {
         &self,
         start_piece_box: &BlockBox,
         shaft_type: MineshaftType,
-        collector: &StructurePiecesCollector,
+        collector: &mut StructurePiecesCollector,
         random: &mut RandomGenerator,
-        children: &mut Vec<GeneratedPiece>,
     ) {
         let depth = self.piece.chain_length;
         let dir = self.piece.facing.unwrap_or(BlockDirection::North);
@@ -1587,7 +1647,6 @@ impl MineShaftStairs {
                     BlockDirection::North,
                     depth,
                     shaft_type,
-                    children,
                 );
             }
             BlockDirection::South => {
@@ -1601,7 +1660,6 @@ impl MineShaftStairs {
                     BlockDirection::South,
                     depth,
                     shaft_type,
-                    children,
                 );
             }
             BlockDirection::West => {
@@ -1615,7 +1673,6 @@ impl MineShaftStairs {
                     BlockDirection::West,
                     depth,
                     shaft_type,
-                    children,
                 );
             }
             BlockDirection::East => {
@@ -1629,7 +1686,6 @@ impl MineShaftStairs {
                     BlockDirection::East,
                     depth,
                     shaft_type,
-                    children,
                 );
             }
             _ => {}
@@ -1659,8 +1715,14 @@ impl StructurePieceBase for MineShaftStairs {
         chunk_box: &BlockBox,
     ) {
         let air = Block::CAVE_AIR.default_state;
-        self.piece.fill(chunk, chunk_box, 0, 5, 0, 2, 7, 1, air);
-        self.piece.fill(chunk, chunk_box, 0, 0, 7, 2, 2, 8, air);
+        self.piece
+            .fill_if(chunk, chunk_box, 0, 5, 0, 2, 7, 1, air, |s| {
+                can_replace(self.shaft_type, s)
+            });
+        self.piece
+            .fill_if(chunk, chunk_box, 0, 0, 7, 2, 2, 8, air, |s| {
+                can_replace(self.shaft_type, s)
+            });
 
         for i in 0..5 {
             let y_min = 5 - i - i32::from(i < 4);

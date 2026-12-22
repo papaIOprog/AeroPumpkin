@@ -87,7 +87,11 @@ impl StructureGenerator for StrongholdGenerator {
             // In Vanilla, pieces_to_process is 'start.pieces'
             let mut pieces_to_process: Vec<Box<dyn StructurePieceBase>> = Vec::new();
 
-            // Initial Fill
+            // Initial Fill. Vanilla `generatePieces`: the start piece joins the builder before
+            // it is expanded and every child joins as it is created; the pending children are
+            // then expanded in random order (`pendingChildren`).
+            let start_order = collector.reserve_order();
+            collector.add_pending_box(base_piece.bounding_box);
             start_piece.fill_openings(
                 &base_piece,
                 &mut random,
@@ -97,13 +101,17 @@ impl StructureGenerator for StrongholdGenerator {
                 &mut collector,
                 &mut pieces_to_process,
             );
-
-            collector.add_piece(Box::new(start_piece));
+            collector.track_pending(&pieces_to_process);
+            collector.add_piece_ordered(Box::new(start_piece), start_order);
 
             // Growth Loop
             while !pieces_to_process.is_empty() {
                 let idx = random.next_bounded_i32(pieces_to_process.len() as i32) as usize;
                 let piece = pieces_to_process.remove(idx);
+                collector.note_pending_removed(idx);
+                let order = collector
+                    .take_pending_order(&piece.get_structure_piece().bounding_box)
+                    .unwrap_or_else(|| collector.reserve_order());
 
                 piece.fill_openings(
                     &base_piece,
@@ -114,9 +122,9 @@ impl StructureGenerator for StrongholdGenerator {
                     &mut collector,
                     &mut pieces_to_process,
                 );
+                collector.track_pending(&pieces_to_process);
 
-                // Move into collector AFTER processing its children
-                collector.add_piece(piece);
+                collector.add_piece_ordered(piece, order);
             }
 
             // Shift height

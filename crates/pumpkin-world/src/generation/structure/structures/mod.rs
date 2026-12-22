@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex};
 
-use pumpkin_data::{Block, BlockId, BlockState};
+use pumpkin_data::{Block, BlockId, BlockState, BlockStateId};
 use pumpkin_data::{Mirror, Rotation};
 use pumpkin_util::HeightMap;
 use pumpkin_util::{
@@ -350,10 +350,40 @@ impl StructurePiece {
         max_z: i32,
         state: &BlockState,
     ) {
+        self.fill_if(
+            chunk,
+            box_limit,
+            min_x,
+            min_y,
+            min_z,
+            max_x,
+            max_y,
+            max_z,
+            state,
+            |_| true,
+        );
+    }
+
+    /// `fill` behind vanilla's `canBeReplaced`: `can_replace` sees the block already at the
+    /// position and a false result leaves it alone.
+    #[allow(clippy::too_many_arguments)]
+    pub fn fill_if(
+        &self,
+        chunk: &mut ProtoChunk,
+        box_limit: &BlockBox,
+        min_x: i32,
+        min_y: i32,
+        min_z: i32,
+        max_x: i32,
+        max_y: i32,
+        max_z: i32,
+        state: &BlockState,
+        can_replace: impl Fn(BlockStateId) -> bool,
+    ) {
         for y in min_y..=max_y {
             for x in min_x..=max_x {
                 for z in min_z..=max_z {
-                    self.add_block(chunk, state, x, y, z, box_limit);
+                    self.add_block_if(chunk, state, x, y, z, box_limit, &can_replace);
                 }
             }
         }
@@ -447,11 +477,28 @@ impl StructurePiece {
         z: i32,
         box_limit: &BlockBox,
     ) {
+        self.add_block_if(world, block, x, y, z, box_limit, |_| true);
+    }
+
+    /// `add_block` behind vanilla's `canBeReplaced` (see `fill_if`).
+    pub fn add_block_if(
+        &self,
+        world: &mut ProtoChunk,
+        block: &BlockState,
+        x: i32,
+        y: i32,
+        z: i32,
+        box_limit: &BlockBox,
+        can_replace: impl Fn(BlockStateId) -> bool,
+    ) {
         let block_pos = self.offset_pos(x, y, z);
 
         // Bounds and logic checks
         if !box_limit.contains_pos(&block_pos) {
             trace!("Structure out of bounds");
+            return;
+        }
+        if !can_replace(world.get_block_state(&block_pos)) {
             return;
         }
 
@@ -689,10 +736,26 @@ impl StructurePieceBase for StructurePiece {
 }
 
 /// Holds all the pieces that make up a generated structure instance.
-#[derive(Default)]
 pub struct StructurePiecesCollector {
     pub pieces: Vec<Box<dyn StructurePieceBase>>,
+    /// Creation order of `pieces`, sorted, so a piece that waited for its expansion lands where
+    /// vanilla added it (nether fortress and stronghold add at creation and expand later).
+    orders: Vec<u32>,
+    /// Returned by `get_intersecting` for a pending piece, which the collector does not own.
+    pending_hit_marker: Box<StructurePiece>,
+    next_order: u32,
+    /// Pieces created but not yet expanded: vanilla's `pendingChildren`, which the builder
+    /// already contains for collision checks.
+    pending: Vec<(BlockBox, u32)>,
+    /// How many entries of the caller's pending list already have an entry in `pending`.
+    tracked: usize,
     cached_box: Option<BlockBox>,
+}
+
+impl Default for StructurePiecesCollector {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl StructurePiecesCollector {
@@ -700,17 +763,82 @@ impl StructurePiecesCollector {
     pub fn new() -> Self {
         Self {
             pieces: Vec::new(),
+            orders: Vec::new(),
+            pending_hit_marker: Box::new(StructurePiece::new(
+                StructurePieceType::Jigsaw,
+                BlockBox::new(0, 0, 0, 0, 0, 0),
+                0,
+            )),
+            next_order: 0,
+            pending: Vec::new(),
+            tracked: 0,
             cached_box: None,
         }
     }
 
     pub fn add_piece(&mut self, piece: Box<dyn StructurePieceBase>) {
-        self.pieces.push(piece);
+        let order = self.next_order;
+        self.next_order += 1;
+        self.add_piece_ordered(piece, order);
+    }
+
+    /// Adds a piece created earlier, when it has waited in the caller's pending list.
+    pub fn add_piece_ordered(&mut self, piece: Box<dyn StructurePieceBase>, order: u32) {
+        let bbox = piece.get_structure_piece().bounding_box;
+        self.pending.retain(|(pending_box, _)| *pending_box != bbox);
+        let position = self.orders.iter().position(|existing| *existing > order);
+        let position = position.unwrap_or(self.pieces.len());
+        self.pieces.insert(position, piece);
+        self.orders.insert(position, order);
         self.cached_box = None;
+    }
+
+    /// Reserves the creation order of a piece that will be added later (the start piece).
+    pub const fn reserve_order(&mut self) -> u32 {
+        let order = self.next_order;
+        self.next_order += 1;
+        order
+    }
+
+    /// Registers a piece that exists but is not expanded yet, so collision checks see it.
+    pub fn add_pending_box(&mut self, bbox: BlockBox) {
+        let order = self.reserve_order();
+        self.pending.push((bbox, order));
+    }
+
+    /// Registers every entry of `pending_list` appended since the last call, in list order.
+    pub fn track_pending(&mut self, pending_list: &[Box<dyn StructurePieceBase>]) {
+        for piece in &pending_list[self.tracked.min(pending_list.len())..] {
+            self.add_pending_box(piece.get_structure_piece().bounding_box);
+        }
+        self.tracked = pending_list.len();
+    }
+
+    /// Call after removing `pieces[index]` from the caller's pending list.
+    pub const fn note_pending_removed(&mut self, index: usize) {
+        if index < self.tracked {
+            self.tracked -= 1;
+        }
+    }
+
+    /// The creation order registered for a pending piece, dropping its registration.
+    pub fn take_pending_order(&mut self, bbox: &BlockBox) -> Option<u32> {
+        let position = self
+            .pending
+            .iter()
+            .position(|(pending_box, _)| pending_box == bbox)?;
+        Some(self.pending.remove(position).1)
     }
 
     #[must_use]
     pub fn get_intersecting(&self, box_to_check: &BlockBox) -> Option<&dyn StructurePieceBase> {
+        if self
+            .pending
+            .iter()
+            .any(|(pending_box, _)| pending_box.intersects(box_to_check))
+        {
+            return Some(self.pending_hit_marker.as_ref() as &dyn StructurePieceBase);
+        }
         self.pieces
             .iter()
             .find(|piece| {
@@ -832,6 +960,11 @@ impl StructurePiecesCollector {
 
     pub fn clear(&mut self) {
         self.pieces.clear();
+        self.orders.clear();
+        self.next_order = 0;
+        self.pending.clear();
+        self.tracked = 0;
+        self.cached_box = None;
     }
 }
 
