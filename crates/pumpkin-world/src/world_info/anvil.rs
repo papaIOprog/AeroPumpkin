@@ -157,8 +157,8 @@ fn stored_world_seed(level_folder: &Path, data: &NbtCompound) -> Option<i64> {
 fn put_world_gen_settings(data: &mut NbtCompound, settings: &crate::world_info::WorldGenSettings) {
     let mut world_gen_settings = NbtCompound::new();
     world_gen_settings.put_long("seed", settings.seed);
-    world_gen_settings.put_bool("generate_features", true);
-    world_gen_settings.put_bool("bonus_chest", false);
+    world_gen_settings.put_bool("generate_features", settings.generate_features);
+    world_gen_settings.put_bool("bonus_chest", settings.bonus_chest);
     world_gen_settings.put_compound("dimensions", super::data_files::dimensions_to_nbt(settings));
     data.put_compound(WORLD_GEN_SETTINGS_TAG, world_gen_settings);
 }

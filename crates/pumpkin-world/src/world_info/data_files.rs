@@ -52,14 +52,6 @@ pub struct WorldGenSettingsData {
     pub settings: WorldGenSettings,
     #[serde(rename = "DataVersion", default)]
     pub data_version: i32,
-    #[serde(rename = "bonus_chest", default)]
-    pub bonus_chest: bool,
-    #[serde(rename = "generate_structures", default = "default_true")]
-    pub generate_structures: bool,
-}
-
-const fn default_true() -> bool {
-    true
 }
 
 impl WorldGenSettingsData {
@@ -68,8 +60,6 @@ impl WorldGenSettingsData {
         Self {
             settings,
             data_version,
-            bonus_chest: false,
-            generate_structures: true,
         }
     }
 }
@@ -325,7 +315,19 @@ fn read_world_gen_settings_file(path: &Path) -> Option<WorldGenSettings> {
                         }
                     }
                 }
-                Some(WorldGenSettings { seed, dimensions })
+                // Vanilla's `WorldOptions` keys; `generate_structures` was this fork's own
+                // spelling and is still accepted.
+                let generate_features = c
+                    .get_bool("generate_features")
+                    .or_else(|| c.get_bool("generate_structures"))
+                    .unwrap_or(true);
+                let bonus_chest = c.get_bool("bonus_chest").unwrap_or(false);
+                Some(WorldGenSettings {
+                    seed,
+                    generate_features,
+                    bonus_chest,
+                    dimensions,
+                })
             }
             Err(e) => {
                 warn!("Failed to deserialize {}: {e}", path.display());
@@ -363,8 +365,8 @@ pub fn write_world_gen_settings(
     let mut inner = NbtCompound::new();
     inner.put_int("DataVersion", data_version);
     inner.put_long("seed", settings.seed);
-    inner.put_bool("generate_structures", true);
-    inner.put_bool("bonus_chest", false);
+    inner.put_bool("generate_features", settings.generate_features);
+    inner.put_bool("bonus_chest", settings.bonus_chest);
     inner.put_compound("dimensions", dimensions_to_nbt(settings));
 
     let mut root = NbtCompound::new();

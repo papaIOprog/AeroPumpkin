@@ -227,6 +227,12 @@ impl Level {
             {
                 generator_settings_name = Some(s.clone());
             }
+
+            // Vanilla gates `generateStructureStarts` on `WorldOptions.generate_features`; an empty
+            // override list leaves the generator with no structure sets.
+            if !wgs.generate_features {
+                structure_overrides = Some(Vec::new());
+            }
         }
 
         let dim_min_y = dimension.min_y;

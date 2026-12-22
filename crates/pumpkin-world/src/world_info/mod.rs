@@ -159,8 +159,18 @@ fn default_world_version_series() -> String {
 pub struct WorldGenSettings {
     // the numerical seed of the world
     pub seed: i64,
+    /// Vanilla `WorldOptions.generate_features`: false disables structure generation.
+    #[serde(rename = "generate_features", default = "default_true")]
+    pub generate_features: bool,
+    /// Vanilla `WorldOptions.bonus_chest`.
+    #[serde(rename = "bonus_chest", default)]
+    pub bonus_chest: bool,
     #[serde(default)]
     pub dimensions: Dimensions,
+}
+
+const fn default_true() -> bool {
+    true
 }
 
 impl Default for WorldGenSettings {
@@ -472,6 +482,8 @@ impl WorldGenSettings {
             Self {
                 dimensions,
                 seed: seed.0 as i64,
+                generate_features: true,
+                bonus_chest: false,
             }
         })
     }
@@ -481,6 +493,8 @@ impl WorldGenSettings {
         Self {
             dimensions: preset.dimensions.clone(),
             seed: seed.0 as i64,
+            generate_features: true,
+            bonus_chest: false,
         }
     }
 
