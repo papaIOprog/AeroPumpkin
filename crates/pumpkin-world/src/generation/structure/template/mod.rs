@@ -61,6 +61,16 @@ pub trait BlockPlacer {
     fn get_block_state(&self, pos: &Vector3<i32>) -> BlockStateId;
     fn set_block_state(&mut self, pos: &Vector3<i32>, state: &BlockState);
     fn add_block_entity(&mut self, nbt: NbtCompound);
+    /// The y of the top block of `heightmap` at `x`/`z` (vanilla `LevelReader.getHeight`), or
+    /// `None` where no heightmap is tracked, which leaves `GravityProcessor` inactive.
+    fn heightmap_height(
+        &self,
+        _heightmap: processor::HeightmapType,
+        _x: i32,
+        _z: i32,
+    ) -> Option<i32> {
+        None
+    }
 }
 
 /// Places a template at a world origin with an un-rotated XZ offset.
@@ -96,9 +106,38 @@ pub fn place_template(
         processors,
         chunk_box,
         false,
+        None,
+        None,
     );
 }
 
+/// One block of a template after the processor chain ran (`StructureTemplate.placeInWorld`).
+struct PendingBlock {
+    world_pos: Vector3<i32>,
+    /// Result of the processor chain so far.
+    state: &'static BlockState,
+    nbt: Option<NbtCompound>,
+    /// The palette entry before any processor, which is what vanilla hands every processor.
+    raw_state: &'static BlockState,
+    raw_nbt: Option<NbtCompound>,
+    /// The block's y inside the template, before rotation.
+    local_y: i32,
+}
+
+/// Vanilla `Util.shuffle`: Fisher–Yates from the end, `nextInt(i)` for each `i`.
+fn shuffle_from_end(order: &mut [usize], rng: &mut impl RandomImpl) {
+    for i in (1..order.len()).rev() {
+        order.swap(i, rng.next_bounded_i32(i as i32 + 1) as usize);
+    }
+}
+
+/// Places a template the way `StructureTemplate.placeInWorld` does: the processor chain runs over
+/// every block first (`processBlockInfos`), then each `CappedProcessor` applies its delegate to a
+/// random subset (`finalizeProcessing`), then the blocks are written.
+///
+/// `pivot` is the structure start that position predicates measure distances from (the
+/// `postProcess` pivot); `level_seed` seeds `CappedProcessor`'s random. Both are `None` outside
+/// world generation.
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub fn place_template_with_options(
     placer: &mut impl BlockPlacer,
@@ -111,14 +150,17 @@ pub fn place_template_with_options(
     processors: &[StructureProcessor],
     chunk_box: Option<&pumpkin_util::math::block_box::BlockBox>,
     keep_jigsaws: bool,
+    pivot: Option<Vector3<i32>>,
+    level_seed: Option<i64>,
 ) {
     let (rotated_ox, rotated_oz) = rotation.rotate_offset(offset.0, offset.1);
     let world_x = origin.x + rotated_ox;
     let world_z = origin.z + rotated_oz;
+    let pivot = pivot.unwrap_or(origin);
 
-    let mut context_rng = LegacyRand::from_seed(hash_block_pos(world_x, origin.y, world_z) as u64);
-    let mut context = processor::ProcessorContext::new(origin, processors, &mut context_rng);
-
+    // Phase 1: `processBlockInfos`. Every processor sees the raw palette entry; a processor that
+    // returns None removes the block and ends its chain. `CappedProcessor` passes through here.
+    let mut pending: Vec<PendingBlock> = Vec::with_capacity(template.blocks.len());
     for block in &template.blocks {
         let palette_entry = &template.palette[block.state as usize];
 
@@ -189,49 +231,151 @@ pub fn place_template_with_options(
             }
         }
 
-        // Apply processors
-        let mut should_place = true;
-        let mut capped_idx = 0;
-        let mut rng =
-            LegacyRand::from_seed(hash_block_pos(world_pos.x, world_pos.y, world_pos.z) as u64);
+        let raw_state = state;
+        let raw_nbt = block_entity_nbt.clone();
+        let mut current_state = state;
+        let mut current_nbt = block_entity_nbt;
+        let mut alive = true;
         for processor in processors {
-            let Some(processed_state) = processor.process_with_context(
-                placer,
-                world_pos,
-                state,
-                &mut block_entity_nbt,
-                &mut context,
-                &mut capped_idx,
-                &mut rng,
-            ) else {
-                should_place = false;
-                break;
+            // `CappedProcessor` passes through here; it acts in phase 2.
+            if !matches!(processor, StructureProcessor::Capped { .. }) {
+                let mut out_nbt = raw_nbt.clone();
+                let mut context = processor::ProcessorContext {
+                    structure_start: pivot,
+                    capped_limits: Vec::new(),
+                    capped_counts: Vec::new(),
+                };
+                let mut capped_idx = 0;
+                let mut rng = LegacyRand::from_seed(hash_block_pos(wx, wy, wz) as u64);
+                match processor.process_with_context(
+                    placer,
+                    world_pos,
+                    raw_state,
+                    &mut out_nbt,
+                    &mut context,
+                    &mut capped_idx,
+                    &mut rng,
+                ) {
+                    None => {
+                        alive = false;
+                        break;
+                    }
+                    Some(processed) => {
+                        current_state = processed;
+                        current_nbt = out_nbt;
+                    }
+                }
             };
-            state = processed_state;
         }
-        if !should_place {
+        if !alive {
             continue;
+        }
+
+        pending.push(PendingBlock {
+            world_pos,
+            state: current_state,
+            nbt: current_nbt,
+            raw_state,
+            raw_nbt,
+            local_y: block.pos.y,
+        });
+    }
+
+    // Phase 2: `finalizeProcessing`, which only `CappedProcessor` overrides. The random is
+    // `RandomSource.create(levelSeed).forkPositional().at(pos)`: each capped processor in the
+    // list draws from a fresh copy of that stream.
+    if let Some(level_seed) = level_seed {
+        let factory_seed = LegacyRand::from_seed(level_seed as u64).next_i64();
+        let capped_seed = (hash_block_pos(world_x, origin.y, world_z) as i64 ^ factory_seed) as u64;
+        for processor in processors {
+            if let StructureProcessor::Capped { limit, delegate } = processor {
+                let mut random = LegacyRand::from_seed(capped_seed);
+                let cap = (limit.get(&mut random) as usize).min(pending.len());
+                if cap < 1 {
+                    continue;
+                }
+                let mut order: Vec<usize> = (0..pending.len()).collect();
+                shuffle_from_end(&mut order, &mut random);
+                let mut count = 0;
+                for i in order {
+                    if count >= cap {
+                        break;
+                    }
+                    let entry = &mut pending[i];
+                    let mut out_nbt = entry.raw_nbt.clone();
+                    let mut context = processor::ProcessorContext {
+                        structure_start: pivot,
+                        capped_limits: Vec::new(),
+                        capped_counts: Vec::new(),
+                    };
+                    let mut inner_idx = 0;
+                    let mut rng = LegacyRand::from_seed(hash_block_pos(
+                        entry.world_pos.x,
+                        entry.world_pos.y,
+                        entry.world_pos.z,
+                    ) as u64);
+                    if let Some(processed) = delegate.process_with_context(
+                        placer,
+                        entry.world_pos,
+                        entry.raw_state,
+                        &mut out_nbt,
+                        &mut context,
+                        &mut inner_idx,
+                        &mut rng,
+                    ) && (processed.id != entry.state.id || out_nbt != entry.nbt)
+                    {
+                        count += 1;
+                        entry.state = processed;
+                        entry.nbt = out_nbt;
+                    }
+                }
+            }
+        }
+    }
+
+    // Phase 3: write the blocks. `GravityProcessor` (last in a projection chain) moves the block
+    // onto the heightmap and resets it to the raw entry, like vanilla.
+    let gravity = processors.iter().rev().find_map(|p| match p {
+        StructureProcessor::Gravity { heightmap, offset } => Some((*heightmap, *offset)),
+        _ => None,
+    });
+
+    for entry in pending {
+        let PendingBlock {
+            mut world_pos,
+            mut state,
+            mut nbt,
+            raw_state,
+            raw_nbt,
+            local_y,
+        } = entry;
+        if let Some((heightmap, offset)) = gravity
+            && let Some(height) = placer.heightmap_height(heightmap, world_pos.x, world_pos.z)
+        {
+            world_pos.y = height + offset + local_y;
+            state = raw_state;
+            nbt = raw_nbt;
         }
         // Legacy pool elements ignore air after jigsaw replacement and custom processors.
         if skip_air && state.id.to_block_id() == pumpkin_data::Block::AIR.id {
             continue;
         }
 
-        placer.set_block_state(&Vector3::new(wx, wy, wz), state);
+        placer.set_block_state(&world_pos, state);
 
         // Create block entities for interactive blocks (furnaces, chests, etc.)
         let final_block = pumpkin_data::Block::from_id(state.id.to_block_id());
         let block_entity_id = get_block_entity_id(final_block.name);
-        if block_entity_nbt.is_some() || block_entity_id.is_some() {
+        if nbt.is_some() || block_entity_id.is_some() {
             let fallback_id = block_entity_id.unwrap_or(final_block.name);
             let mut placed_nbt = NbtCompound::new();
 
             placed_nbt.put_string("id", fallback_id.to_string());
-            placed_nbt.put_int("x", wx);
-            placed_nbt.put_int("y", wy);
-            placed_nbt.put_int("z", wz);
+            placed_nbt.put_int("x", world_pos.x);
+            placed_nbt.put_int("y", world_pos.y);
+            placed_nbt.put_int("z", world_pos.z);
 
-            if let Some(template_nbt) = &block_entity_nbt {
+            if let Some(template_nbt) = &nbt {
                 for (key, value) in &template_nbt.child_tags {
                     if key.as_ref() != "x" && key.as_ref() != "y" && key.as_ref() != "z" {
                         placed_nbt.child_tags.insert(key.clone(), value.clone());
@@ -242,7 +386,10 @@ pub fn place_template_with_options(
             if placed_nbt.get_string("LootTable").is_some()
                 && placed_nbt.get_long("LootTableSeed").is_none()
             {
-                let mut random = LegacyRand::from_seed(hash_block_pos(wx, wy, wz) as u64);
+                let mut random =
+                    LegacyRand::from_seed(
+                        hash_block_pos(world_pos.x, world_pos.y, world_pos.z) as u64
+                    );
                 placed_nbt.put_long("LootTableSeed", random.next_i64());
             }
 

@@ -413,24 +413,7 @@ impl StructureProcessor {
         rng: &mut impl RandomImpl,
     ) -> Option<&'static BlockState> {
         match self {
-            Self::Rule(rules) => {
-                let world_state_id = placer.get_block_state(&world_pos);
-                let world_state = BlockState::from_id(world_state_id);
-                for rule in rules {
-                    if rule
-                        .position_predicate
-                        .test(world_pos, context.structure_start, rng)
-                        && rule.input_predicate.test(state, rng)
-                        && rule.location_predicate.test(world_state, rng)
-                    {
-                        if let Some(modifier) = &rule.block_entity_modifier {
-                            modifier.apply(nbt, world_pos, rng);
-                        }
-                        return Some(rule.output_state);
-                    }
-                }
-                Some(state)
-            }
+            Self::Rule(rules) => Some(process_rules(rules, placer, world_pos, state, nbt, context)),
             Self::BlockRot {
                 integrity,
                 rottable_blocks,
@@ -451,7 +434,8 @@ impl StructureProcessor {
                     Some(state)
                 }
             }
-            Self::Gravity { .. } | Self::Nop => Some(state),
+            // Gravity moves blocks, so `place_template_with_options` applies it after the chain.
+            Self::Nop | Self::Gravity { .. } => Some(state),
             Self::ProtectedBlocks(tag) => {
                 let world_state_id = placer.get_block_state(&world_pos);
                 if check_block_has_tag(world_state_id.to_block_id(), tag) {
@@ -511,6 +495,36 @@ impl StructureProcessor {
     }
 }
 
+/// Vanilla `RuleProcessor`: a fresh `LegacyRandomSource` per block, then the first rule whose
+/// input, location and position predicates pass, in that order and short-circuiting, wins.
+fn process_rules(
+    rules: &[ProcessorRule],
+    placer: &impl BlockPlacer,
+    world_pos: Vector3<i32>,
+    state: &'static BlockState,
+    nbt: &mut Option<NbtCompound>,
+    context: &ProcessorContext,
+) -> &'static BlockState {
+    let mut rule_rng =
+        LegacyRand::from_seed(hash_block_pos(world_pos.x, world_pos.y, world_pos.z) as u64);
+    let world_state = BlockState::from_id(placer.get_block_state(&world_pos));
+    for rule in rules {
+        let input = rule.input_predicate.test(state, &mut rule_rng);
+        let location = input && rule.location_predicate.test(world_state, &mut rule_rng);
+        let position = location
+            && rule
+                .position_predicate
+                .test(world_pos, context.structure_start, &mut rule_rng);
+        if position {
+            if let Some(modifier) = &rule.block_entity_modifier {
+                modifier.apply(nbt, world_pos, &mut rule_rng);
+            }
+            return rule.output_state;
+        }
+    }
+    state
+}
+
 fn replace_preserving_properties(
     old_state: &'static BlockState,
     target_block: &'static Block,
@@ -535,8 +549,9 @@ fn get_random_facing_stairs(
     rng: &mut impl RandomImpl,
     stair_block: &'static Block,
 ) -> &'static BlockState {
-    let facings = ["north", "south", "east", "west"];
-    let halves = ["bottom", "top"];
+    // `Direction.Plane.HORIZONTAL` then `Half.values()` (top, bottom), each picked with nextInt.
+    let facings = ["north", "east", "south", "west"];
+    let halves = ["top", "bottom"];
     let facing = facings[rng.next_bounded_i32(4) as usize];
     let half = halves[rng.next_bounded_i32(2) as usize];
     let props = [("facing", facing), ("half", half)];
@@ -553,53 +568,79 @@ fn process_block_age(
 
     if matches!(
         block_id,
-        BlockId::STONE_BRICKS
-            | BlockId::STONE
-            | BlockId::CHISELED_STONE_BRICKS
-            | BlockId::INFESTED_STONE
-            | BlockId::INFESTED_STONE_BRICKS
-            | BlockId::INFESTED_CHISELED_STONE_BRICKS
+        BlockId::STONE_BRICKS | BlockId::STONE | BlockId::CHISELED_STONE_BRICKS
     ) {
-        if rng.next_f32() < 0.5 {
-            let non_mossy = [
-                Block::CRACKED_STONE_BRICKS.default_state,
-                get_random_facing_stairs(rng, &Block::STONE_BRICK_STAIRS),
-            ];
-            let mossy = [
-                Block::MOSSY_STONE_BRICKS.default_state,
-                get_random_facing_stairs(rng, &Block::MOSSY_STONE_BRICK_STAIRS),
-            ];
-            let idx = rng.next_bounded_i32(2) as usize;
-            if rng.next_f32() < mossiness {
-                return mossy[idx];
-            }
-            return non_mossy[idx];
+        // `maybeReplaceFullStoneBlock`: gate, then both candidate pairs are drawn eagerly
+        // (facing, half each), then the mossiness roll, then the pick.
+        if rng.next_f32() >= 0.5 {
+            return state;
         }
-    } else if check_block_has_tag(block_id, "stairs") {
-        if rng.next_f32() < 0.5 {
-            let non_mossy = [
-                Block::STONE_SLAB.default_state,
-                Block::STONE_BRICK_SLAB.default_state,
-            ];
-            let mossy = [
-                replace_preserving_properties(state, &Block::MOSSY_STONE_BRICK_STAIRS),
-                Block::MOSSY_STONE_BRICK_SLAB.default_state,
-            ];
-            let idx = rng.next_bounded_i32(2) as usize;
-            if rng.next_f32() < mossiness {
-                return mossy[idx];
-            }
-            return non_mossy[idx];
+        let non_mossy = [
+            Block::CRACKED_STONE_BRICKS.default_state,
+            get_random_facing_stairs(rng, &Block::STONE_BRICK_STAIRS),
+        ];
+        let mossy = [
+            Block::MOSSY_STONE_BRICKS.default_state,
+            get_random_facing_stairs(rng, &Block::MOSSY_STONE_BRICK_STAIRS),
+        ];
+        let choices = if rng.next_f32() < mossiness {
+            &mossy
+        } else {
+            &non_mossy
+        };
+        return choices[rng.next_bounded_i32(choices.len() as i32) as usize];
+    }
+    if check_block_has_tag(block_id, "stairs") {
+        // `maybeReplaceStairs`: the facing and half are read before the gate, and the mossy
+        // stairs keep only those two properties.
+        let props = Block::from_id(block_id)
+            .properties(state.id)
+            .map(|props| props.to_props());
+        let facing = props
+            .as_ref()
+            .and_then(|props| props.iter().find(|(k, _)| *k == "facing"))
+            .map_or("north", |(_, v)| *v);
+        let half = props
+            .as_ref()
+            .and_then(|props| props.iter().find(|(k, _)| *k == "half"))
+            .map_or("bottom", |(_, v)| *v);
+        if rng.next_f32() >= 0.5 {
+            return state;
         }
-    } else if check_block_has_tag(block_id, "slabs") {
+        let mossy_stairs = Block::from_id(BlockId::MOSSY_STONE_BRICK_STAIRS);
+        let mossy_stairs_state = BlockState::from_id(
+            mossy_stairs
+                .from_properties(&[("facing", facing), ("half", half)])
+                .to_state_id(mossy_stairs),
+        );
+        let non_mossy = [
+            Block::STONE_SLAB.default_state,
+            Block::STONE_BRICK_SLAB.default_state,
+        ];
+        let mossy = [
+            mossy_stairs_state,
+            Block::MOSSY_STONE_BRICK_SLAB.default_state,
+        ];
+        let choices = if rng.next_f32() < mossiness {
+            &mossy
+        } else {
+            &non_mossy
+        };
+        return choices[rng.next_bounded_i32(choices.len() as i32) as usize];
+    }
+    if check_block_has_tag(block_id, "slabs") {
         if rng.next_f32() < mossiness {
-            return replace_preserving_properties(state, &Block::MOSSY_STONE_BRICK_SLAB);
+            return Block::MOSSY_STONE_BRICK_SLAB.default_state;
         }
-    } else if check_block_has_tag(block_id, "walls") {
+        return state;
+    }
+    if check_block_has_tag(block_id, "walls") {
         if rng.next_f32() < mossiness {
-            return replace_preserving_properties(state, &Block::MOSSY_STONE_BRICK_WALL);
+            return Block::MOSSY_STONE_BRICK_WALL.default_state;
         }
-    } else if block_id == BlockId::OBSIDIAN && rng.next_f32() < 0.15 {
+        return state;
+    }
+    if block_id == BlockId::OBSIDIAN && rng.next_f32() < 0.15 {
         return Block::CRYING_OBSIDIAN.default_state;
     }
 

@@ -141,6 +141,8 @@ impl JigsawBlockEntity {
                     &mut placer,
                     None,
                     keep_jigsaws,
+                    None,
+                    None,
                 );
             }
         }

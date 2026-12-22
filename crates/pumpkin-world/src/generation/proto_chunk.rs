@@ -1232,7 +1232,16 @@ impl ProtoChunk {
         population_seed: u64,
         world_seed: i64,
     ) {
-        let mut tasks = Vec::new();
+        // Vanilla numbers the structures of a step in registry (id) order and seeds each with
+        // its own `setFeatureSeed(decorationSeed, indexInStep, step)`.
+        let mut tasks: Vec<(
+            StructureKeys,
+            Arc<
+                std::sync::Mutex<
+                    crate::generation::structure::structures::StructurePiecesCollector,
+                >,
+            >,
+        )> = Vec::new();
         {
             let center_chunk = cache.get_center_chunk();
             let center_x = center_chunk.x;
@@ -1245,11 +1254,11 @@ impl ProtoChunk {
                 }
 
                 match instance {
-                    StructureInstance::Start(pos) => tasks.push(pos.collector.clone()),
+                    StructureInstance::Start(pos) => tasks.push((*id, pos.collector.clone())),
                     StructureInstance::Reference { start, .. } => {
                         let collector_arc = start.collector.clone();
-                        if !tasks.iter().any(|t| Arc::ptr_eq(t, &collector_arc)) {
-                            tasks.push(collector_arc);
+                        if !tasks.iter().any(|t| Arc::ptr_eq(&t.1, &collector_arc)) {
+                            tasks.push((*id, collector_arc));
                         }
                     }
                 }
@@ -1284,15 +1293,16 @@ impl ProtoChunk {
                                         .intersects_raw_xz(start_x, start_z, end_x, end_z)
                                     {
                                         let collector_arc = pos.collector.clone();
-                                        if !tasks.iter().any(|t| Arc::ptr_eq(t, &collector_arc)) {
-                                            tasks.push(collector_arc);
+                                        if !tasks.iter().any(|t| Arc::ptr_eq(&t.1, &collector_arc))
+                                        {
+                                            tasks.push((*id, collector_arc));
                                         }
                                     }
                                 }
                                 StructureInstance::Reference { start, .. } => {
                                     let collector_arc = start.collector.clone();
-                                    if !tasks.iter().any(|t| Arc::ptr_eq(t, &collector_arc)) {
-                                        tasks.push(collector_arc);
+                                    if !tasks.iter().any(|t| Arc::ptr_eq(&t.1, &collector_arc)) {
+                                        tasks.push((*id, collector_arc));
                                     }
                                 }
                             }
@@ -1302,11 +1312,13 @@ impl ProtoChunk {
             }
         }
 
-        let decorator_seed = get_decorator_seed(population_seed, 0, step as u64);
-        let mut random = RandomGenerator::Worldgen(WorldgenRandom::from_seed(decorator_seed));
+        tasks.sort_by_key(|(key, _)| key.to_name());
 
         let chunk = cache.get_center_chunk_mut();
-        for collector_arc in tasks {
+        for (index_in_step, (_, collector_arc)) in tasks.iter().enumerate() {
+            let decorator_seed =
+                get_decorator_seed(population_seed, index_in_step as u64, step as u64);
+            let mut random = RandomGenerator::Worldgen(WorldgenRandom::from_seed(decorator_seed));
             let mut collector = collector_arc
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -1718,6 +1730,25 @@ impl BlockAccessor for ProtoChunk {
 impl BlockPlacer for ProtoChunk {
     fn get_block_state(&self, pos: &Vector3<i32>) -> BlockStateId {
         self.get_block_state(pos)
+    }
+
+    fn heightmap_height(
+        &self,
+        heightmap: crate::generation::structure::template::processor::HeightmapType,
+        x: i32,
+        z: i32,
+    ) -> Option<i32> {
+        use crate::generation::structure::template::processor::HeightmapType;
+        let map = match heightmap {
+            HeightmapType::WorldSurfaceWg => HeightMap::WorldSurfaceWg,
+            HeightmapType::WorldSurface => HeightMap::WorldSurface,
+            HeightmapType::OceanFloorWg => HeightMap::OceanFloorWg,
+            HeightmapType::OceanFloor => HeightMap::OceanFloor,
+            HeightmapType::MotionBlocking => HeightMap::MotionBlocking,
+            HeightmapType::MotionBlockingNoLeaves => HeightMap::MotionBlockingNoLeaves,
+        };
+        // `LevelReader.getHeight` is the top block's y; the stored maps hold the first free y.
+        Some(self.get_top_y(&map, x, z) - 1)
     }
 
     fn set_block_state(&mut self, pos: &Vector3<i32>, state: &BlockState) {

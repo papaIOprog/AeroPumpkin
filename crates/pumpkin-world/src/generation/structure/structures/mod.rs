@@ -68,6 +68,20 @@ pub trait StructurePieceBase: Send + Sync {
         _chunk_box: &BlockBox,
     );
 
+    /// `StructurePiece.postProcess`: `pivot` is the structure start that template processors
+    /// measure position predicates from (`StructureStart.placeInChunk`).
+    fn place_with_pivot(
+        &mut self,
+        chunk: &mut ProtoChunk,
+        block_registry: &dyn WorldPortalExt,
+        random: &mut RandomGenerator,
+        seed: i64,
+        chunk_box: &BlockBox,
+        _pivot: Vector3<i32>,
+    ) {
+        self.place(chunk, block_registry, random, seed, chunk_box);
+    }
+
     #[expect(clippy::too_many_arguments)]
     fn fill_openings(
         &self,
@@ -718,18 +732,33 @@ impl StructurePiecesCollector {
     ) {
         let chunk_x = start_block_x(chunk.x);
         let chunk_z = start_block_z(chunk.z);
+        // Vanilla `getWritableArea`: the world's bottom and top block layers stay untouched.
         let chunk_box = BlockBox::new(
             chunk_x,
-            chunk.bottom_y() as i32,
+            chunk.bottom_y() as i32 + 1,
             chunk_z,
             chunk_x + 15,
-            i32::MAX,
+            chunk.bottom_y() as i32 + chunk.height() as i32 - 2,
             chunk_z + 15,
         );
 
+        // `StructureStart.placeInChunk`: the pivot is the centre of the first piece's box at its
+        // bottom, so every processor sees one pivot for the whole structure.
+        let pivot = self.pieces.first().map(|piece| {
+            let bbox = piece.bounding_box();
+            Vector3::new(
+                bbox.min.x + (bbox.max.x - bbox.min.x + 1) / 2,
+                bbox.min.y,
+                bbox.min.z + (bbox.max.z - bbox.min.z + 1) / 2,
+            )
+        });
         for piece in &mut self.pieces {
             if piece.bounding_box().intersects(&chunk_box) {
-                piece.place(chunk, block_registry, random, seed, &chunk_box);
+                if let Some(pivot) = pivot {
+                    piece.place_with_pivot(chunk, block_registry, random, seed, &chunk_box, pivot);
+                } else {
+                    piece.place(chunk, block_registry, random, seed, &chunk_box);
+                }
             }
         }
     }

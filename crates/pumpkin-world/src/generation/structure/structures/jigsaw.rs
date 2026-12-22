@@ -827,11 +827,23 @@ impl StructurePieceBase for PoolElementStructurePiece {
         chunk: &mut crate::ProtoChunk,
         block_registry: &dyn crate::world::WorldPortalExt,
         random: &mut pumpkin_util::random::RandomGenerator,
-        _seed: i64,
+        seed: i64,
         chunk_box: &pumpkin_util::math::block_box::BlockBox,
     ) {
-        let origin =
-            pumpkin_util::math::vector3::Vector3::new(self.pos.0.x, self.pos.0.y, self.pos.0.z);
+        // Without a structure pivot, measure position predicates from this piece's position.
+        self.place_with_pivot(chunk, block_registry, random, seed, chunk_box, self.pos.0);
+    }
+
+    fn place_with_pivot(
+        &mut self,
+        chunk: &mut crate::ProtoChunk,
+        block_registry: &dyn crate::world::WorldPortalExt,
+        random: &mut pumpkin_util::random::RandomGenerator,
+        seed: i64,
+        chunk_box: &pumpkin_util::math::block_box::BlockBox,
+        pivot: Vector3<i32>,
+    ) {
+        let origin = Vector3::new(self.pos.0.x, self.pos.0.y, self.pos.0.z);
 
         self.element
             .for_each_template(|_name, processor_list, legacy, template| {
@@ -839,7 +851,7 @@ impl StructurePieceBase for PoolElementStructurePiece {
                     template.size.x.saturating_sub(1),
                     template.size.z.saturating_sub(1),
                 );
-                let placement_origin = pumpkin_util::math::vector3::Vector3::new(
+                let placement_origin = Vector3::new(
                     origin.x + corner.0.min(0),
                     origin.y,
                     origin.z + corner.1.min(0),
@@ -850,7 +862,8 @@ impl StructurePieceBase for PoolElementStructurePiece {
                     }
                     ProcessorListRef::Empty => Arc::from([]),
                 };
-                crate::generation::structure::template::place_template(
+                let chain = with_projection_processors(processors.as_ref(), self.projection);
+                crate::generation::structure::template::place_template_with_options(
                     chunk,
                     &template,
                     placement_origin,
@@ -858,8 +871,11 @@ impl StructurePieceBase for PoolElementStructurePiece {
                     self.rotation,
                     legacy,
                     self.liquid_settings == LiquidSettings::ApplyWaterlog,
-                    processors.as_ref(),
+                    chain.as_slice(),
                     Some(chunk_box),
+                    false,
+                    Some(pivot),
+                    Some(seed),
                 );
                 crate::generation::structure::template::place_template_entities(
                     chunk,
@@ -885,11 +901,32 @@ impl StructurePieceBase for PoolElementStructurePiece {
     }
 }
 
+/// Vanilla `SinglePoolElement.getSettings`: the projection's processors run after the element's
+/// own, and `Projection.TERRAIN_MATCHING` is `GravityProcessor(WORLD_SURFACE_WG, -1)`.
+pub(crate) fn with_projection_processors(
+    processors: &[crate::generation::structure::template::processor::StructureProcessor],
+    projection: JigsawProjection,
+) -> Vec<crate::generation::structure::template::processor::StructureProcessor> {
+    let mut chain = processors.to_vec();
+    if projection == JigsawProjection::TerrainMatching {
+        chain.push(
+            crate::generation::structure::template::processor::StructureProcessor::Gravity {
+                heightmap:
+                    crate::generation::structure::template::processor::HeightmapType::WorldSurfaceWg,
+                offset: -1,
+            },
+        );
+    }
+    chain
+}
+
 pub fn place_pool_element_templates(
     piece: &PoolElementStructurePiece,
     placer: &mut impl BlockPlacer,
     chunk_box: Option<&BlockBox>,
     keep_jigsaws: bool,
+    pivot: Option<Vector3<i32>>,
+    level_seed: Option<i64>,
 ) {
     let origin = Vector3::new(piece.pos.0.x, piece.pos.0.y, piece.pos.0.z);
 
@@ -911,6 +948,7 @@ pub fn place_pool_element_templates(
                 }
                 ProcessorListRef::Empty => Arc::from([]),
             };
+            let chain = with_projection_processors(processors.as_ref(), piece.projection);
             crate::generation::structure::template::place_template_with_options(
                 placer,
                 &template,
@@ -919,9 +957,11 @@ pub fn place_pool_element_templates(
                 piece.rotation,
                 legacy,
                 piece.liquid_settings == LiquidSettings::ApplyWaterlog,
-                processors.as_ref(),
+                chain.as_slice(),
                 chunk_box,
                 keep_jigsaws,
+                pivot,
+                level_seed,
             );
         });
 }
