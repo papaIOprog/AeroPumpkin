@@ -24,6 +24,7 @@ use pumpkin_data::fluid::Fluid;
 use pumpkin_data::material_rule::MaterialRule;
 use pumpkin_util::math::vector2::Vector2;
 use pumpkin_util::math::vector3::Vector3;
+use pumpkin_util::random::legacy_rand::LegacyRand;
 use pumpkin_util::random::{RandomGenerator, RandomImpl};
 
 pub struct CarverBlockIds {
@@ -196,7 +197,6 @@ pub trait Carver {
         carver_chunk_pos: &Vector2<i32>,
         min_gen_y: i8,
         gen_depth: u16,
-        legacy_random_source: bool,
     );
 }
 
@@ -222,22 +222,27 @@ pub fn carve(chunk: &mut ProtoChunk, generator: &VanillaGenerator) {
     let cave_carver = cave::CaveCarver;
     let canyon_carver = canyon::CanyonCarver;
 
+    // Every carver that carved into the mask, so the block replacement can apply each one's
+    // `replaceable` tag and the nether carver's lava/air rule (vanilla checks both in `carveBlock`).
+    let mut used_replaceable: Vec<pumpkin_data::tag::Tag> = Vec::new();
+    // The `lava_level` of the first carver that carved (vanilla's overworld carvers share one).
+    let mut lava_level: Option<i32> = None;
+    let mut nether_carving = false;
+
     for dx in -radius..=radius {
         for dz in -radius..=radius {
             let carver_x = chunk_x + dx;
             let carver_z = chunk_z + dz;
             let carver_chunk_pos = Vector2::new(carver_x, carver_z);
 
-            let carver_biome = if dx == 0 && dz == 0 {
-                chunk.get_biome(0, 0, 0)
-            } else {
-                supplier.biome(
-                    biome_coords::from_block(section_coords::section_to_block(carver_x)),
-                    0,
-                    biome_coords::from_block(section_coords::section_to_block(carver_z)),
-                    &mut multi_noise_sampler,
-                )
-            };
+            // Vanilla samples the carver biome of every chunk, this one included, from the
+            // biome source at quart y 0 (`ChunkAccess.carverBiome`).
+            let carver_biome = supplier.biome(
+                biome_coords::from_block(section_coords::section_to_block(carver_x)),
+                0,
+                biome_coords::from_block(section_coords::section_to_block(carver_z)),
+                &mut multi_noise_sampler,
+            );
 
             for (index, &config) in carver_biome.carvers.iter().enumerate() {
                 let seed = get_large_feature_seed(
@@ -245,12 +250,20 @@ pub fn carve(chunk: &mut ProtoChunk, generator: &VanillaGenerator) {
                     carver_x,
                     carver_z,
                 );
-                let mut carver_random =
-                    new_carver_random(seed, generator.settings.legacy_random_source);
+                // Vanilla's carvers always run on `WorldgenRandom(LegacyRandomSource)`, whatever
+                // the noise settings say.
+                let mut carver_random = RandomGenerator::Legacy(LegacyRand::from_seed(seed));
 
                 if should_carve(config, &mut carver_random) {
-                    match config.additional {
-                        CarverAdditionalConfig::Cave(_) => {
+                    lava_level.get_or_insert_with(|| {
+                        config.lava_level.get_y(min_gen_y as i16, gen_depth)
+                    });
+                    if !used_replaceable.contains(&config.replaceable) {
+                        used_replaceable.push(config.replaceable);
+                    }
+                    match &config.additional {
+                        CarverAdditionalConfig::Cave(cave_config) => {
+                            nether_carving |= cave_config.nether;
                             cave_carver.carve(
                                 config,
                                 &mut mask,
@@ -259,7 +272,6 @@ pub fn carve(chunk: &mut ProtoChunk, generator: &VanillaGenerator) {
                                 &carver_chunk_pos,
                                 min_gen_y,
                                 gen_depth,
-                                generator.settings.legacy_random_source,
                             );
                         }
                         CarverAdditionalConfig::Canyon(_) => {
@@ -271,7 +283,6 @@ pub fn carve(chunk: &mut ProtoChunk, generator: &VanillaGenerator) {
                                 &carver_chunk_pos,
                                 min_gen_y,
                                 gen_depth,
-                                generator.settings.legacy_random_source,
                             );
                         }
                     }
@@ -321,17 +332,30 @@ pub fn carve(chunk: &mut ProtoChunk, generator: &VanillaGenerator) {
             ids: CarverBlockIds::new(),
         };
 
-        apply_carving_mask(&mut run, &mask);
+        apply_carving_mask(
+            &mut run,
+            &mask,
+            &used_replaceable,
+            lava_level,
+            nether_carving,
+        );
     }
 }
 
-fn apply_carving_mask(run: &mut CarveRun, mask: &mask::CarvingMask) {
+#[allow(clippy::too_many_arguments)]
+fn apply_carving_mask(
+    run: &mut CarveRun,
+    mask: &mask::CarvingMask,
+    used_replaceable: &[pumpkin_data::tag::Tag],
+    lava_level: Option<i32>,
+    nether_carving: bool,
+) {
     let chunk_x = run.chunk.x;
     let chunk_z = run.chunk.z;
     let overworld = run.ctx.carver_aquifer.is_some();
-    let bedrock_id = pumpkin_data::Block::BEDROCK.default_state.id;
     let grass_block_id = pumpkin_data::Block::GRASS_BLOCK.default_state.id;
     let mycelium_id = pumpkin_data::Block::MYCELIUM.default_state.id;
+    let min_gen_y = run.ctx.min_y as i32;
 
     mask.visit(|x, z, bottom_y, top_y| {
         let mut has_grass = false;
@@ -341,15 +365,28 @@ fn apply_carving_mask(run: &mut CarveRun, mask: &mask::CarvingMask) {
             let current_state_id = run
                 .chunk
                 .get_block_state(&Vector3::new(world_x, world_y, world_z));
-            if current_state_id == bedrock_id {
+            // Vanilla `canReplaceBlock`: only blocks in the carver's `replaceable` tag are carved.
+            let current_block = current_state_id.to_block_id();
+            if !used_replaceable
+                .iter()
+                .any(|tag| current_block.has_tag(*tag))
+            {
                 continue;
             }
             if current_state_id == grass_block_id || current_state_id == mycelium_id {
                 has_grass = true;
             }
-            if let Some((state, should_schedule_fluid_update)) =
-                overworld_carve_state(run, world_x, world_y, world_z)
-            {
+            let carved = if nether_carving {
+                // `NetherWorldCarver.carveBlock`
+                Some(if world_y <= min_gen_y + 31 {
+                    (pumpkin_data::Block::LAVA.default_state, false)
+                } else {
+                    (run.ids.cave_air, false)
+                })
+            } else {
+                overworld_carve_state(run, world_x, world_y, world_z, lava_level)
+            };
+            if let Some((state, should_schedule_fluid_update)) = carved {
                 place_carved_block(
                     run,
                     Vector3::new(world_x, world_y, world_z),
@@ -375,18 +412,6 @@ fn get_large_feature_seed(seed: u64, chunk_x: i32, chunk_z: i32) -> u64 {
     let result =
         (chunk_x as i64).wrapping_mul(x_scale) ^ (chunk_z as i64).wrapping_mul(z_scale) ^ seed;
     result as u64
-}
-
-const fn new_carver_random(seed: u64, non_vanilla_random: bool) -> RandomGenerator {
-    if non_vanilla_random {
-        RandomGenerator::Xoroshiro(pumpkin_util::random::xoroshiro128::Xoroshiro::from_seed(
-            seed,
-        ))
-    } else {
-        RandomGenerator::Legacy(pumpkin_util::random::legacy_rand::LegacyRand::from_seed(
-            seed,
-        ))
-    }
 }
 
 fn carve_top_material(
@@ -424,7 +449,12 @@ fn overworld_carve_state(
     x: i32,
     y: i32,
     z: i32,
+    lava_level: Option<i32>,
 ) -> Option<(&'static BlockState, bool)> {
+    // Vanilla `getCarveState`: lava at or below the carver's `lava_level`, else the aquifer.
+    if lava_level.is_some_and(|level| y <= level) {
+        return Some((&pumpkin_data::Block::LAVA.default_state, false));
+    }
     if let Some(aquifer) = run.ctx.carver_aquifer.as_mut() {
         let result = aquifer.compute(&Vector3::new(x, y, z), 0.0);
         result
@@ -721,7 +751,14 @@ mod tests {
             mask.set(5, 10, 5);
             mask.set(5, 11, 5);
 
-            apply_carving_mask(run, &mask);
+            // Bedrock is not in `overworld_carver_replaceables`, so it is never carved.
+            apply_carving_mask(
+                run,
+                &mask,
+                &[pumpkin_data::tag::Block::MINECRAFT_OVERWORLD_CARVER_REPLACEABLES],
+                Some(-56),
+                false,
+            );
 
             // Bedrock must not be carved
             assert_eq!(
@@ -730,6 +767,45 @@ mod tests {
             );
             // Stone must be carved
             assert_ne!(run.chunk.get_block_state(&Vector3::new(5, 11, 5)), stone.id);
+        });
+    }
+
+    #[test]
+    fn nether_carving_uses_lava_below_31_and_only_replaceable_blocks() {
+        with_carve_run_options(Dimension::THE_NETHER, None, false, |run| {
+            let netherrack = Block::NETHERRACK.default_state;
+            let obsidian = Block::OBSIDIAN.default_state;
+            run.chunk.set_block_state(5, 20, 5, netherrack);
+            run.chunk.set_block_state(5, 40, 5, netherrack);
+            run.chunk.set_block_state(5, 50, 5, obsidian);
+
+            let mut mask = mask::CarvingMask::new(0, 128);
+            mask.set(5, 20, 5);
+            mask.set(5, 40, 5);
+            mask.set(5, 50, 5);
+
+            apply_carving_mask(
+                run,
+                &mask,
+                &[pumpkin_data::tag::Block::MINECRAFT_NETHER_CARVER_REPLACEABLES],
+                None,
+                true,
+            );
+
+            // `NetherWorldCarver.carveBlock`: lava at or below minGenY + 31, cave air above.
+            assert_eq!(
+                run.chunk.get_block_state(&Vector3::new(5, 20, 5)),
+                Block::LAVA.default_state.id
+            );
+            assert_eq!(
+                run.chunk.get_block_state(&Vector3::new(5, 40, 5)),
+                Block::CAVE_AIR.default_state.id
+            );
+            // Obsidian is not in `nether_carver_replaceables`.
+            assert_eq!(
+                run.chunk.get_block_state(&Vector3::new(5, 50, 5)),
+                obsidian.id
+            );
         });
     }
 }

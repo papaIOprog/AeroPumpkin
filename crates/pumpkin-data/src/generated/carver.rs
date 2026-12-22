@@ -41,6 +41,9 @@ pub struct CaveCarverConfig {
     pub start_vertical_radius_multiplier: FloatProvider,
     pub thickness: FloatProvider,
     pub weird_thickness_bias: bool,
+    #[doc = r" Vanilla `minecraft:nether_cave` (`NetherWorldCarver`): fewer, thicker caves,"]
+    #[doc = r" a taller tunnel scale and lava/air instead of aquifer states."]
+    pub nether: bool,
 }
 impl CaveCarverConfig {
     #[must_use]
@@ -54,6 +57,7 @@ impl CaveCarverConfig {
             start_vertical_radius_multiplier: FloatProvider::Constant(1.0),
             thickness: FloatProvider::Constant(1.0),
             weird_thickness_bias: false,
+            nether: false,
         }
     }
 }
@@ -81,6 +85,10 @@ pub enum CarverAdditionalConfig {
 pub struct CarverConfig {
     pub probability: f32,
     pub y: HeightProvider,
+    #[doc = r" Vanilla `lava_level`: carved blocks at or below it become lava."]
+    pub lava_level: YOffset,
+    #[doc = r" Vanilla `replaceable`: the block tag a carver may carve through."]
+    pub replaceable: crate::tag::Tag,
     pub additional: CarverAdditionalConfig,
 }
 use super::*;
@@ -90,6 +98,8 @@ pub const CANYON: CarverConfig = CarverConfig {
         min_inclusive: YOffset::Absolute(Absolute { absolute: 10i16 }),
         max_inclusive: YOffset::Absolute(Absolute { absolute: 67i16 }),
     }),
+    lava_level: YOffset::AboveBottom(AboveBottom { above_bottom: 8i8 }),
+    replaceable: crate::tag::Block::MINECRAFT_OVERWORLD_CARVER_REPLACEABLES,
     additional: CarverAdditionalConfig::Canyon(CanyonCarverConfig {
         vertical_rotation: FloatProvider::Object(NormalFloatProvider::Uniform(
             UniformFloatProvider::new(-0.125f32, 0.125f32),
@@ -117,6 +127,8 @@ pub const CAVE: CarverConfig = CarverConfig {
         min_inclusive: YOffset::AboveBottom(AboveBottom { above_bottom: 8i8 }),
         max_inclusive: YOffset::Absolute(Absolute { absolute: 180i16 }),
     }),
+    lava_level: YOffset::AboveBottom(AboveBottom { above_bottom: 8i8 }),
+    replaceable: crate::tag::Block::MINECRAFT_OVERWORLD_CARVER_REPLACEABLES,
     additional: CarverAdditionalConfig::Cave(CaveCarverConfig {
         count: IntProvider::Constant(0),
         horizontal_radius_multiplier: FloatProvider::Object(NormalFloatProvider::Uniform(
@@ -128,10 +140,13 @@ pub const CAVE: CarverConfig = CarverConfig {
         floor_level: FloatProvider::Object(NormalFloatProvider::Uniform(
             UniformFloatProvider::new(-1f32, -0.4f32),
         )),
-        room_vertical_radius_multiplier: FloatProvider::Constant(0.0),
+        room_vertical_radius_multiplier: FloatProvider::Object(NormalFloatProvider::Uniform(
+            UniformFloatProvider::new(0.1f32, 0.9f32),
+        )),
         start_vertical_radius_multiplier: FloatProvider::Constant(1.0),
         thickness: FloatProvider::Constant(0.0),
         weird_thickness_bias: false,
+        nether: false,
     }),
 };
 pub const CAVE_EXTRA_UNDERGROUND: CarverConfig = CarverConfig {
@@ -140,6 +155,8 @@ pub const CAVE_EXTRA_UNDERGROUND: CarverConfig = CarverConfig {
         min_inclusive: YOffset::AboveBottom(AboveBottom { above_bottom: 8i8 }),
         max_inclusive: YOffset::Absolute(Absolute { absolute: 47i16 }),
     }),
+    lava_level: YOffset::AboveBottom(AboveBottom { above_bottom: 8i8 }),
+    replaceable: crate::tag::Block::MINECRAFT_OVERWORLD_CARVER_REPLACEABLES,
     additional: CarverAdditionalConfig::Cave(CaveCarverConfig {
         count: IntProvider::Constant(0),
         horizontal_radius_multiplier: FloatProvider::Object(NormalFloatProvider::Uniform(
@@ -151,10 +168,13 @@ pub const CAVE_EXTRA_UNDERGROUND: CarverConfig = CarverConfig {
         floor_level: FloatProvider::Object(NormalFloatProvider::Uniform(
             UniformFloatProvider::new(-1f32, -0.4f32),
         )),
-        room_vertical_radius_multiplier: FloatProvider::Constant(0.0),
+        room_vertical_radius_multiplier: FloatProvider::Object(NormalFloatProvider::Uniform(
+            UniformFloatProvider::new(0.1f32, 0.9f32),
+        )),
         start_vertical_radius_multiplier: FloatProvider::Constant(1.0),
         thickness: FloatProvider::Constant(0.0),
         weird_thickness_bias: false,
+        nether: false,
     }),
 };
 pub const NETHER_CAVE: CarverConfig = CarverConfig {
@@ -163,5 +183,17 @@ pub const NETHER_CAVE: CarverConfig = CarverConfig {
         min_inclusive: YOffset::Absolute(Absolute { absolute: 0i16 }),
         max_inclusive: YOffset::BelowTop(BelowTop { below_top: 1i8 }),
     }),
-    additional: CarverAdditionalConfig::Cave(CaveCarverConfig::default()),
+    lava_level: YOffset::AboveBottom(AboveBottom { above_bottom: 10i8 }),
+    replaceable: crate::tag::Block::MINECRAFT_NETHER_CARVER_REPLACEABLES,
+    additional: CarverAdditionalConfig::Cave(CaveCarverConfig {
+        count: IntProvider::Constant(0),
+        horizontal_radius_multiplier: FloatProvider::Constant(1f32),
+        vertical_radius_multiplier: FloatProvider::Constant(1f32),
+        floor_level: FloatProvider::Constant(-0.7f32),
+        room_vertical_radius_multiplier: FloatProvider::Constant(0.5f32),
+        start_vertical_radius_multiplier: FloatProvider::Constant(1.0),
+        thickness: FloatProvider::Constant(0.0),
+        weird_thickness_bias: false,
+        nether: true,
+    }),
 };

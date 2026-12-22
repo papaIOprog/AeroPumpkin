@@ -3,6 +3,7 @@ use super::{Carver, overworld_carve_state, place_carved_block};
 use pumpkin_data::carver::{CarverAdditionalConfig, CarverConfig, HeightProvider};
 use pumpkin_util::math::vector2::Vector2;
 use pumpkin_util::math::vector3::Vector3;
+use pumpkin_util::random::legacy_rand::LegacyRand;
 use pumpkin_util::random::{RandomGenerator, RandomImpl};
 use std::f32::consts::PI;
 
@@ -18,16 +19,18 @@ impl Carver for CaveCarver {
         carver_chunk_pos: &Vector2<i32>,
         min_gen_y: i8,
         gen_depth: u16,
-        legacy_random_source: bool,
     ) {
         let CarverAdditionalConfig::Cave(ref cave_config) = config.additional else {
             return;
         };
 
+        // `CaveWorldCarver.carve` (`NetherWorldCarver` overrides the cave bound, the thickness
+        // and the tunnel scale).
         let max_distance = (4 * 2 - 1) << 4;
-        // 1.21.1 configs have no `count` field (a 26.x addition) and carve a
-        // single tunnel chain per invocation, so fall back to one.
-        let cave_count = cave_config.count.get(random).max(1);
+        let cave_bound = if cave_config.nether { 10 } else { 15 };
+        let caves = random.next_bounded_i32(cave_bound) + 1;
+        let caves = random.next_bounded_i32(caves) + 1;
+        let cave_count = random.next_bounded_i32(caves);
 
         for _ in 0..cave_count {
             let x = (carver_chunk_pos.x << 4) + random.next_bounded_i32(16);
@@ -38,11 +41,10 @@ impl Carver for CaveCarver {
                 cave_config.horizontal_radius_multiplier.get(random) as f64;
             let vertical_radius_multiplier =
                 cave_config.vertical_radius_multiplier.get(random) as f64;
-            let start_vertical_radius_multiplier =
-                cave_config.start_vertical_radius_multiplier.get(random) as f64;
             let floor_level = cave_config.floor_level.get(random) as f64;
 
-            let tunnels = if random.next_bounded_i32(4) == 0 {
+            let mut tunnels = 1;
+            if random.next_bounded_i32(4) == 0 {
                 let room_vertical_radius_multiplier =
                     cave_config.room_vertical_radius_multiplier.get(random) as f64;
                 let thickness = 1.0 + random.next_f32() * 6.0;
@@ -56,18 +58,13 @@ impl Carver for CaveCarver {
                     room_vertical_radius_multiplier,
                     floor_level,
                 );
-                1 + random.next_bounded_i32(4)
-            } else {
-                1
-            };
+                tunnels += random.next_bounded_i32(4);
+            }
 
             for _ in 0..tunnels {
                 let horizontal_rotation = random.next_f32() * PI * 2.0;
                 let vertical_rotation = (random.next_f32() - 0.5) / 4.0;
-                let mut thickness = cave_config.thickness.get(random);
-                if cave_config.weird_thickness_bias && random.next_bounded_i32(10) == 0 {
-                    thickness *= random.next_f32() * random.next_f32() * 3.0 + 1.0;
-                }
+                let thickness = Self::get_thickness(random, cave_config.nether);
                 let distance = max_distance - random.next_bounded_i32(max_distance / 4);
                 let tunnel_seed = random.next_i64();
 
@@ -85,9 +82,8 @@ impl Carver for CaveCarver {
                     vertical_rotation,
                     0,
                     distance,
-                    start_vertical_radius_multiplier,
+                    Self::tunnel_y_scale(cave_config.nether),
                     floor_level,
-                    legacy_random_source,
                 );
             }
         }
@@ -95,6 +91,23 @@ impl Carver for CaveCarver {
 }
 
 impl CaveCarver {
+    /// `CaveWorldCarver.getThickness`; the nether carver doubles it.
+    fn get_thickness(random: &mut RandomGenerator, nether: bool) -> f32 {
+        let mut thickness = random.next_f32() * 2.0 + random.next_f32();
+        if random.next_bounded_i32(10) == 0 {
+            thickness *= random.next_f32() * random.next_f32() * 3.0 + 1.0;
+        }
+        if nether {
+            thickness *= 2.0;
+        }
+        thickness
+    }
+
+    /// `CaveWorldCarver.getYScale`: the vertical scale of a tunnel's ellipsoid.
+    const fn tunnel_y_scale(nether: bool) -> f64 {
+        if nether { 5.0 } else { 1.0 }
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn create_room(
         chunk_pos: Vector2<i32>,
@@ -138,9 +151,9 @@ impl CaveCarver {
         dist: i32,
         y_scale: f64,
         floor_level: f64,
-        legacy_random_source: bool,
     ) {
-        let mut random = super::new_carver_random(tunnel_seed as u64, legacy_random_source);
+        // Vanilla's tunnels run on `RandomSource.create(seed)`, a LegacyRandomSource.
+        let mut random = RandomGenerator::Legacy(LegacyRand::from_seed(tunnel_seed as u64));
         let split_point = random.next_bounded_i32(dist / 2) + dist / 4;
         let is_steep = random.next_bounded_i32(6) == 0;
         let mut y_rota = 0.0f32;
@@ -181,7 +194,6 @@ impl CaveCarver {
                     dist,
                     1.0,
                     floor_level,
-                    legacy_random_source,
                 );
                 Self::create_tunnel(
                     chunk_pos,
@@ -199,7 +211,6 @@ impl CaveCarver {
                     dist,
                     1.0,
                     floor_level,
-                    legacy_random_source,
                 );
                 return;
             }
@@ -247,7 +258,7 @@ impl CaveCarver {
             *has_grass = true;
         }
 
-        let Some((state, should_schedule_fluid_update)) = overworld_carve_state(run, x, y, z)
+        let Some((state, should_schedule_fluid_update)) = overworld_carve_state(run, x, y, z, None)
         else {
             return false;
         };
@@ -337,7 +348,6 @@ mod tests {
                 &carver_chunk_pos,
                 -64,
                 384,
-                false,
             );
 
             if !mask.is_empty() {
@@ -351,7 +361,7 @@ mod tests {
     #[test]
     fn carves_at_world_y() {
         super::super::with_carve_run(Dimension::OVERWORLD, |run| {
-            let expected = super::super::overworld_carve_state(run, 5, 20, 6)
+            let expected = super::super::overworld_carve_state(run, 5, 20, 6, Some(-56))
                 .expect("test position should carve")
                 .0
                 .id;
@@ -419,7 +429,7 @@ mod tests {
             for x in 0..16 {
                 for z in 0..16 {
                     let Some((state, should_schedule)) =
-                        super::super::overworld_carve_state(run, x, y, z)
+                        super::super::overworld_carve_state(run, x, y, z, None)
                     else {
                         continue;
                     };

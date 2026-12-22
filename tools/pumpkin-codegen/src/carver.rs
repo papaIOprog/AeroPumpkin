@@ -34,17 +34,34 @@ pub fn build() -> TokenStream {
 
         let prob = config["probability"].as_f64().unwrap_or(0.0) as f32;
         let y = value_to_height_provider(&config["y"]);
+        let lava_level = value_to_y_offset(&config["lava_level"]);
+        let replaceable_ident = format_ident!(
+            "{}",
+            config["replaceable"]
+                .as_str()
+                .unwrap_or("")
+                .trim_start_matches('#')
+                .to_uppercase()
+                .replace(['.', ':', '/'], "_")
+        );
 
         let additional = match carver_type {
-            "minecraft:cave" => {
+            "minecraft:cave" | "minecraft:nether_cave" => {
+                let nether = carver_type == "minecraft:nether_cave";
                 let count = value_to_int_provider(&config["count"]);
                 let horizontal_radius_multiplier =
                     value_to_float_provider(&config["horizontal_radius_multiplier"]);
                 let vertical_radius_multiplier =
                     value_to_float_provider(&config["vertical_radius_multiplier"]);
                 let floor_level = value_to_float_provider(&config["floor_level"]);
+                // Later versions name the room's vertical scale `room_vertical_radius_multiplier`;
+                // 1.21.1 calls it `yScale`.
                 let room_vertical_radius_multiplier =
-                    value_to_float_provider(&config["room_vertical_radius_multiplier"]);
+                    if config.get("room_vertical_radius_multiplier").is_some() {
+                        value_to_float_provider(&config["room_vertical_radius_multiplier"])
+                    } else {
+                        value_to_float_provider(&config["yScale"])
+                    };
                 let start_vertical_radius_multiplier =
                     if config.get("start_vertical_radius_multiplier").is_some() {
                         value_to_float_provider(&config["start_vertical_radius_multiplier"])
@@ -65,6 +82,7 @@ pub fn build() -> TokenStream {
                         start_vertical_radius_multiplier: #start_vertical_radius_multiplier,
                         thickness: #thickness,
                         weird_thickness_bias: #weird_thickness_bias,
+                        nether: #nether,
                     })
                 }
             }
@@ -111,6 +129,8 @@ pub fn build() -> TokenStream {
             pub const #variant_name: CarverConfig = CarverConfig {
                 probability: #prob,
                 y: #y,
+                lava_level: #lava_level,
+                replaceable: crate::tag::Block::#replaceable_ident,
                 additional: #additional,
             };
         });
@@ -164,6 +184,9 @@ pub fn build() -> TokenStream {
             pub start_vertical_radius_multiplier: FloatProvider,
             pub thickness: FloatProvider,
             pub weird_thickness_bias: bool,
+            /// Vanilla `minecraft:nether_cave` (`NetherWorldCarver`): fewer, thicker caves,
+            /// a taller tunnel scale and lava/air instead of aquifer states.
+            pub nether: bool,
         }
 
         impl CaveCarverConfig {
@@ -178,6 +201,7 @@ pub fn build() -> TokenStream {
                     start_vertical_radius_multiplier: FloatProvider::Constant(1.0),
                     thickness: FloatProvider::Constant(1.0),
                     weird_thickness_bias: false,
+                    nether: false,
                 }
             }
         }
@@ -209,6 +233,10 @@ pub fn build() -> TokenStream {
         pub struct CarverConfig {
             pub probability: f32,
             pub y: HeightProvider,
+            /// Vanilla `lava_level`: carved blocks at or below it become lava.
+            pub lava_level: YOffset,
+            /// Vanilla `replaceable`: the block tag a carver may carve through.
+            pub replaceable: crate::tag::Tag,
             pub additional: CarverAdditionalConfig,
         }
 
