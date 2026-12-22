@@ -136,6 +136,8 @@ struct SpawnGroups {
 struct Spawner {
     /// Namespaced entity type ID (e.g. `"minecraft:zombie"`).
     r#type: String,
+    /// Weight used by vanilla's `WeightedRandomList.getRandom` when picking an entry.
+    weight: i32,
     /// Minimum number of entities in a spawn group.
     min_count: i32,
     /// Maximum number of entities in a spawn group.
@@ -147,6 +149,8 @@ impl<'de> Deserialize<'de> for Spawner {
         #[derive(Deserialize)]
         struct Raw {
             r#type: String,
+            #[serde(default = "default_weight")]
+            weight: i32,
             #[serde(default, alias = "minCount")]
             min_count: Option<i32>,
             #[serde(default, alias = "maxCount")]
@@ -176,21 +180,28 @@ impl<'de> Deserialize<'de> for Spawner {
         };
         Ok(Self {
             r#type: raw.r#type,
+            weight: raw.weight,
             min_count,
             max_count,
         })
     }
 }
 
+fn default_weight() -> i32 {
+    1
+}
+
 impl Spawner {
     /// Converts this spawner entry into a `TokenStream` for use in generated code.
     pub fn to_tokens(&self) -> TokenStream {
         let r#type = &self.r#type;
+        let weight = &self.weight;
         let min_count = &self.min_count;
         let max_count = &self.max_count;
         quote! {
             Spawner {
                 r#type: #r#type,
+                weight: #weight,
                 min_count: #min_count,
                 max_count: #max_count,
             }
@@ -567,6 +578,8 @@ pub fn build() -> TokenStream {
         #[derive(Debug)]
         pub struct Spawner {
             pub r#type: &'static str,
+            /// Weight for vanilla's `WeightedRandomList` pick.
+            pub weight: i32,
             pub min_count: i32,
             pub max_count: i32,
         }

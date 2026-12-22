@@ -20,6 +20,8 @@ use pumpkin_util::math::get_section_cord;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector2::Vector2;
 use pumpkin_util::math::vector3::Vector3;
+use pumpkin_util::random::legacy_rand::LegacyRand;
+use pumpkin_util::random::worldgen_random::WorldgenRandom;
 use pumpkin_util::random::xoroshiro128::Xoroshiro;
 use pumpkin_util::random::{RandomImpl, get_seed};
 use pumpkin_world::chunk::{ChunkData, ChunkHeightmapType};
@@ -583,20 +585,30 @@ pub fn spawn_mobs_for_chunk_generation(
     let mob_settings = &biome.spawners;
     let creatures = &mob_settings.creature;
 
-    if creatures.is_empty() || !world.level_info.load().game_rules.spawn_mobs {
+    if creatures.is_empty() {
         return;
     }
 
     let xo = chunk_x << 4;
     let zo = chunk_z << 4;
 
-    while rand::random::<f32>() < biome.creature_spawn_probability {
-        let Some(spawner_data) = creatures.choose(&mut rand::rng()) else {
+    // Vanilla seeds one LegacyRandomSource per chunk with `setDecorationSeed` and draws
+    // everything in this step from it: the probability roll, the weighted species pick
+    // (`WeightedRandomList.getRandom`), the count, the jitter and the rotation.
+    let mut random = LegacyRand::from_seed(WorldgenRandom::get_population_seed(
+        world.level.seed.0,
+        xo,
+        zo,
+    ));
+    let total_weight: i32 = creatures.iter().map(|spawner| spawner.weight).sum();
+
+    while random.next_f32() < biome.creature_spawn_probability {
+        let Some(spawner_data) = weighted_spawn_pick(creatures, total_weight, &mut random) else {
             continue;
         };
 
         let count = spawner_data.min_count
-            + rand::random_range(0..=(spawner_data.max_count - spawner_data.min_count).max(0));
+            + random.next_bounded_i32(1 + (spawner_data.max_count - spawner_data.min_count).max(0));
         let name = spawner_data
             .r#type
             .strip_prefix("minecraft:")
@@ -605,8 +617,8 @@ pub fn spawn_mobs_for_chunk_generation(
             return;
         };
 
-        let mut x = xo + rand::random_range(0..16);
-        let mut z = zo + rand::random_range(0..16);
+        let mut x = xo + random.next_bounded_i32(16);
+        let mut z = zo + random.next_bounded_i32(16);
         let start_x = x;
         let start_z = z;
 
@@ -639,22 +651,39 @@ pub fn spawn_mobs_for_chunk_generation(
                         let entity = from_type(entity_type, spawn_pos_f64, world, Uuid::new_v4());
                         entity
                             .get_entity()
-                            .set_rotation(rand::random::<f32>() * 360.0, 0.0);
+                            .set_rotation(random.next_f32() * 360.0, 0.0);
                         group_data = finalize_spawn(&entity, world, group_data);
                         world.spawn_entity_non_save(entity);
                         success = true;
                     }
                 }
 
-                x += rand::random_range(0..5) - rand::random_range(0..5);
-                z += rand::random_range(0..5) - rand::random_range(0..5);
+                x += random.next_bounded_i32(5) - random.next_bounded_i32(5);
+                z += random.next_bounded_i32(5) - random.next_bounded_i32(5);
                 while x < xo || x >= xo + 16 || z < zo || z >= zo + 16 {
-                    x = start_x + rand::random_range(0..5) - rand::random_range(0..5);
-                    z = start_z + rand::random_range(0..5) - rand::random_range(0..5);
+                    x = start_x + random.next_bounded_i32(5) - random.next_bounded_i32(5);
+                    z = start_z + random.next_bounded_i32(5) - random.next_bounded_i32(5);
                 }
             }
         }
     }
+}
+
+/// Vanilla `WeightedRandomList.getRandom`: `nextInt(totalWeight)`, then subtract the weights in
+/// list order; an empty weight sum picks nothing.
+fn weighted_spawn_pick<'a>(
+    creatures: &'a [Spawner],
+    total_weight: i32,
+    random: &mut LegacyRand,
+) -> Option<&'a Spawner> {
+    if total_weight <= 0 {
+        return None;
+    }
+    let mut roll = random.next_bounded_i32(total_weight);
+    creatures.iter().find(|spawner| {
+        roll -= spawner.weight;
+        roll < 0
+    })
 }
 
 pub fn get_top_non_colliding_pos(
