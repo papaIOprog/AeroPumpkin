@@ -880,9 +880,13 @@ pub fn create_chunk_random(seed: i64, chunk_x: i32, chunk_z: i32) -> RandomGener
 pub enum StructureInstance {
     /// This chunk is the "owner" of the structure.
     Start(StructurePosition),
-    /// This chunk just contains a piece of a structure starting elsewhere.
-    /// Stores the `BlockPos` of the 'Start' so you can look it up.
-    Reference(Arc<Mutex<StructurePiecesCollector>>),
+    /// This chunk just contains a piece of a structure starting in `chunk_x`/`chunk_z`
+    /// (the owner's position is what vanilla stores in `structures.references`).
+    Reference {
+        start: StructurePosition,
+        chunk_x: i32,
+        chunk_z: i32,
+    },
 }
 
 #[cfg(test)]

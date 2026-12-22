@@ -699,7 +699,7 @@ impl ProtoChunk {
 
             let collector = match instance {
                 StructureInstance::Start(pos) => &pos.collector,
-                StructureInstance::Reference(collector) => collector,
+                StructureInstance::Reference { start, .. } => &start.collector,
             };
 
             let collector = collector
@@ -1246,8 +1246,8 @@ impl ProtoChunk {
 
                 match instance {
                     StructureInstance::Start(pos) => tasks.push(pos.collector.clone()),
-                    StructureInstance::Reference(collector) => {
-                        let collector_arc = collector.clone();
+                    StructureInstance::Reference { start, .. } => {
+                        let collector_arc = start.collector.clone();
                         if !tasks.iter().any(|t| Arc::ptr_eq(t, &collector_arc)) {
                             tasks.push(collector_arc);
                         }
@@ -1289,8 +1289,8 @@ impl ProtoChunk {
                                         }
                                     }
                                 }
-                                StructureInstance::Reference(collector) => {
-                                    let collector_arc = collector.clone();
+                                StructureInstance::Reference { start, .. } => {
+                                    let collector_arc = start.collector.clone();
                                     if !tasks.iter().any(|t| Arc::ptr_eq(t, &collector_arc)) {
                                         tasks.push(collector_arc);
                                     }
@@ -1597,29 +1597,86 @@ impl ProtoChunk {
                             },
                         );
 
-                        if let Some(start_data) = start_data
-                            && start_data
-                                .get_bounding_box()
-                                .intersects_raw_xz(start_x, start_z, end_x, end_z)
-                        {
-                            references.push((entry.structure, start_data.collector.clone()));
-                            // Only the first intersecting structure of a set
-                            // generates, mirroring vanilla's
-                            // `getStructureGeneratingAt`.
-                            break;
+                        // The candidate chunk owns the first entry of the set whose start generates
+                        // (`createStructures`), and this chunk references that start when its box
+                        // reaches us. Vanilla's `StructureStart.getBoundingBox()` inflates the pieces
+                        // box by 12 for terrain-adapted structures (`Structure.adjustBoundingBox`), so
+                        // chunks in that skirt reference the structure and the Beardifier reaches them.
+                        let Some(start_data) = start_data else {
+                            continue;
+                        };
+                        let terrain_adapted = structure.terrain_adaptation
+                            != pumpkin_data::structures::TerrainAdaptation::None;
+                        let margin = if terrain_adapted { 12 } else { 0 };
+                        if start_data.get_bounding_box().intersects_raw_xz(
+                            start_x - margin,
+                            start_z - margin,
+                            end_x + margin,
+                            end_z + margin,
+                        ) {
+                            references.push((
+                                entry.structure,
+                                StructureInstance::Reference {
+                                    start: start_data,
+                                    chunk_x: candidate_chunk_x,
+                                    chunk_z: candidate_chunk_z,
+                                },
+                            ));
                         }
+                        break;
                     }
                 }
             }
         }
 
-        for (key, pos) in references {
-            self.structure_starts
-                .entry(key)
-                .or_insert_with(|| StructureInstance::Reference(pos));
+        for (key, instance) in references {
+            self.structure_starts.entry(key).or_insert(instance);
         }
 
         self.stage = StagedChunkEnum::StructureReferences;
+    }
+
+    /// The vanilla `structures` compound of this chunk: the starts it owns (without their pieces,
+    /// which are regenerated from the seed, so `Children` stays empty) and the chunk positions of
+    /// the starts it references, packed like `ChunkPos.asLong`.
+    pub(crate) fn structures_tag(&self) -> Option<NbtCompound> {
+        if self.structure_starts.is_empty() {
+            return None;
+        }
+        let mut starts = NbtCompound::new();
+        let mut references: FxHashMap<StructureKeys, Vec<i64>> = FxHashMap::default();
+        for (key, instance) in &self.structure_starts {
+            match instance {
+                StructureInstance::Start(_) => {
+                    let mut start = NbtCompound::new();
+                    start.put_string("id", format!("minecraft:{}", key.to_name()));
+                    start.put_int("ChunkX", self.x);
+                    start.put_int("ChunkZ", self.z);
+                    start.put_int("references", 0);
+                    start.put_list("Children", Vec::new());
+                    starts.put_compound(key.to_name(), start);
+                }
+                StructureInstance::Reference {
+                    chunk_x, chunk_z, ..
+                } => {
+                    references.entry(*key).or_default().push(
+                        (i64::from(*chunk_x) & 0xFFFF_FFFF)
+                            | ((i64::from(*chunk_z) & 0xFFFF_FFFF) << 32),
+                    );
+                }
+            }
+        }
+        let mut references_tag = NbtCompound::new();
+        for (key, positions) in references {
+            references_tag.put(
+                key.to_name(),
+                pumpkin_nbt::tag::NbtTag::LongArray(positions),
+            );
+        }
+        let mut structures = NbtCompound::new();
+        structures.put_compound("starts", starts);
+        structures.put_compound("references", references_tag);
+        Some(structures)
     }
 
     const fn start_cell_x(&self, horizontal_cell_block_count: i32) -> i32 {
