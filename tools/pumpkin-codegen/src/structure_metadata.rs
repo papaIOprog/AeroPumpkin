@@ -179,10 +179,12 @@ fn parse_template_nbt(id: String, path: &Path) -> Option<ParsedTemplate> {
                 .and_then(|n| n.get_string("final_state"))
                 .unwrap_or_default()
                 .to_string();
+            // Vanilla `JigsawBlock.canAttach`: a missing `joint` tag means aligned for a
+            // horizontal front and rollable otherwise.
             let joint = nbt
                 .and_then(|n| n.get_string("joint"))
-                .unwrap_or_default()
-                .to_string();
+                .map(str::to_string)
+                .unwrap_or_else(|| default_joint(palette_entries[state_idx].facing.as_str()));
             let selection_priority = nbt
                 .and_then(|n| n.get_int("selection_priority"))
                 .unwrap_or(0);
@@ -227,6 +229,14 @@ fn direction_to_tokens(dir: &str) -> TokenStream {
         "east" => quote!(pumpkin_util::BlockDirection::East),
         _ => quote!(pumpkin_util::BlockDirection::North),
     }
+}
+
+fn default_joint(front: &str) -> String {
+    match front {
+        "north" | "south" | "east" | "west" => "aligned",
+        _ => "rollable",
+    }
+    .to_string()
 }
 
 fn joint_to_tokens(joint: &str) -> TokenStream {

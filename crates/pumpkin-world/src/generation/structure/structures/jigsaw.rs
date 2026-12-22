@@ -740,7 +740,10 @@ impl JigsawBlock {
                 .get_string("final_state")
                 .unwrap_or_default()
                 .to_string(),
-            joint: JigsawJointType::from_str(nbt.get_string("joint").unwrap_or_default()),
+            joint: crate::generation::structure::template::StructureTemplate::get_joint_type(
+                Some(nbt),
+                palette,
+            ),
             facing,
             up,
             selection_priority: nbt.get_int("selection_priority").unwrap_or(0),

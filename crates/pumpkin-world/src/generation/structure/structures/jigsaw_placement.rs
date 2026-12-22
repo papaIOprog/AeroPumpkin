@@ -43,10 +43,11 @@ pub struct MaxDistance {
 
 impl MaxDistance {
     #[must_use]
+    /// Vanilla uses `max_distance_from_center` as the half extent on all three axes.
     pub const fn new(horizontal: i32) -> Self {
         Self {
             horizontal,
-            vertical: 384, // Default Y_SIZE (min_y to max_y)
+            vertical: horizontal,
         }
     }
 }
@@ -106,27 +107,25 @@ impl PoolAliasLookup {
         }
     }
 
+    /// Vanilla `WeightedRandomList.getRandom`: `nextInt(totalWeight)`, then subtract the weights
+    /// in list order; an empty list or a total weight of 0 picks nothing.
     fn pick_weighted<'a, T>(
         items: &'a [T],
         random: &mut RandomGenerator,
         get_weight: impl Fn(&T) -> u32,
     ) -> Option<&'a T> {
-        if items.is_empty() {
-            return None;
-        }
         let total_weight: u32 = items.iter().map(&get_weight).sum();
         if total_weight == 0 {
-            return items.first();
+            return None;
         }
-        let mut r = random.next_bounded_i32(total_weight as i32) as u32;
+        let mut roll = random.next_bounded_i32(total_weight as i32);
         for item in items {
-            let w = get_weight(item);
-            if r < w {
+            roll -= get_weight(item) as i32;
+            if roll < 0 {
                 return Some(item);
             }
-            r -= w;
         }
-        items.first()
+        items.last()
     }
 
     pub fn add_direct(&mut self, alias: String, target: String) {
@@ -148,32 +147,15 @@ impl PoolAliasLookup {
         if targets.is_empty() {
             return;
         }
-        let total_weight: u32 = targets.iter().map(|(_, w)| *w).sum();
-        if total_weight == 0 {
-            if let Some((target, _)) = targets.first() {
-                self.add_direct(alias, target.clone());
-            }
-            return;
-        }
-        let mut r = random.next_bounded_i32(total_weight as i32) as u32;
-        for (target, weight) in targets {
-            if r < *weight {
-                self.add_direct(alias, target.clone());
-                return;
-            }
-            r -= *weight;
-        }
-        if let Some((target, _)) = targets.first() {
+        if let Some((target, _)) = Self::pick_weighted(targets, random, |(_, weight)| *weight) {
             self.add_direct(alias, target.clone());
         }
     }
 
     #[must_use]
-    pub fn lookup<'a>(&'a self, mut id: &'a str, _random: &mut RandomGenerator) -> &'a str {
-        while let Some(target) = self.aliases.get(id) {
-            id = target.as_str();
-        }
-        id
+    /// Vanilla `PoolAliasLookup`: one `getOrDefault(key, key)`; aliases never chain.
+    pub fn lookup<'a>(&'a self, id: &'a str, _random: &mut RandomGenerator) -> &'a str {
+        self.aliases.get(id).map_or(id, String::as_str)
     }
 }
 
@@ -326,8 +308,8 @@ impl Placer {
                 continue;
             }
 
-            let fallback_pool_name = pool_alias_lookup.lookup(&target_pool.fallback, random);
-            let fallback_pool = TemplatePool::discover(fallback_pool_name);
+            // Vanilla resolves aliases for the target pool only, never for the fallback.
+            let fallback_pool = TemplatePool::discover(&target_pool.fallback);
 
             let attach_inside_source = source_bb.contains(
                 target_jigsaw_pos.0.x,
@@ -650,17 +632,9 @@ impl JigsawPlacement {
         box_.move_pos(0, y_offset, 0);
         let piece_pos = adjusted_position.add(0, y_offset, 0);
 
+        // Vanilla's `dimension_padding` only clamps the free-space box (below); a centre
+        // piece inside the padding never rejects the structure.
         let max_y = context.min_y + context.height as i32 - 1;
-        if is_start_too_close_to_world_height_limits(context.min_y, max_y, dimension_padding, &box_)
-        {
-            tracing::debug!(
-                "Center piece with bounding box {:?} does not fit dimension padding {:?}",
-                box_,
-                dimension_padding
-            );
-            return None;
-        }
-
         let center_y = bottom_y + local_anchor_position.y;
         let start_pos = BlockPos::new(center_x, center_y, center_z);
         if !is_valid_biome(start_pos) {
@@ -739,21 +713,6 @@ impl JigsawPlacement {
             collector: Arc::new(std::sync::Mutex::new(collector)),
         })
     }
-}
-
-const fn is_start_too_close_to_world_height_limits(
-    min_y: i32,
-    max_y: i32,
-    dimension_padding: DimensionPadding,
-    center_piece_bb: &BlockBox,
-) -> bool {
-    if dimension_padding.top == 0 && dimension_padding.bottom == 0 {
-        return false;
-    }
-
-    let min_y_with_padding = min_y + dimension_padding.bottom;
-    let max_y_with_padding = max_y - dimension_padding.top;
-    center_piece_bb.min.y < min_y_with_padding || center_piece_bb.max.y > max_y_with_padding
 }
 
 const fn is_box_inside(outer: &BlockBox, inner: &BlockBox) -> bool {
