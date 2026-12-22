@@ -83,6 +83,9 @@ pub struct ChunkData {
     pub dirty: AtomicBool,
     pub inhabited_time: AtomicU64,
     pub custom_data: std::sync::Mutex<NbtCompound>,
+    /// The vanilla `structures` compound (`starts`/`references`), kept as written so it survives a
+    /// load/save cycle; freshly generated chunks get it from their structure starts.
+    pub structures: std::sync::Mutex<Option<NbtCompound>>,
 }
 
 pub struct ChunkEntityData {
@@ -643,6 +646,7 @@ impl ChunkData {
             dirty: std::sync::atomic::AtomicBool::new(false),
             inhabited_time: std::sync::atomic::AtomicU64::new(0),
             custom_data: std::sync::Mutex::new(NbtCompound::new()),
+            structures: std::sync::Mutex::new(None),
         }
     }
 

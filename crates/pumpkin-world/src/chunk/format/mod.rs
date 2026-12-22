@@ -393,8 +393,11 @@ impl ChunkData {
                 world_surface: h_compound
                     .get_long_array("WORLD_SURFACE")
                     .map(|a| a.to_vec().into_boxed_slice()),
+                // OCEAN_FLOOR has the same predicate as MOTION_BLOCKING, so it stands in when
+                // a writer omitted the latter.
                 motion_blocking: h_compound
                     .get_long_array("MOTION_BLOCKING")
+                    .or_else(|| h_compound.get_long_array("OCEAN_FLOOR"))
                     .map(|a| a.to_vec().into_boxed_slice()),
                 motion_blocking_no_leaves: h_compound
                     .get_long_array("MOTION_BLOCKING_NO_LEAVES")
@@ -403,8 +406,8 @@ impl ChunkData {
         );
         let mut block_ticks = Vec::new();
         if let Some(list) = root_tag
-            .get_list("TileTicks")
-            .or_else(|| root_tag.get_list("block_ticks"))
+            .get_list("block_ticks")
+            .or_else(|| root_tag.get_list("TileTicks"))
         {
             for tag in list {
                 if let pumpkin_nbt::tag::NbtTag::Compound(compound) = tag
@@ -417,8 +420,8 @@ impl ChunkData {
 
         let mut fluid_ticks = Vec::new();
         if let Some(list) = root_tag
-            .get_list("LiquidTicks")
-            .or_else(|| root_tag.get_list("fluid_ticks"))
+            .get_list("fluid_ticks")
+            .or_else(|| root_tag.get_list("LiquidTicks"))
         {
             for tag in list {
                 if let pumpkin_nbt::tag::NbtTag::Compound(compound) = tag
@@ -482,6 +485,7 @@ impl ChunkData {
             blending_data: None,
             inhabited_time: AtomicU64::new(root_tag.get_long("InhabitedTime").unwrap_or(0) as u64),
             custom_data: std::sync::Mutex::new(custom_data),
+            structures: std::sync::Mutex::new(root_tag.get_compound("structures").cloned()),
         })
     }
 
@@ -555,7 +559,10 @@ impl ChunkData {
             heightmaps_compound.put("WORLD_SURFACE", NbtTag::LongArray(arr.to_vec()));
         }
         if let Some(ref arr) = heightmap_lock.motion_blocking {
+            // Vanilla's OCEAN_FLOOR and MOTION_BLOCKING share one predicate, so the arrays are
+            // the same; vanilla still expects both and re-primes whichever is absent.
             heightmaps_compound.put("MOTION_BLOCKING", NbtTag::LongArray(arr.to_vec()));
+            heightmaps_compound.put("OCEAN_FLOOR", NbtTag::LongArray(arr.to_vec()));
         }
         if let Some(ref arr) = heightmap_lock.motion_blocking_no_leaves {
             heightmaps_compound.put("MOTION_BLOCKING_NO_LEAVES", NbtTag::LongArray(arr.to_vec()));
@@ -632,7 +639,9 @@ impl ChunkData {
             tick_comp.put_string("i", tick.value.to_resource_location());
             block_ticks_list.push(NbtTag::Compound(tick_comp));
         }
-        root_compound.put_list("TileTicks", block_ticks_list);
+        // Vanilla 1.18+ names; the pre-1.18 `TileTicks`/`LiquidTicks` names only reach a
+        // reader through the DataFixer, which a current DataVersion skips.
+        root_compound.put_list("block_ticks", block_ticks_list);
 
         let mut fluid_ticks_list = Vec::new();
         for tick in self.fluid_ticks.to_vec() {
@@ -645,7 +654,7 @@ impl ChunkData {
             tick_comp.put_string("i", tick.value.to_resource_location());
             fluid_ticks_list.push(NbtTag::Compound(tick_comp));
         }
-        root_compound.put_list("LiquidTicks", fluid_ticks_list);
+        root_compound.put_list("fluid_ticks", fluid_ticks_list);
 
         let mut block_entities_list = Vec::new();
         for entity_comp in block_entities_nbt {
@@ -658,6 +667,14 @@ impl ChunkData {
             "InhabitedTime",
             self.inhabited_time.load(Ordering::Relaxed) as i64,
         );
+        if let Some(structures) = self
+            .structures
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+        {
+            root_compound.put_compound("structures", structures.clone());
+        }
 
         let custom_data = self
             .custom_data
@@ -1040,6 +1057,68 @@ mod tests {
             chunk.section.get_block_absolute_y(0, -64, 0),
             Some(Block::STONE.default_state.id)
         );
+    }
+
+    #[test]
+    fn written_chunk_uses_vanilla_tick_heightmap_and_structure_tags() {
+        use crate::chunk::ChunkData;
+        use crate::tick::{ScheduledTick, TickPriority};
+        use pumpkin_data::Block;
+        use pumpkin_data::fluid::Fluid;
+        use pumpkin_util::math::position::BlockPos;
+        use pumpkin_util::math::vector2::Vector2;
+
+        let chunk = ChunkData::empty(0, 0);
+        chunk.heightmap.lock().unwrap().motion_blocking = Some(vec![7; 36].into_boxed_slice());
+        chunk.block_ticks.schedule_tick(
+            &ScheduledTick {
+                delay: 2,
+                priority: TickPriority::Normal,
+                position: BlockPos::new(1, 64, 1),
+                value: &Block::STONE,
+            },
+            0,
+        );
+        chunk.fluid_ticks.schedule_tick(
+            &ScheduledTick {
+                delay: 3,
+                priority: TickPriority::Low,
+                position: BlockPos::new(2, 64, 2),
+                value: &Fluid::FLOWING_WATER,
+            },
+            0,
+        );
+        let mut structures = NbtCompound::new();
+        structures.put_int("starts", 1);
+        *chunk.structures.lock().unwrap() = Some(structures.clone());
+
+        let bytes = chunk.to_bytes().expect("chunk serializes");
+        let slice: &[u8] = &bytes;
+        let is_named = slice[..3] == [0x0a, 0x00, 0x00];
+        let mut cursor = std::io::Cursor::new(slice);
+        let mut reader = pumpkin_nbt::deserializer::NbtReadHelperJava::new(&mut cursor);
+        let root_tag = if is_named {
+            pumpkin_nbt::Nbt::read(&mut reader)
+        } else {
+            pumpkin_nbt::Nbt::read_unnamed(&mut reader)
+        }
+        .expect("written chunk parses")
+        .root_tag;
+        // Vanilla only reads `block_ticks`/`fluid_ticks` and both heightmaps.
+        assert!(root_tag.get_list("block_ticks").is_some());
+        assert!(root_tag.get_list("fluid_ticks").is_some());
+        assert!(root_tag.get_list("TileTicks").is_none());
+        assert!(root_tag.get_list("LiquidTicks").is_none());
+        let heightmaps = root_tag.get_compound("Heightmaps").unwrap();
+        assert_eq!(
+            heightmaps.get_long_array("OCEAN_FLOOR"),
+            heightmaps.get_long_array("MOTION_BLOCKING")
+        );
+
+        let parsed = ChunkData::from_bytes(&bytes, Vector2::new(0, 0)).expect("chunk parses");
+        assert_eq!(parsed.block_ticks.to_vec().len(), 1);
+        assert_eq!(parsed.fluid_ticks.to_vec().len(), 1);
+        assert_eq!(*parsed.structures.lock().unwrap(), Some(structures));
     }
 
     #[test]
