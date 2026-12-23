@@ -813,10 +813,28 @@ pub fn value_to_configured_feature(v: &Value) -> TokenStream {
             }
         }
         "minecraft:huge_brown_mushroom" => {
-            quote! { ConfiguredFeature::HugeBrownMushroom(crate::generation::feature::features::huge_brown_mushroom::HugeBrownMushroomFeature {}) }
+            let cap_provider = value_to_block_state_provider(&config["cap_provider"]);
+            let stem_provider = value_to_block_state_provider(&config["stem_provider"]);
+            let foliage_radius = config["foliage_radius"].as_i64().unwrap_or(2) as i32;
+            quote! { ConfiguredFeature::HugeBrownMushroom(crate::generation::feature::features::huge_brown_mushroom::HugeBrownMushroomFeature {
+                config: crate::generation::feature::features::huge_mushroom::HugeMushroomConfiguration {
+                    foliage_radius: #foliage_radius,
+                    cap_provider: #cap_provider,
+                    stem_provider: #stem_provider,
+                },
+            }) }
         }
         "minecraft:huge_red_mushroom" => {
-            quote! { ConfiguredFeature::HugeRedMushroom(crate::generation::feature::features::huge_red_mushroom::HugeRedMushroomFeature {}) }
+            let cap_provider = value_to_block_state_provider(&config["cap_provider"]);
+            let stem_provider = value_to_block_state_provider(&config["stem_provider"]);
+            let foliage_radius = config["foliage_radius"].as_i64().unwrap_or(2) as i32;
+            quote! { ConfiguredFeature::HugeRedMushroom(crate::generation::feature::features::huge_red_mushroom::HugeRedMushroomFeature {
+                config: crate::generation::feature::features::huge_mushroom::HugeMushroomConfiguration {
+                    foliage_radius: #foliage_radius,
+                    cap_provider: #cap_provider,
+                    stem_provider: #stem_provider,
+                },
+            }) }
         }
         "minecraft:vines" => {
             quote! { ConfiguredFeature::Vines(crate::generation::feature::features::vines::VinesFeature) }

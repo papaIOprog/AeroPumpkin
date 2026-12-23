@@ -459,9 +459,15 @@ impl ConfiguredFeature {
                 random,
                 pos,
             ),
-            Self::HugeBrownMushroom(feature) => {
-                feature.generate(chunk, min_y, height, feature_name, random, pos)
-            }
+            Self::HugeBrownMushroom(feature) => feature.generate(
+                chunk,
+                block_registry,
+                min_y,
+                height,
+                feature_name,
+                random,
+                pos,
+            ),
             Self::HugeFungus(feature) => feature.generate(
                 chunk,
                 block_registry,
@@ -471,9 +477,15 @@ impl ConfiguredFeature {
                 random,
                 pos,
             ),
-            Self::HugeRedMushroom(feature) => {
-                feature.generate(chunk, min_y, height, feature_name, random, pos)
-            }
+            Self::HugeRedMushroom(feature) => feature.generate(
+                chunk,
+                block_registry,
+                min_y,
+                height,
+                feature_name,
+                random,
+                pos,
+            ),
             Self::MultifaceGrowth(feature) => {
                 feature.generate(chunk, min_y, height, feature_name, random, pos)
             }

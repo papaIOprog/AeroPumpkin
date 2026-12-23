@@ -25,6 +25,7 @@ pub mod geode;
 pub mod glowstone_blob;
 pub mod huge_brown_mushroom;
 pub mod huge_fungus;
+pub mod huge_mushroom;
 pub mod huge_red_mushroom;
 pub mod ice_spike;
 pub mod iceberg;
