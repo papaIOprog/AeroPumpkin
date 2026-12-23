@@ -135,6 +135,12 @@ pub struct ProtoChunk {
     pub flat_ocean_floor_height_map: [i16; CHUNK_AREA],
     pub flat_motion_blocking_height_map: [i16; CHUNK_AREA],
     pub flat_motion_blocking_no_leaves_height_map: [i16; CHUNK_AREA],
+    /// The `_WG` maps as the carvers step left them. Vanilla stops updating those once the
+    /// features step starts (`ChunkStatus.CARVERS.heightmapsAfter()` is the final set only), so
+    /// structure and feature blocks never move the height that `HeightmapPlacement` and the
+    /// ruined portal's netherrack read. `i16::MIN` until the features step freezes them.
+    frozen_surface_wg: [i16; CHUNK_AREA],
+    frozen_ocean_floor_wg: [i16; CHUNK_AREA],
     structure_starts: FxHashMap<StructureKeys, StructureInstance>,
 
     height: u16,
@@ -237,6 +243,8 @@ impl ProtoChunk {
             flat_ocean_floor_height_map: default_heightmap,
             flat_motion_blocking_height_map: default_heightmap,
             flat_motion_blocking_no_leaves_height_map: default_heightmap,
+            frozen_surface_wg: default_heightmap,
+            frozen_ocean_floor_wg: default_heightmap,
             structure_starts: FxHashMap::default(),
             height,
             bottom_y,
@@ -461,35 +469,52 @@ impl ProtoChunk {
         });
     }
 
-    fn maybe_update_surface_height_map(&mut self, index: usize, y: i16) {
-        let current_height = self.flat_surface_height_map[index];
-        self.flat_surface_height_map[index] = current_height.max(y);
-    }
-
-    fn maybe_update_ocean_floor_height_map(&mut self, index: usize, y: i16) {
-        let current_height = self.flat_ocean_floor_height_map[index];
-        self.flat_ocean_floor_height_map[index] = current_height.max(y);
-    }
-
-    fn maybe_update_motion_blocking_height_map(&mut self, index: usize, y: i16) {
-        let current_height = self.flat_motion_blocking_height_map[index];
-        self.flat_motion_blocking_height_map[index] = current_height.max(y);
-    }
-
-    fn maybe_update_motion_blocking_no_leaves_height_map(&mut self, index: usize, y: i16) {
-        let current_height = self.flat_motion_blocking_no_leaves_height_map[index];
-        self.flat_motion_blocking_no_leaves_height_map[index] = current_height.max(y);
+    /// Vanilla `Heightmap.update(x, y, z, state)`: the map holds the world y of the highest block
+    /// that satisfies `matches`. A matching block at or above the top raises it; a block that
+    /// does not match replaces the top, and the map drops to the next matching block below.
+    #[expect(clippy::too_many_arguments)]
+    fn update_height_map(
+        map: &mut [i16],
+        blocks: &[BlockStateId],
+        bottom: i32,
+        local_x: i32,
+        local_y: i32,
+        local_z: i32,
+        placed: BlockStateId,
+        matches: impl Fn(&'static BlockState, BlockId) -> bool,
+    ) {
+        let index = Self::local_position_to_height_map_index(local_x, local_z);
+        let y = local_y + bottom;
+        if y < map[index] as i32 {
+            return;
+        }
+        if matches(placed.to_state(), BlockId::from_state_id(placed)) {
+            map[index] = y as i16;
+            return;
+        }
+        let mut below = local_y - 1;
+        while below >= 0 {
+            let below_state = blocks
+                .get(Self::local_pos_to_block_index(local_x, below, local_z))
+                .copied()
+                .unwrap_or(BlockStateId::AIR);
+            let block = BlockId::from_state_id(below_state);
+            if matches(below_state.to_state(), block) {
+                map[index] = (below + bottom) as i16;
+                return;
+            }
+            below -= 1;
+        }
+        map[index] = (bottom - 1) as i16;
     }
 
     #[must_use]
     pub const fn get_top_y(&self, heightmap: &HeightMap, x: i32, z: i32) -> i32 {
         match heightmap {
-            HeightMap::WorldSurfaceWg | HeightMap::WorldSurface => {
-                self.top_block_height_exclusive(x, z)
-            }
-            HeightMap::OceanFloorWg | HeightMap::OceanFloor => {
-                self.ocean_floor_height_exclusive(x, z)
-            }
+            HeightMap::WorldSurfaceWg => self.world_surface_wg_height_exclusive(x, z),
+            HeightMap::WorldSurface => self.top_block_height_exclusive(x, z),
+            HeightMap::OceanFloorWg => self.ocean_floor_wg_height_exclusive(x, z),
+            HeightMap::OceanFloor => self.ocean_floor_height_exclusive(x, z),
             HeightMap::MotionBlocking => self.top_motion_blocking_block_height_exclusive(x, z),
             HeightMap::MotionBlockingNoLeaves => {
                 self.top_motion_blocking_block_no_leaves_height_exclusive(x, z)
@@ -501,6 +526,37 @@ impl ProtoChunk {
     pub const fn top_block_height_exclusive(&self, x: i32, z: i32) -> i32 {
         let index = Self::local_position_to_height_map_index(x & 15, z & 15);
         self.flat_surface_height_map[index] as i32 + 1
+    }
+
+    /// Copies the `_WG` maps; runs at the end of the carvers step (again, for chunks that were
+    /// loaded partway, before the features step places anything).
+    pub const fn freeze_worldgen_heightmaps(&mut self) {
+        if self.frozen_surface_wg[0] == i16::MIN {
+            self.frozen_surface_wg = self.flat_surface_height_map;
+            self.frozen_ocean_floor_wg = self.flat_ocean_floor_height_map;
+        }
+    }
+
+    #[must_use]
+    pub const fn world_surface_wg_height_exclusive(&self, x: i32, z: i32) -> i32 {
+        let index = Self::local_position_to_height_map_index(x & 15, z & 15);
+        let top = if self.frozen_surface_wg[0] == i16::MIN {
+            self.flat_surface_height_map[index]
+        } else {
+            self.frozen_surface_wg[index]
+        };
+        top as i32 + 1
+    }
+
+    #[must_use]
+    pub const fn ocean_floor_wg_height_exclusive(&self, x: i32, z: i32) -> i32 {
+        let index = Self::local_position_to_height_map_index(x & 15, z & 15);
+        let top = if self.frozen_ocean_floor_wg[0] == i16::MIN {
+            self.flat_ocean_floor_height_map[index]
+        } else {
+            self.frozen_ocean_floor_wg[index]
+        };
+        top as i32 + 1
     }
 
     #[must_use]
@@ -595,26 +651,6 @@ impl ProtoChunk {
             return;
         }
 
-        if !block_state.is_air() {
-            let index = Self::local_position_to_height_map_index(local_x, local_z);
-            let y = y as i16;
-            self.maybe_update_surface_height_map(index, y);
-            let block = BlockId::from_state_id(block_state.id);
-
-            let blocks_movement = blocks_movement(block_state, block);
-            if blocks_movement {
-                self.maybe_update_ocean_floor_height_map(index, y);
-            }
-            if blocks_movement || block_state.is_liquid() {
-                self.maybe_update_motion_blocking_height_map(index, y);
-                if !block.has_tag(tag::Block::MINECRAFT_LEAVES) {
-                    {
-                        self.maybe_update_motion_blocking_no_leaves_height_map(index, y);
-                    }
-                }
-            }
-        }
-
         let index = Self::local_pos_to_block_index(local_x, local_y, local_z);
         if index >= self.flat_block_map.len() {
             if block_state.id == BlockStateId::AIR {
@@ -625,6 +661,55 @@ impl ProtoChunk {
             return;
         }
         self.flat_block_map[index] = block_state.id;
+
+        // Vanilla `Heightmap.update` for each map: a matching block at or above the top raises
+        // it, and a block that does not match replaces the top, the map drops to the next
+        // matching block below (a carved or emptied surface must not stay the top).
+        let placed = self.get_block_state_raw(local_x, local_y, local_z);
+        let bottom = self.bottom_y() as i32;
+        Self::update_height_map(
+            &mut self.flat_surface_height_map,
+            &self.flat_block_map,
+            bottom,
+            local_x,
+            local_y,
+            local_z,
+            placed,
+            |state, _| !state.is_air(),
+        );
+        Self::update_height_map(
+            &mut self.flat_ocean_floor_height_map,
+            &self.flat_block_map,
+            bottom,
+            local_x,
+            local_y,
+            local_z,
+            placed,
+            blocks_movement,
+        );
+        Self::update_height_map(
+            &mut self.flat_motion_blocking_height_map,
+            &self.flat_block_map,
+            bottom,
+            local_x,
+            local_y,
+            local_z,
+            placed,
+            |state, block| blocks_movement(state, block) || state.is_liquid(),
+        );
+        Self::update_height_map(
+            &mut self.flat_motion_blocking_no_leaves_height_map,
+            &self.flat_block_map,
+            bottom,
+            local_x,
+            local_y,
+            local_z,
+            placed,
+            |state, block| {
+                (blocks_movement(state, block) || state.is_liquid())
+                    && !block.has_tag(tag::Block::MINECRAFT_LEAVES)
+            },
+        );
 
         // Vanilla's setBlock drops the block entity when the position is
         // overwritten with air; without this, a feature overwriting a
@@ -849,6 +934,7 @@ impl ProtoChunk {
     pub fn step_to_carvers(&mut self, generator: &super::generator::VanillaGenerator) {
         debug_assert_eq!(self.stage, StagedChunkEnum::Surface);
         super::carver::carve(self, generator);
+        self.freeze_worldgen_heightmaps();
 
         self.stage = StagedChunkEnum::Carvers;
     }
@@ -1160,6 +1246,7 @@ impl ProtoChunk {
         block_registry: &dyn WorldPortalExt,
         random_config: &GlobalRandomConfig,
     ) {
+        cache.get_center_chunk_mut().freeze_worldgen_heightmaps();
         let (center_x, center_z, min_y, generation_min_y, generation_height) = {
             let chunk = cache.get_center_chunk();
             (
