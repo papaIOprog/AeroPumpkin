@@ -760,11 +760,10 @@ impl ProtoChunk {
     #[inline]
     #[must_use]
     pub fn get_biome_id(&self, x: i32, y: i32, z: i32) -> u8 {
-        let index = self.local_biome_pos_to_biome_index(
-            x & 3,
-            y - biome_coords::from_block(self.bottom_y() as i32),
-            z & 3,
-        );
+        // Vanilla `getSectionIndex` clamps a y above the world to the top section.
+        let biome_y = (y - biome_coords::from_block(self.bottom_y() as i32))
+            .clamp(0, (self.height() >> 2) as i32 - 1);
+        let index = self.local_biome_pos_to_biome_index(x & 3, biome_y, z & 3);
         self.flat_biome_map[index]
     }
 
@@ -1934,7 +1933,8 @@ impl GenerationCache for ProtoChunk {
         self.is_air(local_pos)
     }
     fn get_biome_for_terrain_gen(&self, x: i32, y: i32, z: i32) -> &'static Biome {
-        Self::get_biome(self, x, y, z)
+        let biome_pos = self.get_terrain_gen_biome_pos(x, y, z);
+        Self::get_biome(self, biome_pos.x, biome_pos.y, biome_pos.z)
     }
     fn get_blending_data(
         &self,
