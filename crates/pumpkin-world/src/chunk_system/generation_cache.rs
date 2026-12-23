@@ -491,7 +491,120 @@ impl Cache {
         debug_assert!(dx >= 0 && dy >= 0);
         (dx * self.size + dy) as usize
     }
+}
 
+/// The 3×3 region a piece places through, lent to the generic feature code as a
+/// `GenerationCache` (vanilla hands a `FeaturePoolElement` the `WorldGenRegion`).
+pub struct RegionCache<'a>(pub &'a mut dyn GenerationCache);
+
+impl HeightLimitView for RegionCache<'_> {
+    fn height(&self) -> u16 {
+        self.0.height()
+    }
+
+    fn bottom_y(&self) -> i8 {
+        self.0.bottom_y()
+    }
+}
+
+impl BlockAccessor for RegionCache<'_> {
+    fn get_block(&self, position: &BlockPos) -> &'static Block {
+        self.0.get_block(position)
+    }
+
+    fn get_block_state(&self, position: &BlockPos) -> &'static BlockState {
+        GenerationCache::get_block_state(self.0, &position.0).to_state()
+    }
+
+    fn get_block_state_id(&self, position: &BlockPos) -> BlockStateId {
+        self.0.get_block_state_id(position)
+    }
+
+    fn get_block_and_state(&self, position: &BlockPos) -> (&'static Block, &'static BlockState) {
+        self.0.get_block_and_state(position)
+    }
+}
+
+impl GenerationCache for RegionCache<'_> {
+    fn get_center_chunk_mut(&mut self) -> &mut ProtoChunk {
+        self.0.get_center_chunk_mut()
+    }
+
+    fn get_center_chunk(&self) -> &ProtoChunk {
+        self.0.get_center_chunk()
+    }
+
+    fn get_chunk_mut(&mut self, chunk_x: i32, chunk_z: i32) -> Option<&mut ProtoChunk> {
+        self.0.get_chunk_mut(chunk_x, chunk_z)
+    }
+
+    fn get_chunk(&self, chunk_x: i32, chunk_z: i32) -> Option<&ProtoChunk> {
+        self.0.get_chunk(chunk_x, chunk_z)
+    }
+
+    fn try_get_proto_chunk(&self, chunk_x: i32, chunk_z: i32) -> Option<&ProtoChunk> {
+        self.0.try_get_proto_chunk(chunk_x, chunk_z)
+    }
+
+    fn get_block_state(&self, pos: &Vector3<i32>) -> BlockStateId {
+        GenerationCache::get_block_state(self.0, pos)
+    }
+
+    fn get_fluid_and_fluid_state(&self, pos: &Vector3<i32>) -> (Fluid, FluidState) {
+        self.0.get_fluid_and_fluid_state(pos)
+    }
+
+    fn set_block_state(&mut self, pos: &Vector3<i32>, block_state: &BlockState) {
+        self.0.set_block_state(pos, block_state);
+    }
+
+    fn add_block_entity(&mut self, pos: &Vector3<i32>, nbt: NbtCompound) {
+        self.0.add_block_entity(pos, nbt);
+    }
+
+    fn top_motion_blocking_block_height_exclusive(&self, x: i32, z: i32) -> i32 {
+        self.0.top_motion_blocking_block_height_exclusive(x, z)
+    }
+
+    fn top_motion_blocking_block_no_leaves_height_exclusive(&self, x: i32, z: i32) -> i32 {
+        self.0
+            .top_motion_blocking_block_no_leaves_height_exclusive(x, z)
+    }
+
+    fn get_top_y(&self, heightmap: &HeightMap, x: i32, z: i32) -> i32 {
+        self.0.get_top_y(heightmap, x, z)
+    }
+
+    fn top_block_height_exclusive(&self, x: i32, z: i32) -> i32 {
+        self.0.top_block_height_exclusive(x, z)
+    }
+
+    fn ocean_floor_height_exclusive(&self, x: i32, z: i32) -> i32 {
+        self.0.ocean_floor_height_exclusive(x, z)
+    }
+
+    fn is_air(&self, local_pos: &Vector3<i32>) -> bool {
+        self.0.is_air(local_pos)
+    }
+
+    fn get_biome_for_terrain_gen(&self, x: i32, y: i32, z: i32) -> &'static Biome {
+        self.0.get_biome_for_terrain_gen(x, y, z)
+    }
+
+    fn get_blending_data(
+        &self,
+        chunk_x: i32,
+        chunk_z: i32,
+    ) -> Option<&crate::generation::blender::blending_data::BlendingData> {
+        self.0.get_blending_data(chunk_x, chunk_z)
+    }
+
+    fn get_sea_level(&self) -> i32 {
+        self.0.get_sea_level()
+    }
+}
+
+impl Cache {
     pub fn advance_all(
         &mut self,
         stage: StagedChunkEnum,
