@@ -7616,9 +7616,11 @@ impl WorldPortalExt for WorldPortal {
         block_accessor: &dyn BlockAccessor,
         block_pos: &BlockPos,
     ) -> bool {
+        // Worldgen operates on proto-chunks that are not yet loaded in `self.0`, so pass
+        // `world: None` and let behaviours inspect `block_accessor` instead of live chunks.
         self.0.block_registry.can_place_at(
             None,
-            Some(&self.0),
+            None,
             block_accessor,
             None,
             block,

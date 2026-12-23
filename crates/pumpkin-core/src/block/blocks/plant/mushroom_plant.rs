@@ -36,6 +36,35 @@ impl MushroomPlantBlock {
         state.is_solid_render()
     }
 
+    /// Estimates column sky-light occlusion when worldgen runs before the lighting stage.
+    /// Returns `true` when sky light at `pos` would drop below 13 (`15 - attenuation < 13`).
+    fn is_shaded_in_worldgen(block_accessor: &dyn BlockAccessor, pos: &BlockPos) -> bool {
+        const MAX_SKY_SCAN: i32 = 512;
+        const REQUIRED_ATTENUATION: u32 = 3;
+
+        let mut total_opacity = 0u32;
+        let mut air_count = 0u32;
+        for dy in 1..=MAX_SKY_SCAN {
+            let check_pos = BlockPos::new(pos.0.x, pos.0.y + dy, pos.0.z);
+            let state = block_accessor.get_block_state(&check_pos);
+            if state.id == Block::VOID_AIR.default_state.id {
+                break;
+            }
+            let opacity = u32::from(state.opacity);
+            if opacity > 0 {
+                total_opacity += opacity;
+                // Once sky light drops below 15, every block downward (including air and `pos`)
+                // attenuates by at least 1.
+                if total_opacity + air_count + 1 >= REQUIRED_ATTENUATION {
+                    return true;
+                }
+            } else {
+                air_count += 1;
+            }
+        }
+        false
+    }
+
     pub fn can_survive(
         block_accessor: &dyn BlockAccessor,
         world: Option<&World>,
@@ -43,11 +72,14 @@ impl MushroomPlantBlock {
     ) -> bool {
         let below_pos = pos.down();
         let below_block = block_accessor.get_block(&below_pos);
-        if below_block == &Block::MYCELIUM || below_block == &Block::PODZOL {
+        if below_block.has_tag(&tag::Block::MINECRAFT_MUSHROOM_GROW_BLOCK) {
             return true;
         }
 
-        let is_dark_enough = world.is_none_or(|world| world.get_raw_brightness(pos, 0) < 13);
+        let is_dark_enough = world.map_or_else(
+            || Self::is_shaded_in_worldgen(block_accessor, pos),
+            |world| world.get_raw_brightness(pos, 0) < 13,
+        );
 
         is_dark_enough && Self::may_place_on(block_accessor.get_block_state(&below_pos))
     }
@@ -313,5 +345,85 @@ impl PlantBlockBase for MushroomPlantBlock {
 
     fn can_place_at(&self, block_accessor: &dyn BlockAccessor, block_pos: &BlockPos) -> bool {
         Self::can_survive(block_accessor, None, block_pos)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    struct ColumnAccessor {
+        blocks: HashMap<i32, &'static Block>,
+        max_y: i32,
+    }
+
+    impl BlockAccessor for ColumnAccessor {
+        fn get_block(&self, position: &BlockPos) -> &'static Block {
+            Block::from_state_id(self.get_block_state_id(position))
+        }
+
+        fn get_block_state(&self, position: &BlockPos) -> &'static BlockState {
+            BlockState::from_id(self.get_block_state_id(position))
+        }
+
+        fn get_block_state_id(&self, position: &BlockPos) -> BlockStateId {
+            if position.0.y >= self.max_y {
+                return Block::VOID_AIR.default_state.id;
+            }
+            self.blocks
+                .get(&position.0.y)
+                .map_or(Block::AIR.default_state.id, |b| b.default_state.id)
+        }
+
+        fn get_block_and_state(
+            &self,
+            position: &BlockPos,
+        ) -> (&'static Block, &'static BlockState) {
+            BlockState::from_id_with_block(self.get_block_state_id(position))
+        }
+    }
+
+    #[test]
+    fn worldgen_can_survive_checks_sky_occlusion_and_grow_block_tag() {
+        let pos = BlockPos::new(0, 64, 0);
+
+        let open_sky = ColumnAccessor {
+            blocks: HashMap::from([(63, &Block::DIRT)]),
+            max_y: 320,
+        };
+        assert!(!MushroomPlantBlock::can_survive(&open_sky, None, &pos));
+
+        let under_roof = ColumnAccessor {
+            blocks: HashMap::from([(63, &Block::DIRT), (70, &Block::STONE)]),
+            max_y: 320,
+        };
+        assert!(MushroomPlantBlock::can_survive(&under_roof, None, &pos));
+
+        // Single leaf directly above yields sky light 13 (too bright); 2 blocks up yields 12.
+        let low_leaf = ColumnAccessor {
+            blocks: HashMap::from([(63, &Block::DIRT), (65, &Block::DARK_OAK_LEAVES)]),
+            max_y: 320,
+        };
+        assert!(!MushroomPlantBlock::can_survive(&low_leaf, None, &pos));
+
+        let canopy_leaf = ColumnAccessor {
+            blocks: HashMap::from([(63, &Block::DIRT), (66, &Block::DARK_OAK_LEAVES)]),
+            max_y: 320,
+        };
+        assert!(MushroomPlantBlock::can_survive(&canopy_leaf, None, &pos));
+
+        for grow_block in [
+            &Block::MYCELIUM,
+            &Block::PODZOL,
+            &Block::CRIMSON_NYLIUM,
+            &Block::WARPED_NYLIUM,
+        ] {
+            let on_grow_block = ColumnAccessor {
+                blocks: HashMap::from([(63, grow_block)]),
+                max_y: 320,
+            };
+            assert!(MushroomPlantBlock::can_survive(&on_grow_block, None, &pos));
+        }
     }
 }
