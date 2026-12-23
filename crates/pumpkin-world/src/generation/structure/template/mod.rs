@@ -35,7 +35,7 @@ use pumpkin_data::Mirror;
 use pumpkin_data::Rotation;
 use pumpkin_nbt::{compound::NbtCompound, tag::NbtTag};
 use pumpkin_util::math::vector3::Vector3;
-use pumpkin_util::random::{RandomImpl, hash_block_pos, legacy_rand::LegacyRand};
+use pumpkin_util::random::{RandomGenerator, RandomImpl, hash_block_pos, legacy_rand::LegacyRand};
 
 use crate::ProtoChunk;
 
@@ -72,6 +72,71 @@ pub trait BlockPlacer {
         None
     }
 }
+
+/// `BlockPlacer` over the 3×3 generation region, the way vanilla's `WorldGenRegion` lets a
+/// structure piece write into the neighbouring chunks.
+pub struct RegionPlacer<'a>(pub &'a mut dyn crate::generation::proto_chunk::GenerationCache);
+
+impl BlockPlacer for RegionPlacer<'_> {
+    fn get_block_state(&self, pos: &Vector3<i32>) -> BlockStateId {
+        crate::generation::proto_chunk::GenerationCache::get_block_state(self.0, pos)
+    }
+
+    fn set_block_state(&mut self, pos: &Vector3<i32>, state: &BlockState) {
+        crate::generation::proto_chunk::GenerationCache::set_block_state(self.0, pos, state);
+    }
+
+    fn add_block_entity(&mut self, nbt: NbtCompound) {
+        let pos = Vector3::new(
+            nbt.get_int("x").unwrap_or(0),
+            nbt.get_int("y").unwrap_or(0),
+            nbt.get_int("z").unwrap_or(0),
+        );
+        self.0.add_block_entity(&pos, nbt);
+    }
+
+    fn heightmap_height(&self, heightmap: processor::HeightmapType, x: i32, z: i32) -> Option<i32> {
+        let map = match heightmap {
+            processor::HeightmapType::WorldSurfaceWg => pumpkin_util::HeightMap::WorldSurfaceWg,
+            processor::HeightmapType::WorldSurface => pumpkin_util::HeightMap::WorldSurface,
+            processor::HeightmapType::OceanFloorWg => pumpkin_util::HeightMap::OceanFloorWg,
+            processor::HeightmapType::OceanFloor => pumpkin_util::HeightMap::OceanFloor,
+            processor::HeightmapType::MotionBlocking => pumpkin_util::HeightMap::MotionBlocking,
+            processor::HeightmapType::MotionBlockingNoLeaves => {
+                pumpkin_util::HeightMap::MotionBlockingNoLeaves
+            }
+        };
+        self.0.get_chunk(x >> 4, z >> 4)?;
+        Some(self.0.get_top_y(&map, x, z) - 1)
+    }
+}
+
+/// Vanilla block entities that are `RandomizableContainer`: the template's random draws their
+/// `LootTableSeed` as they are placed.
+const RANDOMIZABLE_CONTAINERS: &[&str] = &[
+    "chest",
+    "trapped_chest",
+    "barrel",
+    "dispenser",
+    "dropper",
+    "crafter",
+    "white_shulker_box",
+    "orange_shulker_box",
+    "magenta_shulker_box",
+    "light_blue_shulker_box",
+    "yellow_shulker_box",
+    "lime_shulker_box",
+    "pink_shulker_box",
+    "gray_shulker_box",
+    "light_gray_shulker_box",
+    "cyan_shulker_box",
+    "purple_shulker_box",
+    "blue_shulker_box",
+    "brown_shulker_box",
+    "green_shulker_box",
+    "red_shulker_box",
+    "black_shulker_box",
+];
 
 /// Places a template at a world origin with an un-rotated XZ offset.
 ///
@@ -110,6 +175,7 @@ pub fn place_template(
         false,
         None,
         None,
+        None,
     );
 }
 
@@ -138,8 +204,9 @@ fn shuffle_from_end(order: &mut [usize], rng: &mut impl RandomImpl) {
 /// The processor chain runs over every block first (`processBlockInfos`), then each
 /// `CappedProcessor` applies its delegate to a random subset (`finalizeProcessing`), then the
 /// blocks are written. `pivot` is the structure start that position predicates measure distances
-/// from (the `postProcess` pivot); `level_seed` seeds `CappedProcessor`'s random. Both are `None`
-/// outside world generation.
+/// from (the `postProcess` pivot); `level_seed` seeds `CappedProcessor`'s random. `piece_random`
+/// is the placing structure's random, which draws one `LootTableSeed` per randomizable container
+/// in placement order. All three are `None` outside world generation.
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub fn place_template_with_options(
     placer: &mut impl BlockPlacer,
@@ -156,6 +223,7 @@ pub fn place_template_with_options(
     keep_jigsaws: bool,
     pivot: Option<Vector3<i32>>,
     level_seed: Option<i64>,
+    mut piece_random: Option<&mut RandomGenerator>,
 ) {
     let (rotated_ox, rotated_oz) = rotation.rotate_offset(offset.0, offset.1);
     let world_x = origin.x + rotated_ox;
@@ -241,31 +309,28 @@ pub fn place_template_with_options(
         for processor in processors {
             // `CappedProcessor` passes through here; it acts in phase 2.
             if !matches!(processor, StructureProcessor::Capped { .. }) {
-                let mut out_nbt = raw_nbt.clone();
                 let mut context = processor::ProcessorContext {
                     structure_start: pivot,
                     capped_limits: Vec::new(),
                     capped_counts: Vec::new(),
                 };
-                let mut capped_idx = 0;
                 let mut rng = LegacyRand::from_seed(hash_block_pos(wx, wy, wz) as u64);
-                match processor.process_with_context(
-                    placer,
-                    world_pos,
-                    raw_state,
-                    &mut out_nbt,
-                    &mut context,
-                    &mut capped_idx,
-                    &mut rng,
-                ) {
-                    None => {
-                        alive = false;
-                        break;
-                    }
-                    Some(processed) => {
-                        current_state = processed;
-                        current_nbt = out_nbt;
-                    }
+                // Every processor sees the raw entry and the block as the chain left it.
+                if processor
+                    .process_block(
+                        placer,
+                        world_pos,
+                        raw_state,
+                        &raw_nbt,
+                        &mut current_state,
+                        &mut current_nbt,
+                        &mut context,
+                        &mut rng,
+                    )
+                    .is_none()
+                {
+                    alive = false;
+                    break;
                 }
             }
         }
@@ -299,37 +364,45 @@ pub fn place_template_with_options(
                 let mut order: Vec<usize> = (0..pending.len()).collect();
                 shuffle_from_end(&mut order, &mut random);
                 let mut count = 0;
+                let mut removed = Vec::new();
                 for i in order {
                     if count >= cap {
                         break;
                     }
                     let entry = &mut pending[i];
-                    let mut out_nbt = entry.raw_nbt.clone();
                     let mut context = processor::ProcessorContext {
                         structure_start: pivot,
                         capped_limits: Vec::new(),
                         capped_counts: Vec::new(),
                     };
-                    let mut inner_idx = 0;
                     let mut rng = LegacyRand::from_seed(hash_block_pos(
                         entry.world_pos.x,
                         entry.world_pos.y,
                         entry.world_pos.z,
                     ) as u64);
-                    if let Some(processed) = delegate.process_with_context(
-                        placer,
-                        entry.world_pos,
-                        entry.raw_state,
-                        &mut out_nbt,
-                        &mut context,
-                        &mut inner_idx,
-                        &mut rng,
-                    ) && (processed.id != entry.state.id || out_nbt != entry.nbt)
-                    {
+                    let before = (entry.state.id, entry.nbt.clone());
+                    let kept = delegate
+                        .process_block(
+                            placer,
+                            entry.world_pos,
+                            entry.raw_state,
+                            &entry.raw_nbt,
+                            &mut entry.state,
+                            &mut entry.nbt,
+                            &mut context,
+                            &mut rng,
+                        )
+                        .is_some();
+                    // Vanilla counts every block the delegate changed or dropped towards the cap.
+                    if !kept || entry.state.id != before.0 || entry.nbt != before.1 {
                         count += 1;
-                        entry.state = processed;
-                        entry.nbt = out_nbt;
+                        if !kept {
+                            removed.push(i);
+                        }
                     }
+                }
+                for i in removed.into_iter().rev() {
+                    pending.remove(i);
                 }
             }
         }
@@ -385,14 +458,22 @@ pub fn place_template_with_options(
                 }
             }
 
-            if placed_nbt.get_string("LootTable").is_some()
-                && placed_nbt.get_long("LootTableSeed").is_none()
-            {
-                let mut random =
-                    LegacyRand::from_seed(
-                        hash_block_pos(world_pos.x, world_pos.y, world_pos.z) as u64
-                    );
-                placed_nbt.put_long("LootTableSeed", random.next_i64());
+            let container = final_block
+                .name
+                .strip_prefix("minecraft:")
+                .unwrap_or(final_block.name);
+            if RANDOMIZABLE_CONTAINERS.contains(&container) {
+                if let Some(random) = piece_random.as_deref_mut() {
+                    placed_nbt.put_long("LootTableSeed", random.next_i64());
+                } else if placed_nbt.get_string("LootTable").is_some()
+                    && placed_nbt.get_long("LootTableSeed").is_none()
+                {
+                    let mut random =
+                        LegacyRand::from_seed(
+                            hash_block_pos(world_pos.x, world_pos.y, world_pos.z) as u64,
+                        );
+                    placed_nbt.put_long("LootTableSeed", random.next_i64());
+                }
             }
 
             placer.add_block_entity(placed_nbt);

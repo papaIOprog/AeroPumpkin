@@ -384,67 +384,77 @@ impl StructureProcessor {
         world_pos: Vector3<i32>,
         state: &'static BlockState,
     ) -> Option<&'static BlockState> {
+        let mut current = state;
         let mut nbt = None;
         let mut context = ProcessorContext::default();
-        let mut capped_idx = 0;
         let mut rng =
             LegacyRand::from_seed(hash_block_pos(world_pos.x, world_pos.y, world_pos.z) as u64);
-        self.process_with_context(
+        self.process_block(
             placer,
             world_pos,
             state,
+            &None,
+            &mut current,
             &mut nbt,
             &mut context,
-            &mut capped_idx,
             &mut rng,
         )
+        .map(|()| current)
     }
 
     #[must_use]
     #[expect(clippy::too_many_arguments)]
-    pub fn process_with_context(
+    /// Vanilla `StructureProcessor.processBlock`: `raw_state`/`raw_nbt` are the palette entry,
+    /// `state`/`nbt` the block as the previous processors left it. `None` drops the block.
+    pub fn process_block(
         &self,
         placer: &impl BlockPlacer,
         world_pos: Vector3<i32>,
-        state: &'static BlockState,
+        raw_state: &'static BlockState,
+        raw_nbt: &Option<NbtCompound>,
+        state: &mut &'static BlockState,
         nbt: &mut Option<NbtCompound>,
         context: &mut ProcessorContext,
-        capped_idx: &mut usize,
         rng: &mut impl RandomImpl,
-    ) -> Option<&'static BlockState> {
+    ) -> Option<()> {
         match self {
-            Self::Rule(rules) => Some(process_rules(rules, placer, world_pos, state, nbt, context)),
+            Self::Rule(rules) => {
+                // The input predicate reads the raw entry; the modifier starts from the raw nbt.
+                let mut out_nbt = raw_nbt.clone();
+                if let Some(processed) =
+                    process_rules(rules, placer, world_pos, raw_state, &mut out_nbt, context)
+                {
+                    *state = processed;
+                    *nbt = out_nbt;
+                }
+            }
             Self::BlockRot {
                 integrity,
                 rottable_blocks,
             } => {
-                let input_block = state.id.to_block_id();
                 if let Some(rottable) = rottable_blocks
-                    && !rottable.matches(input_block)
+                    && !rottable.matches(raw_state.id.to_block_id())
                 {
-                    return Some(state);
+                    return Some(());
                 }
-                (rng.next_f32() <= *integrity).then_some(state)
+                return (rng.next_f32() <= *integrity).then_some(());
             }
-            Self::BlockAge { mossiness } => Some(process_block_age(state, *mossiness, rng)),
+            Self::BlockAge { mossiness } => *state = process_block_age(state, *mossiness, rng),
             Self::BlockIgnore(ignored_blocks) => {
                 if ignored_blocks.iter().any(|ignored| ignored.matches(state)) {
-                    None
-                } else {
-                    Some(state)
+                    return None;
                 }
             }
-            // Gravity moves blocks, so `place_template_with_options` applies it after the chain.
-            Self::Nop | Self::Gravity { .. } => Some(state),
+            // Gravity moves blocks, so `place_template_with_options` applies it after the chain;
+            // Capped acts in `finalizeProcessing`.
+            Self::Nop | Self::Gravity { .. } | Self::Capped { .. } => {}
             Self::ProtectedBlocks(tag) => {
                 let world_state_id = placer.get_block_state(&world_pos);
                 if check_block_has_tag(world_state_id.to_block_id(), tag) {
-                    None
-                } else {
-                    Some(state)
+                    return None;
                 }
             }
-            Self::BlackstoneReplace => Some(process_blackstone_replace(state)),
+            Self::BlackstoneReplace => *state = process_blackstone_replace(state),
             Self::JigsawReplacement => {
                 if state.id.to_block_id() == BlockId::JIGSAW {
                     let final_state_str = nbt
@@ -454,44 +464,18 @@ impl StructureProcessor {
                     *nbt = None;
                     let final_str = final_state_str.as_deref().unwrap_or("minecraft:air");
                     let palette_entry = PaletteEntry::from_string(final_str);
-                    BlockStateResolver::resolve_simple(&palette_entry)
-                        .or(Some(Block::AIR.default_state))
-                } else {
-                    Some(state)
+                    *state = BlockStateResolver::resolve_simple(&palette_entry)
+                        .unwrap_or(Block::AIR.default_state);
                 }
             }
             Self::LavaSubmergedBlock => {
                 let world_state_id = placer.get_block_state(&world_pos);
-                if world_state_id.to_block_id() == BlockId::LAVA && !state.is_solid_render() {
-                    return None;
-                }
-                Some(state)
-            }
-            Self::Capped { delegate, .. } => {
-                let idx = *capped_idx;
-                *capped_idx += 1;
-                if idx < context.capped_limits.len() {
-                    let limit = context.capped_limits[idx];
-                    let count = context.capped_counts[idx];
-                    if count < limit {
-                        let prev_state = state;
-                        let prev_nbt = nbt.clone();
-                        let res = delegate.process_with_context(
-                            placer, world_pos, state, nbt, context, capped_idx, rng,
-                        );
-                        if res != Some(prev_state) || *nbt != prev_nbt {
-                            context.capped_counts[idx] += 1;
-                        }
-                        return res;
-                    }
-                    Some(state)
-                } else {
-                    delegate.process_with_context(
-                        placer, world_pos, state, nbt, context, capped_idx, rng,
-                    )
+                if world_state_id.to_block_id() == BlockId::LAVA && !state.is_full_cube() {
+                    *state = Block::LAVA.default_state;
                 }
             }
         }
+        Some(())
     }
 }
 
@@ -504,7 +488,7 @@ fn process_rules(
     state: &'static BlockState,
     nbt: &mut Option<NbtCompound>,
     context: &ProcessorContext,
-) -> &'static BlockState {
+) -> Option<&'static BlockState> {
     let mut rule_rng =
         LegacyRand::from_seed(hash_block_pos(world_pos.x, world_pos.y, world_pos.z) as u64);
     let world_state = BlockState::from_id(placer.get_block_state(&world_pos));
@@ -519,10 +503,10 @@ fn process_rules(
             if let Some(modifier) = &rule.block_entity_modifier {
                 modifier.apply(nbt, world_pos, &mut rule_rng);
             }
-            return rule.output_state;
+            return Some(rule.output_state);
         }
     }
-    state
+    None
 }
 
 fn replace_preserving_properties(

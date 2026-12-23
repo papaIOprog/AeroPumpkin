@@ -82,6 +82,26 @@ pub trait StructurePieceBase: Send + Sync {
         self.place(chunk, block_registry, random, seed, chunk_box);
     }
 
+    /// Vanilla `postProcess` runs with the 3×3 region behind it. Pieces that write outside
+    /// their own chunk the way `WorldGenRegion` allows override this; the default places into
+    /// the centre chunk only.
+    fn place_in_region(
+        &mut self,
+        cache: &mut dyn crate::generation::proto_chunk::GenerationCache,
+        block_registry: &dyn WorldPortalExt,
+        random: &mut RandomGenerator,
+        seed: i64,
+        chunk_box: &BlockBox,
+        pivot: Option<Vector3<i32>>,
+    ) {
+        let chunk = cache.get_center_chunk_mut();
+        if let Some(pivot) = pivot {
+            self.place_with_pivot(chunk, block_registry, random, seed, chunk_box, pivot);
+        } else {
+            self.place(chunk, block_registry, random, seed, chunk_box);
+        }
+    }
+
     #[expect(clippy::too_many_arguments)]
     fn fill_openings(
         &self,
@@ -860,11 +880,12 @@ impl StructurePiecesCollector {
     /// Iterates over all pieces and generates them if they intersect the current chunk.
     pub fn generate_in_chunk(
         &mut self,
-        chunk: &mut ProtoChunk,
+        cache: &mut dyn crate::generation::proto_chunk::GenerationCache,
         block_registry: &dyn WorldPortalExt,
         random: &mut RandomGenerator,
         seed: i64,
     ) {
+        let chunk = cache.get_center_chunk();
         let chunk_x = start_block_x(chunk.x);
         let chunk_z = start_block_z(chunk.z);
         // Vanilla `getWritableArea`: the world's bottom and top block layers stay untouched.
@@ -889,11 +910,7 @@ impl StructurePiecesCollector {
         });
         for piece in &mut self.pieces {
             if piece.bounding_box().intersects(&chunk_box) {
-                if let Some(pivot) = pivot {
-                    piece.place_with_pivot(chunk, block_registry, random, seed, &chunk_box, pivot);
-                } else {
-                    piece.place(chunk, block_registry, random, seed, &chunk_box);
-                }
+                piece.place_in_region(cache, block_registry, random, seed, &chunk_box, pivot);
             }
         }
     }

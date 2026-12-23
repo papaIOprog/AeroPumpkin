@@ -168,7 +168,7 @@ impl StructurePieceBase for NetherFossilPiece {
         &mut self,
         chunk: &mut ProtoChunk,
         _block_registry: &dyn WorldPortalExt,
-        _random: &mut RandomGenerator,
+        random: &mut RandomGenerator,
         seed: i64,
         chunk_box: &BlockBox,
     ) {
@@ -189,6 +189,7 @@ impl StructurePieceBase for NetherFossilPiece {
             false,
             None,
             Some(seed),
+            Some(random),
         );
         // 1.21.1 nether fossils place only the bone block fossil; the dried
         // ghast is 1.21.4 content.

@@ -233,26 +233,31 @@ impl IglooPiece {
                 continue;
             };
 
-            let mut processed_state = Some(state);
-            let mut capped_idx = 0;
+            let mut final_state = state;
+            let raw_nbt = block_entity_nbt.clone();
+            let mut alive = true;
             for processor in self.place_settings.get_processors() {
-                let Some(current_state) = processed_state else {
+                if processor
+                    .process_block(
+                        chunk,
+                        world_pos,
+                        state,
+                        &raw_nbt,
+                        &mut final_state,
+                        &mut block_entity_nbt,
+                        &mut context,
+                        &mut context_rng,
+                    )
+                    .is_none()
+                {
+                    alive = false;
                     break;
-                };
-                processed_state = processor.process_with_context(
-                    chunk,
-                    world_pos,
-                    current_state,
-                    &mut block_entity_nbt,
-                    &mut context,
-                    &mut capped_idx,
-                    &mut context_rng,
-                );
+                }
             }
 
-            let Some(final_state) = processed_state else {
+            if !alive {
                 continue;
-            };
+            }
 
             chunk.set_block_state(world_pos.x, world_pos.y, world_pos.z, final_state);
 

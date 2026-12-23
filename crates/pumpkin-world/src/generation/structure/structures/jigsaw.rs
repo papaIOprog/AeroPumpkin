@@ -872,6 +872,7 @@ impl StructurePieceBase for PoolElementStructurePiece {
                     false,
                     Some(pivot),
                     Some(seed),
+                    Some(&mut *random),
                 );
                 // Entities still use the within-bounds rotation, which needs the corner shift.
                 let corner = self.rotation.rotate_offset(
@@ -960,6 +961,7 @@ pub fn place_pool_element_templates(
                 keep_jigsaws,
                 pivot,
                 level_seed,
+                None,
             );
         });
 }

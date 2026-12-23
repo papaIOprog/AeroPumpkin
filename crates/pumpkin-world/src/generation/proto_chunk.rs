@@ -1,5 +1,5 @@
 use crate::generation::structure::placement::GlobalStructureCache;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use pumpkin_data::block_properties::is_air;
 use pumpkin_data::chunk::DoublePerlinNoiseParameters;
@@ -181,6 +181,29 @@ impl TerrainCache {
         }
     }
 }
+
+/// Every registered structure per decoration step, in id order. The index of a structure
+/// in its step's list is what `setFeatureSeed` numbers it by, and vanilla counts the whole
+/// list whether or not the chunk holds a start for each.
+static STRUCTURES_PER_STEP: LazyLock<Vec<Vec<StructureKeys>>> = LazyLock::new(|| {
+    let mut keys: Vec<StructureKeys> = StructureSet::ALL
+        .iter()
+        .flat_map(|set| set.structures.iter().map(|entry| entry.structure))
+        .collect();
+    keys.sort_unstable_by(|a, b| a.to_name().cmp(b.to_name()));
+    keys.dedup();
+    let steps = keys
+        .iter()
+        .map(|key| Structure::get(key).step.ordinal())
+        .max()
+        .unwrap_or(0)
+        + 1;
+    let mut per_step = vec![Vec::new(); steps];
+    for key in keys {
+        per_step[Structure::get(&key).step.ordinal()].push(key);
+    }
+    per_step
+});
 
 impl ProtoChunk {
     #[must_use]
@@ -1319,8 +1342,8 @@ impl ProtoChunk {
         population_seed: u64,
         world_seed: i64,
     ) {
-        // Vanilla numbers the structures of a step in registry (id) order and seeds each with
-        // its own `setFeatureSeed(decorationSeed, indexInStep, step)`.
+        // Vanilla places the structures of a step in registry (id) order and seeds each with
+        // `setFeatureSeed(decorationSeed, indexInStep, step)`.
         let mut tasks: Vec<(
             StructureKeys,
             Arc<
@@ -1401,15 +1424,18 @@ impl ProtoChunk {
 
         tasks.sort_by_key(|(key, _)| key.to_name());
 
-        let chunk = cache.get_center_chunk_mut();
-        for (index_in_step, (_, collector_arc)) in tasks.iter().enumerate() {
+        for (key, collector_arc) in &tasks {
+            let index_in_step = STRUCTURES_PER_STEP[step]
+                .iter()
+                .position(|registered| registered == key)
+                .unwrap_or(0);
             let decorator_seed =
                 get_decorator_seed(population_seed, index_in_step as u64, step as u64);
             let mut random = RandomGenerator::Worldgen(WorldgenRandom::from_seed(decorator_seed));
             let mut collector = collector_arc
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            collector.generate_in_chunk(chunk, block_registry, &mut random, world_seed);
+            collector.generate_in_chunk(cache, block_registry, &mut random, world_seed);
         }
     }
 
