@@ -276,10 +276,25 @@ impl StructurePieceBase for ShipwreckPiece {
             };
 
             let template_size = self.template.size;
-            let base_size = template_size.x * template_size.z;
 
-            let (mean, min_y) = if base_size == 0 {
-                // Vanilla `level.getHeight` is the top block's y; the stored map holds the first free y.
+            // Vanilla `level.getHeight` is the top block's y; the stored map holds the first free
+            // y. Vanilla averages every footprint column through the region; only this chunk's
+            // columns are readable here, and a chunk box covers the piece's first column anyway.
+            let mut min_y = i32::MAX;
+            let mut total = 0;
+            let mut columns = 0;
+            for x in self.template_position.x..self.template_position.x + template_size.x {
+                for z in self.template_position.z..self.template_position.z + template_size.z {
+                    let column = Vector3::new(x, self.template_position.y, z);
+                    if chunk_box.contains_pos(&column) {
+                        let h = chunk.get_top_y(&heightmap_type, x, z) - 1;
+                        total += h;
+                        min_y = min_y.min(h);
+                        columns += 1;
+                    }
+                }
+            }
+            let (mean, min_y) = if columns == 0 {
                 let h = chunk.get_top_y(
                     &heightmap_type,
                     self.template_position.x,
@@ -287,16 +302,7 @@ impl StructurePieceBase for ShipwreckPiece {
                 ) - 1;
                 (h, h)
             } else {
-                let mut min_y = i32::MAX;
-                let mut total = 0;
-                for x in self.template_position.x..self.template_position.x + template_size.x {
-                    for z in self.template_position.z..self.template_position.z + template_size.z {
-                        let h = chunk.get_top_y(&heightmap_type, x, z) - 1;
-                        total += h;
-                        min_y = min_y.min(h);
-                    }
-                }
-                (total / base_size, min_y)
+                (total / columns, min_y)
             };
 
             let target_y = if self.is_beached {

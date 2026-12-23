@@ -3,7 +3,7 @@ use std::sync::Arc;
 use pumpkin_data::{Block, BlockDirection, Mirror, Rotation};
 use pumpkin_util::{
     math::{block_box::BlockBox, position::BlockPos, vector3::Vector3},
-    random::{RandomGenerator, RandomImpl, hash_block_pos, legacy_rand::LegacyRand},
+    random::{RandomGenerator, RandomImpl},
 };
 
 use crate::{
@@ -17,8 +17,8 @@ use crate::{
                 StructurePiecesCollector, StructurePosition, WorldPortalExt,
             },
             template::{
-                BlockStateResolver, StructurePlaceSettings, StructureTemplate, get_template,
-                processor::{IgnoredBlock, ProcessorContext, StructureProcessor},
+                StructurePlaceSettings, StructureTemplate, get_template,
+                processor::{IgnoredBlock, StructureProcessor},
             },
         },
     },
@@ -152,65 +152,6 @@ impl NetherFossilPiece {
             template_position,
         }
     }
-
-    fn place_blocks(&self, chunk: &mut ProtoChunk, chunk_box: &BlockBox) {
-        let rotation = self.place_settings.get_rotation();
-        let mirror = self.place_settings.get_mirror();
-        let pivot = self.place_settings.get_rotation_pivot();
-
-        let mut context_rng = LegacyRand::from_seed(hash_block_pos(
-            self.template_position.x,
-            self.template_position.y,
-            self.template_position.z,
-        ) as u64);
-        let mut context = ProcessorContext::new(
-            self.template_position,
-            self.place_settings.get_processors(),
-            &mut context_rng,
-        );
-
-        for block in &self.template.blocks {
-            let palette_entry = &self.template.palette[block.state as usize];
-
-            let mut block_entity_nbt = block.nbt.clone();
-            let placed_entry = palette_entry.clone();
-
-            let Some(state) = BlockStateResolver::resolve(&placed_entry, rotation, mirror) else {
-                continue;
-            };
-
-            let local_pos =
-                StructureTemplate::transform_block_pos(block.pos, mirror, rotation, pivot);
-            let world_pos = self.template_position + local_pos;
-
-            if !chunk_box.contains_pos(&world_pos) {
-                continue;
-            }
-
-            let mut processed_state = Some(state);
-            let mut capped_idx = 0;
-            for processor in self.place_settings.get_processors() {
-                let Some(current_state) = processed_state else {
-                    break;
-                };
-                processed_state = processor.process_with_context(
-                    chunk,
-                    world_pos,
-                    current_state,
-                    &mut block_entity_nbt,
-                    &mut context,
-                    &mut capped_idx,
-                    &mut context_rng,
-                );
-            }
-
-            let Some(final_state) = processed_state else {
-                continue;
-            };
-
-            chunk.set_block_state(world_pos.x, world_pos.y, world_pos.z, final_state);
-        }
-    }
 }
 
 impl StructurePieceBase for NetherFossilPiece {
@@ -228,14 +169,27 @@ impl StructurePieceBase for NetherFossilPiece {
         chunk: &mut ProtoChunk,
         _block_registry: &dyn WorldPortalExt,
         _random: &mut RandomGenerator,
-        _seed: i64,
+        seed: i64,
         chunk_box: &BlockBox,
     ) {
-        let fossil_bb = self.piece.bounding_box;
-        let mut enlarged_box = *chunk_box;
-        enlarged_box.encompass(&fossil_bb);
-
-        self.place_blocks(chunk, &enlarged_box);
+        // Vanilla writes the whole template from the chunk holding the box centre; Pumpkin writes
+        // per chunk, clipped to the chunk box so nothing wraps around the chunk edge.
+        crate::generation::structure::template::place_template_with_options(
+            chunk,
+            &self.template,
+            self.template_position,
+            (0, 0),
+            self.place_settings.get_rotation(),
+            self.place_settings.get_mirror(),
+            self.place_settings.get_rotation_pivot(),
+            false,
+            true,
+            self.place_settings.get_processors(),
+            Some(chunk_box),
+            false,
+            None,
+            Some(seed),
+        );
         // 1.21.1 nether fossils place only the bone block fossil; the dried
         // ghast is 1.21.4 content.
     }
