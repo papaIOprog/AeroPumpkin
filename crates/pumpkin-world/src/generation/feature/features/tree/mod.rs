@@ -25,6 +25,7 @@ pub struct TreeFeature {
     pub foliage_placer: FoliagePlacer,
     pub minimum_size: FeatureSize,
     pub ignore_vines: bool,
+    pub force_dirt: bool,
     pub decorators: Vec<TreeDecorator>,
     pub below_trunk_provider: BlockStateProvider,
     pub root_placer: Option<RootPlacer>,
@@ -44,27 +45,39 @@ impl TreeFeature {
         random: &mut RandomGenerator,
         pos: BlockPos,
     ) -> bool {
-        let (log_positions, root_positions, foliage_positions) =
+        let (mut log_positions, mut root_positions, mut foliage_positions) =
             self.generate_main(block_registry, chunk, random, pos);
 
         if log_positions.is_empty() && foliage_positions.is_empty() {
             return false;
         }
 
-        for decorator in &self.decorators {
-            decorator.generate(
-                chunk,
-                block_registry,
-                random,
-                &root_positions,
-                &log_positions,
-                &foliage_positions,
-            );
+        if !self.decorators.is_empty() {
+            // Vanilla `TreeDecorator.Context` deduplicates each position set and sorts by Y.
+            Self::dedup_and_sort_by_y(&mut log_positions);
+            Self::dedup_and_sort_by_y(&mut root_positions);
+            Self::dedup_and_sort_by_y(&mut foliage_positions);
+            for decorator in &self.decorators {
+                decorator.generate(
+                    chunk,
+                    block_registry,
+                    random,
+                    &root_positions,
+                    &log_positions,
+                    &foliage_positions,
+                );
+            }
         }
 
         Self::update_leaves(chunk, &log_positions, &root_positions, &foliage_positions);
 
         true
+    }
+
+    fn dedup_and_sort_by_y(positions: &mut Vec<BlockPos>) {
+        let mut seen = std::collections::HashSet::with_capacity(positions.len());
+        positions.retain(|pos| seen.insert(*pos));
+        positions.sort_by_key(|pos| pos.0.y);
     }
 
     pub fn update_leaves<T: GenerationCache>(
@@ -203,18 +216,35 @@ impl TreeFeature {
         random: &mut RandomGenerator,
         pos: BlockPos,
     ) -> (Vec<BlockPos>, Vec<BlockPos>, Vec<BlockPos>) {
+        // Vanilla `TreeFeature.doPlace`: draw height, foliage height, foliage radius, and root
+        // trunk offset in this exact order before the bounds and free-space checks.
         let height = self.trunk_placer.get_height(random);
+        let foliage_height = self
+            .foliage_placer
+            .r#type
+            .get_random_height(random, height as i32);
+        let base_height = height as i32 - foliage_height;
+        let foliage_radius = self.foliage_placer.get_random_radius(random, base_height);
 
         let trunk_start = self
             .root_placer
             .as_ref()
             .map_or(pos, |placer| placer.trunk_offset(pos, random));
 
-        let clipped_height = self.minimum_size.min_clipped_height;
-        let top = self.get_top(height, chunk, trunk_start);
-        if top < height && top < clipped_height.map_or(u32::MAX, |h| h as u32) {
+        let min_build_y = i32::from(chunk.bottom_y());
+        let max_build_y = min_build_y + i32::from(chunk.height());
+        let tree_min_y = pos.0.y.min(trunk_start.0.y);
+        let tree_max_y = pos.0.y.max(trunk_start.0.y) + height as i32 + 1;
+        if tree_min_y < min_build_y + 1 || tree_max_y > max_build_y {
             return (vec![], vec![], vec![]);
         }
+
+        let clipped_height = self.minimum_size.min_clipped_height;
+        let top = self.get_top(height, chunk, trunk_start);
+        if top < height as i32 && clipped_height.is_none_or(|h| top < i32::from(h)) {
+            return (vec![], vec![], vec![]);
+        }
+        let top = top.max(0) as u32;
 
         let root_positions = if let Some(placer) = &self.root_placer {
             match placer.generate(chunk, block_registry, random, pos, trunk_start) {
@@ -225,8 +255,6 @@ impl TreeFeature {
             Vec::new()
         };
 
-        let trunk_state = self.trunk_provider.get(random, pos, chunk, block_registry);
-
         let (nodes, logs) = self.trunk_placer.generate(
             block_registry,
             top,
@@ -234,49 +262,42 @@ impl TreeFeature {
             chunk,
             random,
             &self.below_trunk_provider,
-            trunk_state,
+            &self.trunk_provider,
+            self.force_dirt,
         );
 
-        let foliage_height = self
-            .foliage_placer
-            .r#type
-            .get_random_height(random, height as i32);
-        let base_height = height as i32 - foliage_height;
-        let foliage_radius = self.foliage_placer.get_random_radius(random, base_height);
-        let foliage_state = self
-            .foliage_provider
-            .get(random, pos, chunk, block_registry);
         let mut foliage_positions = Vec::new();
         for node in nodes {
             foliage_positions.extend(self.foliage_placer.generate(
+                block_registry,
                 chunk,
                 random,
                 &node,
                 foliage_height,
                 foliage_radius,
-                foliage_state,
+                &self.foliage_provider,
             ));
         }
         (logs, root_positions, foliage_positions)
     }
 
-    fn get_top<T: GenerationCache>(&self, height: u32, chunk: &T, init_pos: BlockPos) -> u32 {
+    fn get_top<T: GenerationCache>(&self, height: u32, chunk: &T, init_pos: BlockPos) -> i32 {
         for y in 0..=height + 1 {
             let j = self.minimum_size.r#type.get_radius(height, y as i32);
             for x in -j..=j {
                 for z in -j..=j {
                     let pos = BlockPos(init_pos.0.add_raw(x, y as i32, z));
-                    let rstate = GenerationCache::get_block_state(chunk, &pos.0);
-                    let block = rstate.to_block_id();
-                    if Self::can_replace_or_log(rstate.to_state(), block)
-                        && (self.ignore_vines || block != BlockId::VINE)
+                    if self.trunk_placer.is_free(chunk, &pos)
+                        && (self.ignore_vines
+                            || GenerationCache::get_block_state(chunk, &pos.0).to_block_id()
+                                != BlockId::VINE)
                     {
                         continue;
                     }
-                    return y.saturating_sub(2);
+                    return y as i32 - 2;
                 }
             }
         }
-        height
+        height as i32
     }
 }

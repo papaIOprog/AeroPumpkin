@@ -1384,6 +1384,7 @@ fn value_to_tree_feature(config: &Value) -> TokenStream {
     let foliage_placer = value_to_foliage_placer(&config["foliage_placer"]);
     let min_size = value_to_feature_size(&config["minimum_size"]);
     let ignore_vines = config["ignore_vines"].as_bool().unwrap_or(true);
+    let force_dirt = config["force_dirt"].as_bool().unwrap_or(false);
     // Vanilla calls this `dirt_provider` in the tree feature JSON.
     let below_trunk_provider = value_to_block_state_provider(
         config
@@ -1410,6 +1411,7 @@ fn value_to_tree_feature(config: &Value) -> TokenStream {
             foliage_placer: #foliage_placer,
             minimum_size: #min_size,
             ignore_vines: #ignore_vines,
+            force_dirt: #force_dirt,
             below_trunk_provider: #below_trunk_provider,
             decorators: vec![#(#decorators),*],
             root_placer: #root_placer,

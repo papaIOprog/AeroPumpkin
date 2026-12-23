@@ -1,5 +1,5 @@
 use fancy::FancyTrunkPlacer;
-use pumpkin_data::BlockState;
+use pumpkin_data::{Block, BlockState, tag};
 use pumpkin_util::{
     math::position::BlockPos,
     random::{RandomGenerator, RandomImpl},
@@ -42,40 +42,82 @@ impl TrunkPlacer {
             + random.next_bounded_i32(self.height_rand_b as i32 + 1) as u32
     }
 
+    /// Vanilla `TrunkPlacer.isFree`: valid tree position or any log, respecting
+    /// `UpwardsBranchingTrunkPlacer.canGrowThrough`.
+    pub fn is_free<T: GenerationCache>(&self, chunk: &T, pos: &BlockPos) -> bool {
+        let state = GenerationCache::get_block_state(chunk, &pos.0);
+        let id = state.to_block_id();
+        if TreeFeature::can_replace_or_log(state.to_state(), id) {
+            return true;
+        }
+        if let TrunkType::UpwardsBranching(up) = &self.r#type {
+            return up.can_grow_through.contains(&id.as_u16());
+        }
+        false
+    }
+
+    fn is_dirt<T: GenerationCache>(chunk: &T, pos: &BlockPos) -> bool {
+        let id = GenerationCache::get_block_state(chunk, &pos.0).to_block_id();
+        id.has_tag(tag::Block::MINECRAFT_DIRT)
+            && id != Block::GRASS_BLOCK.id
+            && id != Block::MYCELIUM.id
+    }
+
+    /// Vanilla `TrunkPlacer.setDirtAt`: writes `dirtProvider` only when `forceDirt` or the
+    /// block below is not already non-grass/non-mycelium dirt.
     pub fn set_dirt<T: GenerationCache>(
         block_registry: &dyn WorldPortalExt,
         chunk: &mut T,
         random: &mut RandomGenerator,
         pos: &BlockPos,
         below_trunk_provider: &BlockStateProvider,
+        force_dirt: bool,
     ) {
-        if let Some(state) = below_trunk_provider.get_optional(block_registry, chunk, random, *pos)
+        if (force_dirt || !Self::is_dirt(chunk, pos))
+            && let Some(state) =
+                below_trunk_provider.get_optional(block_registry, chunk, random, *pos)
         {
             chunk.set_block_state(&pos.0, state);
         }
     }
 
     pub fn place<T: GenerationCache>(
+        block_registry: &dyn WorldPortalExt,
         chunk: &mut T,
+        random: &mut RandomGenerator,
         pos: &BlockPos,
-        trunk_block: &BlockState,
+        trunk_provider: &BlockStateProvider,
+    ) -> bool {
+        Self::place_with(block_registry, chunk, random, pos, trunk_provider, |s| s)
+    }
+
+    pub fn place_with<T: GenerationCache>(
+        block_registry: &dyn WorldPortalExt,
+        chunk: &mut T,
+        random: &mut RandomGenerator,
+        pos: &BlockPos,
+        trunk_provider: &BlockStateProvider,
+        transform: impl FnOnce(&'static BlockState) -> &'static BlockState,
     ) -> bool {
         let block = GenerationCache::get_block_state(chunk, &pos.0);
         if TreeFeature::can_replace(block.to_state(), block.to_block_id()) {
-            chunk.set_block_state(&pos.0, trunk_block);
+            let state = transform(trunk_provider.get(random, *pos, chunk, block_registry));
+            chunk.set_block_state(&pos.0, state);
             return true;
         }
         false
     }
 
     pub fn try_place<T: GenerationCache>(
+        block_registry: &dyn WorldPortalExt,
         chunk: &mut T,
+        random: &mut RandomGenerator,
         pos: &BlockPos,
-        trunk_block: &BlockState,
+        trunk_provider: &BlockStateProvider,
     ) -> bool {
         let block = GenerationCache::get_block_state(chunk, &pos.0);
         if TreeFeature::can_replace_or_log(block.to_state(), block.to_block_id()) {
-            return Self::place(chunk, pos, trunk_block);
+            return Self::place(block_registry, chunk, random, pos, trunk_provider);
         }
         false
     }
@@ -89,7 +131,8 @@ impl TrunkPlacer {
         chunk: &mut T,
         random: &mut RandomGenerator,
         below_trunk_provider: &BlockStateProvider,
-        trunk_state: &BlockState,
+        trunk_provider: &BlockStateProvider,
+        force_dirt: bool,
     ) -> (Vec<TreeNode>, Vec<BlockPos>) {
         self.r#type.generate(
             block_registry,
@@ -99,7 +142,8 @@ impl TrunkPlacer {
             chunk,
             random,
             below_trunk_provider,
-            trunk_state,
+            trunk_provider,
+            force_dirt,
         )
     }
 }
@@ -129,7 +173,8 @@ impl TrunkType {
         chunk: &mut T,
         random: &mut RandomGenerator,
         below_trunk_provider: &BlockStateProvider,
-        trunk_state: &BlockState,
+        trunk_provider: &BlockStateProvider,
+        force_dirt: bool,
     ) -> (Vec<TreeNode>, Vec<BlockPos>) {
         match self {
             Self::Straight(_) => StraightTrunkPlacer::generate(
@@ -140,7 +185,8 @@ impl TrunkType {
                 chunk,
                 random,
                 below_trunk_provider,
-                trunk_state,
+                trunk_provider,
+                force_dirt,
             ),
             Self::Forking(_) => ForkingTrunkPlacer::generate(
                 block_registry,
@@ -150,7 +196,8 @@ impl TrunkType {
                 chunk,
                 random,
                 below_trunk_provider,
-                trunk_state,
+                trunk_provider,
+                force_dirt,
             ),
             Self::Giant(_) => GiantTrunkPlacer::generate(
                 block_registry,
@@ -160,7 +207,8 @@ impl TrunkType {
                 chunk,
                 random,
                 below_trunk_provider,
-                trunk_state,
+                trunk_provider,
+                force_dirt,
             ),
             Self::MegaJungle(_) => MegaJungleTrunkPlacer::generate(
                 block_registry,
@@ -170,7 +218,8 @@ impl TrunkType {
                 chunk,
                 random,
                 below_trunk_provider,
-                trunk_state,
+                trunk_provider,
+                force_dirt,
             ),
             Self::DarkOak(_) => DarkOakTrunkPlacer::generate(
                 block_registry,
@@ -180,7 +229,8 @@ impl TrunkType {
                 chunk,
                 random,
                 below_trunk_provider,
-                trunk_state,
+                trunk_provider,
+                force_dirt,
             ),
             Self::Fancy(_) => FancyTrunkPlacer::generate(
                 block_registry,
@@ -190,7 +240,8 @@ impl TrunkType {
                 chunk,
                 random,
                 below_trunk_provider,
-                trunk_state,
+                trunk_provider,
+                force_dirt,
             ),
             Self::Bending(bending) => bending.generate(
                 block_registry,
@@ -200,7 +251,8 @@ impl TrunkType {
                 chunk,
                 random,
                 below_trunk_provider,
-                trunk_state,
+                trunk_provider,
+                force_dirt,
             ),
             Self::UpwardsBranching(upwards_branching) => upwards_branching.generate(
                 block_registry,
@@ -210,7 +262,8 @@ impl TrunkType {
                 chunk,
                 random,
                 below_trunk_provider,
-                trunk_state,
+                trunk_provider,
+                force_dirt,
             ),
             Self::Cherry(cherry) => cherry.generate(
                 block_registry,
@@ -220,7 +273,8 @@ impl TrunkType {
                 chunk,
                 random,
                 below_trunk_provider,
-                trunk_state,
+                trunk_provider,
+                force_dirt,
             ),
             Self::Poplar(poplar) => poplar.generate(
                 block_registry,
@@ -230,7 +284,8 @@ impl TrunkType {
                 chunk,
                 random,
                 below_trunk_provider,
-                trunk_state,
+                trunk_provider,
+                force_dirt,
             ),
         }
     }

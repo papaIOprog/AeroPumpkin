@@ -1,4 +1,4 @@
-use pumpkin_data::{BlockDirection, BlockState};
+use pumpkin_data::BlockDirection;
 use pumpkin_util::{
     math::{int_provider::IntProvider, position::BlockPos},
     random::{RandomGenerator, RandomImpl},
@@ -29,7 +29,8 @@ impl BendingTrunkPlacer {
         chunk: &mut T,
         random: &mut RandomGenerator,
         below_trunk_provider: &BlockStateProvider,
-        trunk_block: &BlockState,
+        trunk_provider: &BlockStateProvider,
+        force_dirt: bool,
     ) -> (Vec<TreeNode>, Vec<BlockPos>) {
         let direction = BlockDirection::random_horizontal(random);
         let log_height = height as i32 - 1;
@@ -41,6 +42,7 @@ impl BendingTrunkPlacer {
             random,
             &pos.down(),
             below_trunk_provider,
+            force_dirt,
         );
 
         let mut trunk_poses = Vec::new();
@@ -51,7 +53,7 @@ impl BendingTrunkPlacer {
                 pos = pos.offset(direction.to_offset());
             }
 
-            if TrunkPlacer::place(chunk, &pos, trunk_block) {
+            if TrunkPlacer::place(block_registry, chunk, random, &pos, trunk_provider) {
                 trunk_poses.push(pos);
             }
 
@@ -69,7 +71,7 @@ impl BendingTrunkPlacer {
         let dir_length = self.bend_length.get(random);
 
         for _ in 0..=dir_length {
-            if TrunkPlacer::place(chunk, &pos, trunk_block) {
+            if TrunkPlacer::place(block_registry, chunk, random, &pos, trunk_provider) {
                 trunk_poses.push(pos);
             }
 

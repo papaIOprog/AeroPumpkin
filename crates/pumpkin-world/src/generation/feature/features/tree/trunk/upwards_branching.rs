@@ -1,4 +1,3 @@
-use pumpkin_data::BlockState;
 use pumpkin_data::block_properties::HorizontalFacing;
 use pumpkin_util::math::int_provider::IntProvider;
 use pumpkin_util::math::position::BlockPos;
@@ -22,21 +21,22 @@ impl UpwardsBranchingTrunkPlacer {
     #[expect(clippy::too_many_arguments)]
     pub fn generate<T: GenerationCache>(
         &self,
-        _block_registry: &dyn WorldPortalExt,
+        block_registry: &dyn WorldPortalExt,
         placer: &TrunkPlacer,
         height: u32,
         start_pos: BlockPos,
         chunk: &mut T,
         random: &mut RandomGenerator,
         _below_trunk_provider: &BlockStateProvider,
-        trunk_state: &BlockState,
+        trunk_provider: &BlockStateProvider,
+        _force_dirt: bool,
     ) -> (Vec<TreeNode>, Vec<BlockPos>) {
         let mut nodes = Vec::new();
         let mut logs = Vec::new();
 
         for height_pos in 0..height as i32 {
             let current_pos = start_pos.up_height(height_pos);
-            if self.place_log_special(chunk, &current_pos, trunk_state) {
+            if self.place_log_special(block_registry, chunk, random, &current_pos, trunk_provider) {
                 logs.push(current_pos);
                 if height_pos < height as i32 - 1
                     && random.next_f32() < self.place_branch_per_log_probability
@@ -47,11 +47,12 @@ impl UpwardsBranchingTrunkPlacer {
                     let branch_steps = self.extra_branch_steps.get(random);
 
                     self.place_branch(
+                        block_registry,
                         placer,
                         height,
                         chunk,
                         random,
-                        trunk_state,
+                        trunk_provider,
                         &mut nodes,
                         &mut logs,
                         current_pos,
@@ -77,11 +78,12 @@ impl UpwardsBranchingTrunkPlacer {
     #[expect(clippy::too_many_arguments)]
     fn place_branch<T: GenerationCache>(
         &self,
+        block_registry: &dyn WorldPortalExt,
         _placer: &TrunkPlacer,
         tree_height: u32,
         chunk: &mut T,
-        _random: &mut RandomGenerator,
-        trunk_state: &BlockState,
+        random: &mut RandomGenerator,
+        trunk_provider: &BlockStateProvider,
         nodes: &mut Vec<TreeNode>,
         logs: &mut Vec<BlockPos>,
         current_pos: BlockPos,
@@ -103,7 +105,7 @@ impl UpwardsBranchingTrunkPlacer {
                 height_along_branch = placement_height;
 
                 let pos = BlockPos::new(log_x, placement_height, log_z);
-                if self.place_log_special(chunk, &pos, trunk_state) {
+                if self.place_log_special(block_registry, chunk, random, &pos, trunk_provider) {
                     logs.push(pos);
                     height_along_branch = placement_height + 1;
                 }
@@ -134,9 +136,11 @@ impl UpwardsBranchingTrunkPlacer {
 
     fn place_log_special<T: GenerationCache>(
         &self,
+        block_registry: &dyn WorldPortalExt,
         chunk: &mut T,
+        random: &mut RandomGenerator,
         pos: &BlockPos,
-        trunk_state: &BlockState,
+        trunk_provider: &BlockStateProvider,
     ) -> bool {
         let block = GenerationCache::get_block_state(chunk, &pos.0);
         if TreeFeature::can_replace(block.to_state(), block.to_block_id())
@@ -144,7 +148,8 @@ impl UpwardsBranchingTrunkPlacer {
                 .can_grow_through
                 .contains(&block.to_block_id().as_u16())
         {
-            chunk.set_block_state(&pos.0, trunk_state);
+            let state = trunk_provider.get(random, *pos, chunk, block_registry);
+            chunk.set_block_state(&pos.0, state);
             return true;
         }
         false

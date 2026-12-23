@@ -1,7 +1,5 @@
-use core::f32;
-
 use pumpkin_data::{
-    Block, BlockState,
+    Block,
     block_properties::{Axis, OakLogLikeProperties},
 };
 use pumpkin_util::{
@@ -31,7 +29,8 @@ impl FancyTrunkPlacer {
         chunk: &mut T,
         random: &mut RandomGenerator,
         below_trunk_provider: &BlockStateProvider,
-        trunk_block: &BlockState,
+        trunk_provider: &BlockStateProvider,
+        force_dirt: bool,
     ) -> (Vec<TreeNode>, Vec<BlockPos>) {
         let j = height as i32 + 2;
         let k = ((j as f64) * 0.618).floor() as i32;
@@ -42,40 +41,45 @@ impl FancyTrunkPlacer {
             random,
             &start_pos.down(),
             below_trunk_provider,
+            force_dirt,
         );
 
         let l = ((1.382 + (1.0 * (j as f64) / 13.0).powf(2.0)).floor() as i32).min(1);
         let m = start_pos.0.y + k;
+        let top_branch_y = j - 5;
         let mut list: Vec<BranchPosition> = Vec::new();
         let mut logs = Vec::new();
 
-        list.push(BranchPosition::new(start_pos.up_height(k), m));
+        // Vanilla `FancyTrunkPlacer.placeTrunk`: initial top cluster is at `j - 5`, not `k`.
+        list.push(BranchPosition::new(start_pos.up_height(top_branch_y), m));
 
-        for n in (0..=(j - 5)).rev() {
+        for n in (0..=top_branch_y).rev() {
             let f = Self::should_generate_branch(j, n);
             if f < 0.0f32 {
                 continue;
             }
 
             for _o in 0..l {
-                let g = (1.0f32 * f * (random.next_f32() + 0.328f32)) as f64;
-                let h = (random.next_f32() * 2.0f32 * f32::consts::PI) as f64;
+                let g = f64::from(f) * (f64::from(random.next_f32()) + 0.328f64);
+                let h = f64::from(random.next_f32() * 2.0f32) * std::f64::consts::PI;
                 let p = g * h.sin() + 0.5f64;
                 let q = g * h.cos() + 0.5f64;
 
                 let block_pos = start_pos.add(p.floor() as i32, n - 1, q.floor() as i32);
                 let block_pos_2 = block_pos.up_height(5);
 
-                let (i, new_logs) = Self::make_or_check_branch(
+                let (ok, new_logs) = Self::make_or_check_branch(
+                    block_registry,
                     chunk,
+                    random,
                     block_pos.0,
                     block_pos_2.0,
-                    trunk_block,
+                    trunk_provider,
                     false,
                 );
                 logs.extend_from_slice(&new_logs);
 
-                if !i {
+                if !ok {
                     continue;
                 }
 
@@ -86,16 +90,18 @@ impl FancyTrunkPlacer {
 
                 let block_pos_3 = BlockPos::new(start_pos.0.x, u, start_pos.0.z);
 
-                let (i, new_logs) = Self::make_or_check_branch(
+                let (ok, new_logs) = Self::make_or_check_branch(
+                    block_registry,
                     chunk,
+                    random,
                     block_pos_3.0,
                     block_pos.0,
-                    trunk_block,
+                    trunk_provider,
                     false,
                 );
                 logs.extend_from_slice(&new_logs);
 
-                if !i {
+                if !ok {
                     continue;
                 }
                 list.push(BranchPosition::new(block_pos, block_pos_3.0.y));
@@ -103,14 +109,25 @@ impl FancyTrunkPlacer {
         }
 
         let (_, new_logs) = Self::make_or_check_branch(
+            block_registry,
             chunk,
+            random,
             start_pos.0,
             start_pos.up_height(k).0,
-            trunk_block,
+            trunk_provider,
             true,
         );
         logs.extend_from_slice(&new_logs);
-        Self::make_branches(chunk, j, start_pos.0, trunk_block, &list, &mut logs);
+        Self::make_branches(
+            block_registry,
+            chunk,
+            random,
+            j,
+            start_pos.0,
+            trunk_provider,
+            &list,
+            &mut logs,
+        );
 
         let mut list_2: Vec<TreeNode> = Vec::new();
         for branch_position in list {
@@ -122,10 +139,12 @@ impl FancyTrunkPlacer {
     }
 
     fn make_or_check_branch<T: GenerationCache>(
+        block_registry: &dyn WorldPortalExt,
         chunk: &mut T,
+        random: &mut RandomGenerator,
         start_pos: Vector3<i32>,
         branch_pos: Vector3<i32>,
-        trunk_provider: &BlockState,
+        trunk_provider: &BlockStateProvider,
         make: bool,
     ) -> (bool, Vec<BlockPos>) {
         if !make && start_pos == branch_pos {
@@ -151,35 +170,41 @@ impl FancyTrunkPlacer {
                 (0.5f32 + j as f32 * h).floor() as i32,
             ));
 
-            let block = GenerationCache::get_block_state(chunk, &block_pos_2.0);
-
             if make {
                 let axis = Self::get_log_axis(start_pos, block_pos_2.0);
-
-                if TreeFeature::can_replace(block.to_state(), block.to_block_id()) {
-                    let block = Block::from_state_id(trunk_provider.id);
-                    let mut props = OakLogLikeProperties::from_state_id(trunk_provider.id);
-                    props.axis = axis;
-                    let state = props.to_state_id(block).to_state();
-                    chunk.set_block_state(&block_pos_2.0, state);
+                if TrunkPlacer::place_with(
+                    block_registry,
+                    chunk,
+                    random,
+                    &block_pos_2,
+                    trunk_provider,
+                    |state| {
+                        let block = Block::from_state_id(state.id);
+                        let mut props = OakLogLikeProperties::from_state_id(state.id);
+                        props.axis = axis;
+                        props.to_state_id(block).to_state()
+                    },
+                ) {
                     logs.push(block_pos_2);
-                    continue;
+                }
+            } else {
+                let block = GenerationCache::get_block_state(chunk, &block_pos_2.0);
+                if !TreeFeature::can_replace_or_log(block.to_state(), block.to_block_id()) {
+                    return (false, logs);
                 }
             }
-
-            if TreeFeature::can_replace_or_log(block.to_state(), block.to_block_id()) {
-                continue;
-            }
-            return (false, logs);
         }
         (true, logs)
     }
 
+    #[expect(clippy::too_many_arguments)]
     fn make_branches<T: GenerationCache>(
+        block_registry: &dyn WorldPortalExt,
         chunk: &mut T,
+        random: &mut RandomGenerator,
         tree_height: i32,
         start_pos: Vector3<i32>,
-        trunk_provider: &BlockState,
+        trunk_provider: &BlockStateProvider,
         branch_positions: &[BranchPosition],
         logs: &mut Vec<BlockPos>,
     ) {
@@ -192,7 +217,9 @@ impl FancyTrunkPlacer {
                 continue;
             }
             let (_, new_logs) = Self::make_or_check_branch(
+                block_registry,
                 chunk,
+                random,
                 block_pos.0,
                 branch_position.node.center.0,
                 trunk_provider,
@@ -208,14 +235,13 @@ impl FancyTrunkPlacer {
         }
         let f = (tree_height as f32) / 2.0f32;
         let g = f - (height as f32);
-        let h = (f * f - g * g).sqrt();
+        let mut h = (f * f - g * g).sqrt();
         if g == 0.0f32 {
-            h
+            h = f;
         } else if g.abs() >= f {
-            0.0f32
-        } else {
-            h * 0.5f32
+            return 0.0f32;
         }
+        h * 0.5f32
     }
 
     fn get_longest_side(offset: Vector3<i32>) -> i32 {
@@ -262,5 +288,17 @@ impl BranchPosition {
     #[must_use]
     pub const fn get_end_y(&self) -> i32 {
         self.end_y
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::FancyTrunkPlacer;
+
+    #[test]
+    fn branch_radius_at_zero_is_halved() {
+        // height = 10 -> f = 5.0, y = 5 -> g = 0.0, vanilla returns f * 0.5 = 2.5 (not 5.0).
+        let radius = FancyTrunkPlacer::should_generate_branch(10, 5);
+        assert!((radius - 2.5).abs() < 1e-6, "got {radius}");
     }
 }

@@ -1,4 +1,3 @@
-use pumpkin_data::BlockState;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::random::{RandomGenerator, RandomImpl};
 
@@ -21,7 +20,8 @@ impl ForkingTrunkPlacer {
         chunk: &mut T,
         random: &mut RandomGenerator,
         below_trunk_provider: &BlockStateProvider,
-        trunk_state: &BlockState,
+        trunk_provider: &BlockStateProvider,
+        force_dirt: bool,
     ) -> (Vec<TreeNode>, Vec<BlockPos>) {
         TrunkPlacer::set_dirt(
             block_registry,
@@ -29,6 +29,7 @@ impl ForkingTrunkPlacer {
             random,
             &start_pos.down(),
             below_trunk_provider,
+            force_dirt,
         );
 
         let mut nodes = Vec::new();
@@ -52,7 +53,7 @@ impl ForkingTrunkPlacer {
             }
 
             let pos = BlockPos::new(current_tx, yy, current_tz);
-            if TrunkPlacer::place(chunk, &pos, trunk_state) {
+            if TrunkPlacer::place(block_registry, chunk, random, &pos, trunk_provider) {
                 logs.push(pos);
                 last_y = Some(yy + 1);
             }
@@ -83,7 +84,7 @@ impl ForkingTrunkPlacer {
                     branch_tx += offset.x;
                     branch_tz += offset.z;
                     let pos = BlockPos::new(branch_tx, yyx, branch_tz);
-                    if TrunkPlacer::place(chunk, &pos, trunk_state) {
+                    if TrunkPlacer::place(block_registry, chunk, random, &pos, trunk_provider) {
                         logs.push(pos);
                         branch_last_y = Some(yyx + 1);
                     }

@@ -1,12 +1,13 @@
-use pumpkin_data::BlockState;
 use pumpkin_util::{
     math::{int_provider::IntProvider, position::BlockPos},
     random::{RandomGenerator, RandomImpl},
 };
 
 use super::{FoliagePlacer, LeaveValidator};
+use crate::generation::block_state_provider::BlockStateProvider;
 use crate::generation::feature::features::tree::TreeNode;
 use crate::generation::proto_chunk::GenerationCache;
+use crate::world::WorldPortalExt;
 
 pub struct CherryFoliagePlacer {
     pub height: IntProvider,
@@ -20,13 +21,14 @@ impl CherryFoliagePlacer {
     #[expect(clippy::too_many_arguments)]
     pub fn generate<T: GenerationCache>(
         &self,
+        block_registry: &dyn WorldPortalExt,
         chunk: &mut T,
         random: &mut RandomGenerator,
         node: &TreeNode,
         foliage_height: i32,
         leaf_radius: i32,
         offset: i32,
-        foliage_provider: &BlockState,
+        foliage_provider: &BlockStateProvider,
     ) -> Vec<BlockPos> {
         let mut foliage_positions = Vec::new();
         let pos = node.center.up_height(offset);
@@ -34,6 +36,7 @@ impl CherryFoliagePlacer {
         FoliagePlacer::generate_square(
             &mut foliage_positions,
             self,
+            block_registry,
             chunk,
             random,
             pos,
@@ -45,6 +48,7 @@ impl CherryFoliagePlacer {
         FoliagePlacer::generate_square(
             &mut foliage_positions,
             self,
+            block_registry,
             chunk,
             random,
             pos,
@@ -57,6 +61,7 @@ impl CherryFoliagePlacer {
             FoliagePlacer::generate_square(
                 &mut foliage_positions,
                 self,
+                block_registry,
                 chunk,
                 random,
                 pos,
@@ -70,6 +75,7 @@ impl CherryFoliagePlacer {
         FoliagePlacer::generate_square_with_hanging_leaves(
             &mut foliage_positions,
             self,
+            block_registry,
             chunk,
             random,
             pos,
@@ -84,6 +90,7 @@ impl CherryFoliagePlacer {
         FoliagePlacer::generate_square_with_hanging_leaves(
             &mut foliage_positions,
             self,
+            block_registry,
             chunk,
             random,
             pos,

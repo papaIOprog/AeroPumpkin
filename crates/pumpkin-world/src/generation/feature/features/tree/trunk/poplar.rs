@@ -1,5 +1,5 @@
 use pumpkin_data::block_properties::{Axis, OakLogLikeProperties};
-use pumpkin_data::{BlockDirection, BlockState, BlockStateId};
+use pumpkin_data::{BlockDirection, BlockStateId};
 use pumpkin_util::math::int_provider::IntProvider;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::random::{RandomGenerator, RandomImpl};
@@ -26,7 +26,8 @@ impl PoplarTrunkPlacer {
         chunk: &mut T,
         random: &mut RandomGenerator,
         below_trunk_provider: &BlockStateProvider,
-        trunk_state: &BlockState,
+        trunk_provider: &BlockStateProvider,
+        force_dirt: bool,
     ) -> (Vec<TreeNode>, Vec<BlockPos>) {
         TrunkPlacer::set_dirt(
             block_registry,
@@ -34,6 +35,7 @@ impl PoplarTrunkPlacer {
             random,
             &start_pos.down(),
             below_trunk_provider,
+            force_dirt,
         );
 
         let mut logs = Vec::new();
@@ -41,7 +43,7 @@ impl PoplarTrunkPlacer {
 
         for y in 0..height as i32 {
             let pos = start_pos.up_height(y);
-            if TrunkPlacer::place(chunk, &pos, trunk_state) {
+            if TrunkPlacer::place(block_registry, chunk, random, &pos, trunk_provider) {
                 logs.push(pos);
             }
 
@@ -55,9 +57,15 @@ impl PoplarTrunkPlacer {
             for direction in directions.into_iter().take(branch_count) {
                 let offset = direction.to_offset();
                 let branch_pos = BlockPos(pos.0.add_raw(offset.x, 0, offset.z));
-                let sideways_state =
-                    Self::get_sideways_state(trunk_state.id, direction.to_axis()).to_state();
-                if TrunkPlacer::place(chunk, &branch_pos, sideways_state) {
+                let axis = direction.to_axis();
+                if TrunkPlacer::place_with(
+                    block_registry,
+                    chunk,
+                    random,
+                    &branch_pos,
+                    trunk_provider,
+                    |state| Self::get_sideways_state(state.id, axis).to_state(),
+                ) {
                     logs.push(branch_pos);
                 }
             }

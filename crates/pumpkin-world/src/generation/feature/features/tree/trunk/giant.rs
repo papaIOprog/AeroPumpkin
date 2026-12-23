@@ -1,4 +1,3 @@
-use pumpkin_data::BlockState;
 use pumpkin_util::{math::position::BlockPos, random::RandomGenerator};
 
 use crate::generation::proto_chunk::GenerationCache;
@@ -22,16 +21,25 @@ impl GiantTrunkPlacer {
         chunk: &mut T,
         random: &mut RandomGenerator,
         below_trunk_provider: &BlockStateProvider,
-        trunk_block: &BlockState,
+        trunk_provider: &BlockStateProvider,
+        force_dirt: bool,
     ) -> (Vec<TreeNode>, Vec<BlockPos>) {
         let below = start_pos.down();
-        TrunkPlacer::set_dirt(block_registry, chunk, random, &below, below_trunk_provider);
+        TrunkPlacer::set_dirt(
+            block_registry,
+            chunk,
+            random,
+            &below,
+            below_trunk_provider,
+            force_dirt,
+        );
         TrunkPlacer::set_dirt(
             block_registry,
             chunk,
             random,
             &below.east(),
             below_trunk_provider,
+            force_dirt,
         );
         TrunkPlacer::set_dirt(
             block_registry,
@@ -39,6 +47,7 @@ impl GiantTrunkPlacer {
             random,
             &below.south(),
             below_trunk_provider,
+            force_dirt,
         );
         TrunkPlacer::set_dirt(
             block_registry,
@@ -46,12 +55,13 @@ impl GiantTrunkPlacer {
             random,
             &below.south().east(),
             below_trunk_provider,
+            force_dirt,
         );
 
         let mut trunk_poses = Vec::new();
         for y in 0..height {
             let log_pos = start_pos.up_height(y as i32);
-            if TrunkPlacer::try_place(chunk, &log_pos, trunk_block) {
+            if TrunkPlacer::try_place(block_registry, chunk, random, &log_pos, trunk_provider) {
                 trunk_poses.push(log_pos);
             }
             if y >= height - 1 {
@@ -59,15 +69,22 @@ impl GiantTrunkPlacer {
             }
 
             let log_pos_east = start_pos.east().up_height(y as i32);
-            if TrunkPlacer::try_place(chunk, &log_pos_east, trunk_block) {
+            if TrunkPlacer::try_place(block_registry, chunk, random, &log_pos_east, trunk_provider)
+            {
                 trunk_poses.push(log_pos_east);
             }
             let log_pos_se = start_pos.east().south().up_height(y as i32);
-            if TrunkPlacer::try_place(chunk, &log_pos_se, trunk_block) {
+            if TrunkPlacer::try_place(block_registry, chunk, random, &log_pos_se, trunk_provider) {
                 trunk_poses.push(log_pos_se);
             }
             let log_pos_south = start_pos.south().up_height(y as i32);
-            if TrunkPlacer::try_place(chunk, &log_pos_south, trunk_block) {
+            if TrunkPlacer::try_place(
+                block_registry,
+                chunk,
+                random,
+                &log_pos_south,
+                trunk_provider,
+            ) {
                 trunk_poses.push(log_pos_south);
             }
         }

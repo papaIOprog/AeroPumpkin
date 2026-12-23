@@ -8,8 +8,7 @@ use jungle::JungleFoliagePlacer;
 use mega_pine::MegaPineFoliagePlacer;
 use pine::PineFoliagePlacer;
 use poplar::PoplarFoliagePlacer;
-use pumpkin_data::BlockDirection;
-use pumpkin_data::BlockState;
+use pumpkin_data::{Block, BlockDirection};
 use pumpkin_util::{
     math::{int_provider::IntProvider, position::BlockPos, vector3::Vector3},
     random::{RandomGenerator, RandomImpl},
@@ -19,7 +18,9 @@ use random_spread::RandomSpreadFoliagePlacer;
 use spruce::SpruceFoliagePlacer;
 
 use super::{TreeFeature, TreeNode};
+use crate::generation::block_state_provider::BlockStateProvider;
 use crate::generation::proto_chunk::GenerationCache;
+use crate::world::WorldPortalExt;
 
 pub mod acacia;
 pub mod blob;
@@ -79,13 +80,14 @@ impl FoliagePlacer {
     pub fn generate_square<T: LeaveValidator, T2: GenerationCache>(
         foliage_positions: &mut Vec<BlockPos>,
         validator: &T,
+        block_registry: &dyn WorldPortalExt,
         chunk: &mut T2,
         random: &mut RandomGenerator,
         center_pos: BlockPos,
         radius: i32,
         y: i32,
         giant_trunk: bool,
-        foliage_provider: &BlockState,
+        foliage_provider: &BlockStateProvider,
     ) {
         let i = i32::from(giant_trunk);
 
@@ -95,24 +97,27 @@ impl FoliagePlacer {
                     continue;
                 }
                 let pos = BlockPos(center_pos.0.add(&Vector3::new(x, y, z)));
-                if Self::place_foliage_block(chunk, pos, foliage_provider) {
+                if Self::place_foliage_block(block_registry, chunk, random, pos, foliage_provider) {
                     foliage_positions.push(pos);
                 }
             }
         }
     }
 
+    #[expect(clippy::too_many_arguments)]
     pub fn generate<T: GenerationCache>(
         &self,
+        block_registry: &dyn WorldPortalExt,
         chunk: &mut T,
         random: &mut RandomGenerator,
         node: &TreeNode,
         foliage_height: i32,
         radius: i32,
-        foliage_provider: &BlockState,
+        foliage_provider: &BlockStateProvider,
     ) -> Vec<BlockPos> {
         let offset = self.offset.get(random);
         self.r#type.generate(
+            block_registry,
             chunk,
             random,
             node,
@@ -131,39 +136,42 @@ impl FoliagePlacer {
     }
 
     pub fn place_foliage_block<T: GenerationCache>(
+        block_registry: &dyn WorldPortalExt,
         chunk: &mut T,
+        random: &mut RandomGenerator,
         pos: BlockPos,
-        block_state: &BlockState,
+        foliage_provider: &BlockStateProvider,
     ) -> bool {
-        let block = GenerationCache::get_block_state(chunk, &pos.0);
-        if !TreeFeature::can_replace(block.to_state(), block.to_block_id()) {
+        let existing = GenerationCache::get_block_state(chunk, &pos.0);
+        if !TreeFeature::can_replace(existing.to_state(), existing.to_block_id()) {
             return false;
         }
-        chunk.set_block_state(&pos.0, block_state);
+        let mut state = foliage_provider.get(random, pos, chunk, block_registry);
+        // Vanilla `FoliagePlacer.tryPlaceLeaf`: waterlog leaves placed into a water source.
+        let is_water_source = existing == Block::WATER.default_state.id;
+        if let Some(waterlogged) = state.set_waterlogged(is_water_source) {
+            state = waterlogged;
+        }
+        chunk.set_block_state(&pos.0, state);
         true
     }
 
-    pub fn is_set<T: GenerationCache>(
-        chunk: &T,
-        pos: BlockPos,
-        foliage_provider: &BlockState,
-    ) -> bool {
-        GenerationCache::get_block_state(chunk, &pos.0) == foliage_provider.id
-    }
-
+    #[expect(clippy::too_many_arguments)]
     fn try_place_extension<T: GenerationCache>(
         foliage_positions: &mut Vec<BlockPos>,
+        block_registry: &dyn WorldPortalExt,
         chunk: &mut T,
         random: &mut RandomGenerator,
         chance: f32,
         log_pos: BlockPos,
         pos: BlockPos,
-        foliage_provider: &BlockState,
+        foliage_provider: &BlockStateProvider,
     ) -> bool {
         if pos.manhattan_distance(log_pos) >= 7 || random.next_f32() > chance {
             false
         } else {
-            let placed = Self::place_foliage_block(chunk, pos, foliage_provider);
+            let placed =
+                Self::place_foliage_block(block_registry, chunk, random, pos, foliage_provider);
             if placed {
                 foliage_positions.push(pos);
             }
@@ -175,19 +183,21 @@ impl FoliagePlacer {
     pub fn generate_square_with_hanging_leaves<T: LeaveValidator, T2: GenerationCache>(
         foliage_positions: &mut Vec<BlockPos>,
         validator: &T,
+        block_registry: &dyn WorldPortalExt,
         chunk: &mut T2,
         random: &mut RandomGenerator,
         center_pos: BlockPos,
         radius: i32,
         y: i32,
         giant_trunk: bool,
-        foliage_provider: &BlockState,
+        foliage_provider: &BlockStateProvider,
         hanging_leaves_chance: f32,
         hanging_leaves_extension_chance: f32,
     ) {
         Self::generate_square(
             foliage_positions,
             validator,
+            block_registry,
             chunk,
             random,
             center_pos,
@@ -200,10 +210,11 @@ impl FoliagePlacer {
         let i = i32::from(giant_trunk);
         let log_pos = center_pos.down();
 
+        // Vanilla `Direction.Plane.HORIZONTAL` order: NORTH, EAST, SOUTH, WEST.
         let directions = [
             BlockDirection::North,
-            BlockDirection::South,
             BlockDirection::East,
+            BlockDirection::South,
             BlockDirection::West,
         ];
 
@@ -222,10 +233,11 @@ impl FoliagePlacer {
                 .offset_dir(along_edge.to_offset(), -radius);
 
             for _ in -radius..(radius + i) {
-                let leaves_above = Self::is_set(chunk, pos.up(), foliage_provider);
+                let leaves_above = foliage_positions.contains(&pos.up());
                 if leaves_above
                     && Self::try_place_extension(
                         foliage_positions,
+                        block_registry,
                         chunk,
                         random,
                         hanging_leaves_chance,
@@ -236,6 +248,7 @@ impl FoliagePlacer {
                 {
                     Self::try_place_extension(
                         foliage_positions,
+                        block_registry,
                         chunk,
                         random,
                         hanging_leaves_extension_chance,
@@ -270,16 +283,18 @@ impl FoliageType {
     #[expect(clippy::too_many_lines)]
     pub fn generate<T: GenerationCache>(
         &self,
+        block_registry: &dyn WorldPortalExt,
         chunk: &mut T,
         random: &mut RandomGenerator,
         node: &TreeNode,
         foliage_height: i32,
         radius: i32,
         offset: i32,
-        foliage_provider: &BlockState,
+        foliage_provider: &BlockStateProvider,
     ) -> Vec<BlockPos> {
         match self {
             Self::Blob(blob) => blob.generate(
+                block_registry,
                 chunk,
                 random,
                 node,
@@ -289,6 +304,7 @@ impl FoliageType {
                 foliage_provider,
             ),
             Self::Spruce(spruce) => spruce.generate(
+                block_registry,
                 chunk,
                 random,
                 node,
@@ -298,6 +314,7 @@ impl FoliageType {
                 foliage_provider,
             ),
             Self::Pine(pine) => pine.generate(
+                block_registry,
                 chunk,
                 random,
                 node,
@@ -307,6 +324,7 @@ impl FoliageType {
                 foliage_provider,
             ),
             Self::Acacia(acacia) => acacia.generate(
+                block_registry,
                 chunk,
                 random,
                 node,
@@ -316,6 +334,7 @@ impl FoliageType {
                 foliage_provider,
             ),
             Self::Bush(bush) => bush.generate(
+                block_registry,
                 chunk,
                 random,
                 node,
@@ -325,6 +344,7 @@ impl FoliageType {
                 foliage_provider,
             ),
             Self::Fancy(fancy) => fancy.generate(
+                block_registry,
                 chunk,
                 random,
                 node,
@@ -334,6 +354,7 @@ impl FoliageType {
                 foliage_provider,
             ),
             Self::Jungle(jungle) => jungle.generate(
+                block_registry,
                 chunk,
                 random,
                 node,
@@ -343,6 +364,7 @@ impl FoliageType {
                 foliage_provider,
             ),
             Self::MegaPine(mega_pine) => mega_pine.generate(
+                block_registry,
                 chunk,
                 random,
                 node,
@@ -352,6 +374,7 @@ impl FoliageType {
                 foliage_provider,
             ),
             Self::DarkOak(dark_oak) => dark_oak.generate(
+                block_registry,
                 chunk,
                 random,
                 node,
@@ -361,6 +384,7 @@ impl FoliageType {
                 foliage_provider,
             ),
             Self::RandomSpread(random_spread) => random_spread.generate(
+                block_registry,
                 chunk,
                 random,
                 node,
@@ -370,6 +394,7 @@ impl FoliageType {
                 foliage_provider,
             ),
             Self::Cherry(cherry) => cherry.generate(
+                block_registry,
                 chunk,
                 random,
                 node,
@@ -379,6 +404,7 @@ impl FoliageType {
                 foliage_provider,
             ),
             Self::Poplar(poplar) => poplar.generate(
+                block_registry,
                 chunk,
                 random,
                 node,

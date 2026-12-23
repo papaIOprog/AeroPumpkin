@@ -1,9 +1,10 @@
-use pumpkin_data::BlockState;
 use pumpkin_util::{math::position::BlockPos, random::RandomGenerator};
 
 use super::{FoliagePlacer, LeaveValidator};
+use crate::generation::block_state_provider::BlockStateProvider;
 use crate::generation::feature::features::tree::TreeNode;
 use crate::generation::proto_chunk::GenerationCache;
+use crate::world::WorldPortalExt;
 
 pub struct AcaciaFoliagePlacer;
 
@@ -11,32 +12,36 @@ impl AcaciaFoliagePlacer {
     #[expect(clippy::too_many_arguments)]
     pub fn generate<T: GenerationCache>(
         &self,
+        block_registry: &dyn WorldPortalExt,
         chunk: &mut T,
         random: &mut RandomGenerator,
         node: &TreeNode,
         foliage_height: i32,
         radius: i32,
-        _offset: i32,
-        foliage_provider: &BlockState,
+        offset: i32,
+        foliage_provider: &BlockStateProvider,
     ) -> Vec<BlockPos> {
         let mut foliage_positions = Vec::new();
+        let pos = node.center.up_height(offset);
         FoliagePlacer::generate_square(
             &mut foliage_positions,
             self,
+            block_registry,
             chunk,
             random,
-            node.center,
+            pos,
             radius + node.foliage_radius,
-            -1,
+            -1 - foliage_height,
             node.giant_trunk,
             foliage_provider,
         );
         FoliagePlacer::generate_square(
             &mut foliage_positions,
             self,
+            block_registry,
             chunk,
             random,
-            node.center,
+            pos,
             radius - 1,
             -foliage_height,
             node.giant_trunk,
@@ -45,9 +50,10 @@ impl AcaciaFoliagePlacer {
         FoliagePlacer::generate_square(
             &mut foliage_positions,
             self,
+            block_registry,
             chunk,
             random,
-            node.center,
+            pos,
             radius + node.foliage_radius - 1,
             0,
             node.giant_trunk,

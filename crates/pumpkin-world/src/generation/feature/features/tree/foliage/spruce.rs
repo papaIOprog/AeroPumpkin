@@ -1,12 +1,13 @@
-use pumpkin_data::BlockState;
 use pumpkin_util::{
     math::{int_provider::IntProvider, position::BlockPos},
     random::{RandomGenerator, RandomImpl},
 };
 
 use super::{FoliagePlacer, LeaveValidator};
+use crate::generation::block_state_provider::BlockStateProvider;
 use crate::generation::feature::features::tree::TreeNode;
 use crate::generation::proto_chunk::GenerationCache;
+use crate::world::WorldPortalExt;
 
 pub struct SpruceFoliagePlacer {
     pub trunk_height: IntProvider,
@@ -16,13 +17,14 @@ impl SpruceFoliagePlacer {
     #[expect(clippy::too_many_arguments)]
     pub fn generate<T: GenerationCache>(
         &self,
+        block_registry: &dyn WorldPortalExt,
         chunk: &mut T,
         random: &mut RandomGenerator,
         node: &TreeNode,
         foliage_height: i32,
         iradius: i32,
         offset: i32,
-        foliage_provider: &BlockState,
+        foliage_provider: &BlockStateProvider,
     ) -> Vec<BlockPos> {
         let mut foliage_positions = Vec::new();
         let mut radius = random.next_bounded_i32(2);
@@ -32,6 +34,7 @@ impl SpruceFoliagePlacer {
             FoliagePlacer::generate_square(
                 &mut foliage_positions,
                 self,
+                block_registry,
                 chunk,
                 random,
                 node.center,

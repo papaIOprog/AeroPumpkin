@@ -1,6 +1,3 @@
-use core::f32;
-
-use pumpkin_data::BlockState;
 use pumpkin_util::{
     math::position::BlockPos,
     random::{RandomGenerator, RandomImpl},
@@ -30,7 +27,8 @@ impl MegaJungleTrunkPlacer {
         chunk: &mut T,
         random: &mut RandomGenerator,
         below_trunk_provider: &BlockStateProvider,
-        trunk_block: &BlockState,
+        trunk_provider: &BlockStateProvider,
+        force_dirt: bool,
     ) -> (Vec<TreeNode>, Vec<BlockPos>) {
         let (mut nodes, mut trunk_poses) = GiantTrunkPlacer::generate(
             block_registry,
@@ -40,7 +38,8 @@ impl MegaJungleTrunkPlacer {
             chunk,
             random,
             below_trunk_provider,
-            trunk_block,
+            trunk_provider,
+            force_dirt,
         );
         let mut i = height as i32 - 2 - random.next_bounded_i32(4);
 
@@ -48,15 +47,16 @@ impl MegaJungleTrunkPlacer {
         let mut k_val = 0;
 
         while i > height as i32 / 2 {
-            let f = random.next_f32() * (f32::consts::PI * 2.0);
+            let f = random.next_f32() * std::f32::consts::TAU;
 
             for l in 0..5 {
-                j_val = (1.5f32 + f.cos() * l as f32) as i32;
-                k_val = (1.5f32 + f.sin() * l as f32) as i32;
+                j_val = (1.5f32 + pumpkin_util::math::cos(f) * l as f32) as i32;
+                k_val = (1.5f32 + pumpkin_util::math::sin(f) * l as f32) as i32;
 
                 let block_pos = start_pos.add(j_val, i - 3 + l / 2, k_val);
 
-                if TrunkPlacer::try_place(chunk, &block_pos, trunk_block) {
+                if TrunkPlacer::try_place(block_registry, chunk, random, &block_pos, trunk_provider)
+                {
                     trunk_poses.push(block_pos);
                 }
             }

@@ -1,12 +1,13 @@
-use pumpkin_data::BlockState;
 use pumpkin_util::{
     math::{int_provider::IntProvider, position::BlockPos},
     random::{RandomGenerator, RandomImpl},
 };
 
 use super::FoliagePlacer;
+use crate::generation::block_state_provider::BlockStateProvider;
 use crate::generation::feature::features::tree::TreeNode;
 use crate::generation::proto_chunk::GenerationCache;
+use crate::world::WorldPortalExt;
 
 pub struct PoplarFoliagePlacer {
     pub height: IntProvider,
@@ -17,13 +18,14 @@ impl PoplarFoliagePlacer {
     #[expect(clippy::too_many_arguments)]
     pub fn generate<T: GenerationCache>(
         &self,
+        block_registry: &dyn WorldPortalExt,
         chunk: &mut T,
         random: &mut RandomGenerator,
         node: &TreeNode,
         foliage_height: i32,
         leaf_radius: i32,
         offset: i32,
-        foliage_provider: &BlockState,
+        foliage_provider: &BlockStateProvider,
     ) -> Vec<BlockPos> {
         let mut foliage_positions = Vec::new();
         let pos = node.center.up_height(offset);
@@ -32,6 +34,7 @@ impl PoplarFoliagePlacer {
 
         self.generate_rhombus(
             &mut foliage_positions,
+            block_registry,
             chunk,
             random,
             pos,
@@ -44,6 +47,7 @@ impl PoplarFoliagePlacer {
         );
         self.generate_rhombus(
             &mut foliage_positions,
+            block_registry,
             chunk,
             random,
             pos,
@@ -56,6 +60,7 @@ impl PoplarFoliagePlacer {
         );
         self.generate_rhombus(
             &mut foliage_positions,
+            block_registry,
             chunk,
             random,
             pos,
@@ -69,6 +74,7 @@ impl PoplarFoliagePlacer {
         for y in (1..=foliage_height - 4).rev() {
             self.generate_rhombus(
                 &mut foliage_positions,
+                block_registry,
                 chunk,
                 random,
                 pos,
@@ -82,6 +88,7 @@ impl PoplarFoliagePlacer {
         }
         self.generate_rhombus(
             &mut foliage_positions,
+            block_registry,
             chunk,
             random,
             pos,
@@ -94,6 +101,7 @@ impl PoplarFoliagePlacer {
         );
         self.generate_rhombus(
             &mut foliage_positions,
+            block_registry,
             chunk,
             random,
             pos,
@@ -116,13 +124,14 @@ impl PoplarFoliagePlacer {
     fn generate_rhombus<T: GenerationCache>(
         &self,
         foliage_positions: &mut Vec<BlockPos>,
+        block_registry: &dyn WorldPortalExt,
         chunk: &mut T,
         random: &mut RandomGenerator,
         center_pos: BlockPos,
         radius: i32,
         y: i32,
         giant_trunk: bool,
-        foliage_provider: &BlockState,
+        foliage_provider: &BlockStateProvider,
         foliage_height: i32,
         flipped: bool,
     ) {
@@ -134,7 +143,13 @@ impl PoplarFoliagePlacer {
                     continue;
                 }
                 let pos = BlockPos(center_pos.0.add_raw(x, y, z));
-                if FoliagePlacer::place_foliage_block(chunk, pos, foliage_provider) {
+                if FoliagePlacer::place_foliage_block(
+                    block_registry,
+                    chunk,
+                    random,
+                    pos,
+                    foliage_provider,
+                ) {
                     foliage_positions.push(pos);
                 }
             }

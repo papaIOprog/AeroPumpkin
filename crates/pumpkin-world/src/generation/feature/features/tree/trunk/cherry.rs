@@ -1,4 +1,4 @@
-use pumpkin_data::{BlockState, BlockStateId};
+use pumpkin_data::{BlockDirection, BlockStateId};
 use pumpkin_util::math::int_provider::{IntProvider, UniformIntProvider};
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::random::{RandomGenerator, RandomImpl};
@@ -28,7 +28,8 @@ impl CherryTrunkPlacer {
         chunk: &mut T,
         random: &mut RandomGenerator,
         below_trunk_provider: &BlockStateProvider,
-        trunk_state: &BlockState,
+        trunk_provider: &BlockStateProvider,
+        force_dirt: bool,
     ) -> (Vec<TreeNode>, Vec<BlockPos>) {
         TrunkPlacer::set_dirt(
             block_registry,
@@ -36,6 +37,7 @@ impl CherryTrunkPlacer {
             random,
             &start_pos.down(),
             below_trunk_provider,
+            force_dirt,
         );
 
         let mut logs = Vec::new();
@@ -67,7 +69,7 @@ impl CherryTrunkPlacer {
 
         for y in 0..trunk_height {
             let pos = start_pos.up_height(y as i32);
-            if TrunkPlacer::place(chunk, &pos, trunk_state) {
+            if TrunkPlacer::place(block_registry, chunk, random, &pos, trunk_provider) {
                 logs.push(pos);
             }
         }
@@ -81,21 +83,18 @@ impl CherryTrunkPlacer {
             });
         }
 
-        let directions = [
-            BlockPos::new(0, 0, -1), // North
-            BlockPos::new(0, 0, 1),  // South
-            BlockPos::new(-1, 0, 0), // West
-            BlockPos::new(1, 0, 0),  // East
-        ];
-        let branch_direction = directions[random.next_bounded_i32(4) as usize];
+        // Vanilla `CherryTrunkPlacer`: `Direction.Plane.HORIZONTAL.getRandomDirection(random)`.
+        let branch_offset = BlockDirection::random_horizontal(random).to_offset();
+        let branch_direction = BlockPos::new(branch_offset.x, 0, branch_offset.z);
 
         let (node1, logs1) = self.generate_branch(
+            block_registry,
             placer,
             height,
             start_pos,
             chunk,
             random,
-            trunk_state,
+            trunk_provider,
             branch_direction,
             first_branch_offset,
             first_branch_offset < trunk_height as i32 - 1,
@@ -106,12 +105,13 @@ impl CherryTrunkPlacer {
         if has_both_side_branches {
             let opposite_direction = BlockPos::new(-branch_direction.0.x, 0, -branch_direction.0.z);
             let (node2, logs2) = self.generate_branch(
+                block_registry,
                 placer,
                 height,
                 start_pos,
                 chunk,
                 random,
-                trunk_state,
+                trunk_provider,
                 opposite_direction,
                 second_branch_offset,
                 second_branch_offset < trunk_height as i32 - 1,
@@ -126,12 +126,13 @@ impl CherryTrunkPlacer {
     #[expect(clippy::too_many_arguments)]
     fn generate_branch<T: GenerationCache>(
         &self,
+        block_registry: &dyn WorldPortalExt,
         _placer: &TrunkPlacer,
         tree_height: u32,
         origin: BlockPos,
         chunk: &mut T,
         random: &mut RandomGenerator,
-        trunk_state: &BlockState,
+        trunk_provider: &BlockStateProvider,
         branch_direction: BlockPos,
         offset_from_origin: i32,
         middle_continues_upwards: bool,
@@ -160,11 +161,17 @@ impl CherryTrunkPlacer {
         } else {
             Axis::Z
         };
-        let sideways_state = Self::get_sideways_state(trunk_state.id, axis).to_state();
 
         for _ in 0..steps_horizontally {
             log_pos = log_pos.add(branch_direction.0.x, 0, branch_direction.0.z);
-            if TrunkPlacer::place(chunk, &log_pos, sideways_state) {
+            if TrunkPlacer::place_with(
+                block_registry,
+                chunk,
+                random,
+                &log_pos,
+                trunk_provider,
+                |state| Self::get_sideways_state(state.id, axis).to_state(),
+            ) {
                 logs.push(log_pos);
             }
         }
@@ -195,12 +202,19 @@ impl CherryTrunkPlacer {
 
             if grow_vertically {
                 log_pos = log_pos.up_height(vertical_direction);
-                if TrunkPlacer::place(chunk, &log_pos, trunk_state) {
+                if TrunkPlacer::place(block_registry, chunk, random, &log_pos, trunk_provider) {
                     logs.push(log_pos);
                 }
             } else {
                 log_pos = log_pos.add(branch_direction.0.x, 0, branch_direction.0.z);
-                if TrunkPlacer::place(chunk, &log_pos, sideways_state) {
+                if TrunkPlacer::place_with(
+                    block_registry,
+                    chunk,
+                    random,
+                    &log_pos,
+                    trunk_provider,
+                    |state| Self::get_sideways_state(state.id, axis).to_state(),
+                ) {
                     logs.push(log_pos);
                 }
             }

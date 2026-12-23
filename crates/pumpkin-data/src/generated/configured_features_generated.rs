@@ -150,6 +150,7 @@ fn build_configured_features()
                 }),
             },
             ignore_vines: true,
+            force_dirt: false,
             below_trunk_provider: BlockStateProvider::Simple(SimpleStateProvider {
                 state: pumpkin_data::Block::DIRT.default_state,
             }),
@@ -324,6 +325,7 @@ fn build_configured_features()
                 }),
             },
             ignore_vines: false,
+            force_dirt: true,
             below_trunk_provider: BlockStateProvider::Simple(SimpleStateProvider {
                 state: pumpkin_data::Block::ROOTED_DIRT.default_state,
             }),
@@ -444,6 +446,7 @@ fn build_configured_features()
                 }),
             },
             ignore_vines: true,
+            force_dirt: false,
             below_trunk_provider: BlockStateProvider::Simple(SimpleStateProvider {
                 state: pumpkin_data::Block::DIRT.default_state,
             }),
@@ -498,6 +501,7 @@ fn build_configured_features()
                 }),
             },
             ignore_vines: true,
+            force_dirt: false,
             below_trunk_provider: BlockStateProvider::Simple(SimpleStateProvider {
                 state: pumpkin_data::Block::DIRT.default_state,
             }),
@@ -554,6 +558,7 @@ fn build_configured_features()
                 }),
             },
             ignore_vines: true,
+            force_dirt: false,
             below_trunk_provider: BlockStateProvider::Simple(SimpleStateProvider {
                 state: pumpkin_data::Block::DIRT.default_state,
             }),
@@ -610,6 +615,7 @@ fn build_configured_features()
                 }),
             },
             ignore_vines: true,
+            force_dirt: false,
             below_trunk_provider: BlockStateProvider::Simple(SimpleStateProvider {
                 state: pumpkin_data::Block::DIRT.default_state,
             }),
@@ -977,6 +983,7 @@ fn build_configured_features()
                 }),
             },
             ignore_vines: true,
+            force_dirt: false,
             below_trunk_provider: BlockStateProvider::Simple(SimpleStateProvider {
                 state: pumpkin_data::Block::DIRT.default_state,
             }),
@@ -1072,6 +1079,7 @@ fn build_configured_features()
                 }),
             },
             ignore_vines: true,
+            force_dirt: false,
             below_trunk_provider: BlockStateProvider::Simple(SimpleStateProvider {
                 state: pumpkin_data::Block::DIRT.default_state,
             }),
@@ -1454,6 +1462,7 @@ fn build_configured_features()
                 }),
             },
             ignore_vines: true,
+            force_dirt: false,
             below_trunk_provider: BlockStateProvider::Simple(SimpleStateProvider {
                 state: pumpkin_data::Block::DIRT.default_state,
             }),
@@ -2112,6 +2121,7 @@ fn build_configured_features()
                 }),
             },
             ignore_vines: true,
+            force_dirt: false,
             below_trunk_provider: BlockStateProvider::Simple(SimpleStateProvider {
                 state: pumpkin_data::Block::DIRT.default_state,
             }),
@@ -2166,6 +2176,7 @@ fn build_configured_features()
                 }),
             },
             ignore_vines: true,
+            force_dirt: false,
             below_trunk_provider: BlockStateProvider::Simple(SimpleStateProvider {
                 state: pumpkin_data::Block::DIRT.default_state,
             }),
@@ -2222,6 +2233,7 @@ fn build_configured_features()
                 }),
             },
             ignore_vines: true,
+            force_dirt: false,
             below_trunk_provider: BlockStateProvider::Simple(SimpleStateProvider {
                 state: pumpkin_data::Block::DIRT.default_state,
             }),
@@ -2278,6 +2290,7 @@ fn build_configured_features()
                 }),
             },
             ignore_vines: true,
+            force_dirt: false,
             below_trunk_provider: BlockStateProvider::Simple(SimpleStateProvider {
                 state: pumpkin_data::Block::DIRT.default_state,
             }),
@@ -2334,6 +2347,7 @@ fn build_configured_features()
                 }),
             },
             ignore_vines: true,
+            force_dirt: false,
             below_trunk_provider: BlockStateProvider::Simple(SimpleStateProvider {
                 state: pumpkin_data::Block::DIRT.default_state,
             }),
@@ -3259,6 +3273,7 @@ fn build_configured_features()
                 }),
             },
             ignore_vines: false,
+            force_dirt: false,
             below_trunk_provider: BlockStateProvider::Simple(SimpleStateProvider {
                 state: pumpkin_data::Block::DIRT.default_state,
             }),
@@ -3313,6 +3328,7 @@ fn build_configured_features()
                 }),
             },
             ignore_vines: true,
+            force_dirt: false,
             below_trunk_provider: BlockStateProvider::Simple(SimpleStateProvider {
                 state: pumpkin_data::Block::DIRT.default_state,
             }),
@@ -3375,6 +3391,7 @@ fn build_configured_features()
                 }),
             },
             ignore_vines: true,
+            force_dirt: false,
             below_trunk_provider: BlockStateProvider::Simple(SimpleStateProvider {
                 state: pumpkin_data::Block::DIRT.default_state,
             }),
@@ -3509,6 +3526,7 @@ fn build_configured_features()
                 }),
             },
             ignore_vines: true,
+            force_dirt: false,
             below_trunk_provider: BlockStateProvider::Simple(SimpleStateProvider {
                 state: pumpkin_data::Block::DIRT.default_state,
             }),
@@ -3678,6 +3696,7 @@ fn build_configured_features()
                 }),
             },
             ignore_vines: false,
+            force_dirt: false,
             below_trunk_provider: BlockStateProvider::Simple(SimpleStateProvider {
                 state: pumpkin_data::Block::DIRT.default_state,
             }),
@@ -3744,6 +3763,7 @@ fn build_configured_features()
                 }),
             },
             ignore_vines: false,
+            force_dirt: false,
             below_trunk_provider: BlockStateProvider::Simple(SimpleStateProvider {
                 state: pumpkin_data::Block::DIRT.default_state,
             }),
@@ -3817,6 +3837,7 @@ fn build_configured_features()
                 }),
             },
             ignore_vines: false,
+            force_dirt: false,
             below_trunk_provider: BlockStateProvider::Simple(SimpleStateProvider {
                 state: pumpkin_data::Block::DIRT.default_state,
             }),
@@ -4051,6 +4072,7 @@ fn build_configured_features()
                 }),
             },
             ignore_vines: true,
+            force_dirt: false,
             below_trunk_provider: BlockStateProvider::Simple(SimpleStateProvider {
                 state: pumpkin_data::Block::DIRT.default_state,
             }),
@@ -4105,6 +4127,7 @@ fn build_configured_features()
                 }),
             },
             ignore_vines: true,
+            force_dirt: false,
             below_trunk_provider: BlockStateProvider::Simple(SimpleStateProvider {
                 state: pumpkin_data::Block::DIRT.default_state,
             }),
@@ -4161,6 +4184,7 @@ fn build_configured_features()
                 }),
             },
             ignore_vines: true,
+            force_dirt: false,
             below_trunk_provider: BlockStateProvider::Simple(SimpleStateProvider {
                 state: pumpkin_data::Block::DIRT.default_state,
             }),
@@ -4217,6 +4241,7 @@ fn build_configured_features()
                 }),
             },
             ignore_vines: true,
+            force_dirt: false,
             below_trunk_provider: BlockStateProvider::Simple(SimpleStateProvider {
                 state: pumpkin_data::Block::DIRT.default_state,
             }),
@@ -5700,6 +5725,7 @@ fn build_configured_features()
                 }),
             },
             ignore_vines: true,
+            force_dirt: false,
             below_trunk_provider: BlockStateProvider::Simple(SimpleStateProvider {
                 state: pumpkin_data::Block::DIRT.default_state,
             }),
@@ -6167,6 +6193,7 @@ fn build_configured_features()
                 }),
             },
             ignore_vines: true,
+            force_dirt: false,
             below_trunk_provider: BlockStateProvider::Simple(SimpleStateProvider {
                 state: pumpkin_data::Block::DIRT.default_state,
             }),
@@ -6221,6 +6248,7 @@ fn build_configured_features()
                 }),
             },
             ignore_vines: true,
+            force_dirt: false,
             below_trunk_provider: BlockStateProvider::Simple(SimpleStateProvider {
                 state: pumpkin_data::Block::DIRT.default_state,
             }),
@@ -6277,6 +6305,7 @@ fn build_configured_features()
                 }),
             },
             ignore_vines: true,
+            force_dirt: false,
             below_trunk_provider: BlockStateProvider::Simple(SimpleStateProvider {
                 state: pumpkin_data::Block::DIRT.default_state,
             }),
@@ -6333,6 +6362,7 @@ fn build_configured_features()
                 }),
             },
             ignore_vines: false,
+            force_dirt: false,
             below_trunk_provider: BlockStateProvider::Simple(SimpleStateProvider {
                 state: pumpkin_data::Block::DIRT.default_state,
             }),
@@ -6408,6 +6438,7 @@ fn build_configured_features()
                 }),
             },
             ignore_vines: true,
+            force_dirt: false,
             below_trunk_provider: BlockStateProvider::Simple(SimpleStateProvider {
                 state: pumpkin_data::Block::DIRT.default_state,
             }),

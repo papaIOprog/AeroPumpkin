@@ -1,4 +1,4 @@
-use pumpkin_data::{BlockDirection, BlockState};
+use pumpkin_data::BlockDirection;
 use pumpkin_util::{
     math::position::BlockPos,
     random::{RandomGenerator, RandomImpl},
@@ -25,31 +25,20 @@ impl DarkOakTrunkPlacer {
         chunk: &mut T,
         random: &mut RandomGenerator,
         below_trunk_provider: &BlockStateProvider,
-        trunk_block: &BlockState,
+        trunk_provider: &BlockStateProvider,
+        force_dirt: bool,
     ) -> (Vec<TreeNode>, Vec<BlockPos>) {
         let below = start_pos.down();
-        TrunkPlacer::set_dirt(block_registry, chunk, random, &below, below_trunk_provider);
-        TrunkPlacer::set_dirt(
-            block_registry,
-            chunk,
-            random,
-            &below.east(),
-            below_trunk_provider,
-        );
-        TrunkPlacer::set_dirt(
-            block_registry,
-            chunk,
-            random,
-            &below.south(),
-            below_trunk_provider,
-        );
-        TrunkPlacer::set_dirt(
-            block_registry,
-            chunk,
-            random,
-            &below.south().east(),
-            below_trunk_provider,
-        );
+        for dirt_pos in [below, below.east(), below.south(), below.south().east()] {
+            TrunkPlacer::set_dirt(
+                block_registry,
+                chunk,
+                random,
+                &dirt_pos,
+                below_trunk_provider,
+                force_dirt,
+            );
+        }
 
         let lean_direction = BlockDirection::random_horizontal(random);
         let lean_height = height as i32 - random.next_bounded_i32(4);
@@ -74,16 +63,22 @@ impl DarkOakTrunkPlacer {
             // Check if air or leaves at the main 2x2 position
             let state = GenerationCache::get_block_state(chunk, &pos.0);
             if TreeFeature::is_air_or_leaves(state.to_state(), state.to_block_id()) {
-                if TrunkPlacer::try_place(chunk, &pos, trunk_block) {
+                if TrunkPlacer::place(block_registry, chunk, random, &pos, trunk_provider) {
                     trunk_poses.push(pos);
                 }
-                if TrunkPlacer::try_place(chunk, &pos.east(), trunk_block) {
+                if TrunkPlacer::place(block_registry, chunk, random, &pos.east(), trunk_provider) {
                     trunk_poses.push(pos.east());
                 }
-                if TrunkPlacer::try_place(chunk, &pos.south(), trunk_block) {
+                if TrunkPlacer::place(block_registry, chunk, random, &pos.south(), trunk_provider) {
                     trunk_poses.push(pos.south());
                 }
-                if TrunkPlacer::try_place(chunk, &pos.east().south(), trunk_block) {
+                if TrunkPlacer::place(
+                    block_registry,
+                    chunk,
+                    random,
+                    &pos.east().south(),
+                    trunk_provider,
+                ) {
                     trunk_poses.push(pos.east().south());
                 }
             }
@@ -109,13 +104,15 @@ impl DarkOakTrunkPlacer {
                             ey - branch_y - 1,
                             start_pos.0.z + oz,
                         );
-                        if TrunkPlacer::try_place(chunk, &pos, trunk_block) {
+                        if TrunkPlacer::place(block_registry, chunk, random, &pos, trunk_provider) {
                             trunk_poses.push(pos);
                         }
                     }
 
+                    // Vanilla `DarkOakTrunkPlacer.placeTrunk`: foliage attaches around the leaned
+                    // top `(tx, ey, tz)`, not `(start_pos.x, ey, start_pos.z)`.
                     nodes.push(TreeNode {
-                        center: BlockPos::new(start_pos.0.x + ox, ey, start_pos.0.z + oz),
+                        center: BlockPos::new(tx + ox, ey, tz + oz),
                         foliage_radius: 0,
                         giant_trunk: false,
                     });
