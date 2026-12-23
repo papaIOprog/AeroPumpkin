@@ -888,13 +888,13 @@ impl StructurePiecesCollector {
         let chunk = cache.get_center_chunk();
         let chunk_x = start_block_x(chunk.x);
         let chunk_z = start_block_z(chunk.z);
-        // Vanilla `getWritableArea`: the world's bottom and top block layers stay untouched.
+        // Vanilla `getWritableArea`: y from `minBuildHeight + 1` to `maxBuildHeight - 1`.
         let chunk_box = BlockBox::new(
             chunk_x,
             chunk.bottom_y() as i32 + 1,
             chunk_z,
             chunk_x + 15,
-            chunk.bottom_y() as i32 + chunk.height() as i32 - 2,
+            chunk.bottom_y() as i32 + chunk.height() as i32 - 1,
             chunk_z + 15,
         );
 
