@@ -61,8 +61,8 @@ pub trait BlockPlacer {
     fn get_block_state(&self, pos: &Vector3<i32>) -> BlockStateId;
     fn set_block_state(&mut self, pos: &Vector3<i32>, state: &BlockState);
     fn add_block_entity(&mut self, nbt: NbtCompound);
-    /// The y of the top block of `heightmap` at `x`/`z` (vanilla `LevelReader.getHeight`), or
-    /// `None` where no heightmap is tracked, which leaves `GravityProcessor` inactive.
+    /// The first free y of `heightmap` at `x`/`z` (vanilla `LevelReader.getHeight`), or `None`
+    /// where no heightmap is tracked, which leaves `GravityProcessor` inactive.
     fn heightmap_height(
         &self,
         _heightmap: processor::HeightmapType,
@@ -107,7 +107,7 @@ impl BlockPlacer for RegionPlacer<'_> {
             }
         };
         self.0.get_chunk(x >> 4, z >> 4)?;
-        Some(self.0.get_top_y(&map, x, z) - 1)
+        Some(self.0.get_top_y(&map, x, z))
     }
 }
 

@@ -355,13 +355,15 @@ impl RuinedPortalPiece {
                 if adjusted_distance < max_distance {
                     let prob = NETHERRACK_PROBABILITY_BY_DISTANCE[adjusted_distance as usize];
                     if random.next_f64() < prob as f64 {
+                        // `getSurfaceY` is `getHeight - 1`: the top block.
                         let surface_y = region
                             .heightmap_height(
                                 self.vertical_placement.get_processor_heightmap_type(),
                                 x,
                                 z,
                             )
-                            .unwrap_or(0);
+                            .unwrap_or(1)
+                            - 1;
                         let y = if follow_ground_surface {
                             surface_y
                         } else {

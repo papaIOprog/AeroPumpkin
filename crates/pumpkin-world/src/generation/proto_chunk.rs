@@ -1860,8 +1860,7 @@ impl BlockPlacer for ProtoChunk {
             HeightmapType::MotionBlocking => HeightMap::MotionBlocking,
             HeightmapType::MotionBlockingNoLeaves => HeightMap::MotionBlockingNoLeaves,
         };
-        // `LevelReader.getHeight` is the top block's y; the stored maps hold the first free y.
-        Some(self.get_top_y(&map, x, z) - 1)
+        Some(self.get_top_y(&map, x, z))
     }
 
     fn set_block_state(&mut self, pos: &Vector3<i32>, state: &BlockState) {
