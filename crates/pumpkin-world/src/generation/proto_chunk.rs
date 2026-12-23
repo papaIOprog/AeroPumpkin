@@ -87,6 +87,9 @@ pub trait GenerationCache: HeightLimitView + BlockAccessor {
         chunk_x: i32,
         chunk_z: i32,
     ) -> Option<&crate::generation::blender::blending_data::BlendingData>;
+    /// Vanilla `LevelWriter.scheduleTick(pos, fluid, 0)`: the fluid ticks once the chunk is live,
+    /// so a placed spring starts flowing.
+    fn schedule_fluid_tick(&mut self, _x: i32, _y: i32, _z: i32, _fluid: &'static Fluid) {}
     fn get_sea_level(&self) -> i32 {
         63
     }
@@ -1939,6 +1942,9 @@ impl GenerationCache for ProtoChunk {
         _cz: i32,
     ) -> Option<&crate::generation::blender::blending_data::BlendingData> {
         None
+    }
+    fn schedule_fluid_tick(&mut self, x: i32, y: i32, z: i32, fluid: &'static Fluid) {
+        Self::schedule_fluid_tick(self, x, y, z, fluid);
     }
     fn get_sea_level(&self) -> i32 {
         Self::get_sea_level(self)

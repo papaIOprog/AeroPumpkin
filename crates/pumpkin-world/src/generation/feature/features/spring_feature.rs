@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
-use pumpkin_data::tag::RegistryKey;
-use pumpkin_data::tag::get_tag_ids;
+use pumpkin_data::fluid::Fluid;
+use pumpkin_data::tag::{RegistryKey, get_tag_ids};
 use pumpkin_data::{Block, BlockDirection, BlockId, BlockState};
 use pumpkin_util::{math::position::BlockPos, random::RandomGenerator};
 
@@ -152,6 +152,13 @@ impl SpringFeatureFeature {
         }
         if valid == self.rock_count && air == self.hole_count {
             chunk.set_block_state(&pos.0, self.state);
+            // `scheduleTick(pos, state.getType(), 0)`: the spring flows as soon as the chunk ticks.
+            let fluid = match self.state.id.to_block_id() {
+                id if id == Block::LAVA.id => &Fluid::LAVA,
+                id if id == Block::WATER.id => &Fluid::WATER,
+                _ => return true,
+            };
+            chunk.schedule_fluid_tick(pos.0.x, pos.0.y, pos.0.z, fluid);
             return true;
         }
         false

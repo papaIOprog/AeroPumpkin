@@ -320,6 +320,12 @@ impl GenerationCache for Cache {
         }
     }
 
+    fn schedule_fluid_tick(&mut self, x: i32, y: i32, z: i32, fluid: &'static Fluid) {
+        if let Some(chunk) = self.get_chunk_mut(x >> 4, z >> 4) {
+            ProtoChunk::schedule_fluid_tick(chunk, x, y, z, fluid);
+        }
+    }
+
     fn get_top_y(&self, heightmap: &HeightMap, x: i32, z: i32) -> i32 {
         match heightmap {
             HeightMap::WorldSurfaceWg => self.top_world_surface_wg_exclusive(x, z),
@@ -597,6 +603,10 @@ impl GenerationCache for RegionCache<'_> {
         chunk_z: i32,
     ) -> Option<&crate::generation::blender::blending_data::BlendingData> {
         self.0.get_blending_data(chunk_x, chunk_z)
+    }
+
+    fn schedule_fluid_tick(&mut self, x: i32, y: i32, z: i32, fluid: &'static Fluid) {
+        self.0.schedule_fluid_tick(x, y, z, fluid);
     }
 
     fn get_sea_level(&self) -> i32 {
