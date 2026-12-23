@@ -408,8 +408,8 @@ pub fn place_template_with_options(
         }
     }
 
-    // Phase 3: write the blocks. `GravityProcessor` (last in a projection chain) moves the block
-    // onto the heightmap and resets it to the raw entry, like vanilla.
+    // Phase 3: write the blocks. `GravityProcessor` (last in a projection chain) puts every
+    // block `offset + local y` above the heightmap and keeps the state the chain produced.
     let gravity = processors.iter().rev().find_map(|p| match p {
         StructureProcessor::Gravity { heightmap, offset } => Some((*heightmap, *offset)),
         _ => None,
@@ -418,18 +418,15 @@ pub fn place_template_with_options(
     for entry in pending {
         let PendingBlock {
             mut world_pos,
-            mut state,
-            mut nbt,
-            raw_state,
-            raw_nbt,
+            state,
+            nbt,
             local_y,
+            ..
         } = entry;
         if let Some((heightmap, offset)) = gravity
             && let Some(height) = placer.heightmap_height(heightmap, world_pos.x, world_pos.z)
         {
             world_pos.y = height + offset + local_y;
-            state = raw_state;
-            nbt = raw_nbt;
         }
         // Legacy pool elements ignore air after jigsaw replacement and custom processors.
         if skip_air && state.id.to_block_id() == pumpkin_data::Block::AIR.id {
