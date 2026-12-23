@@ -411,7 +411,7 @@ impl StructureProcessor {
         placer: &impl BlockPlacer,
         world_pos: Vector3<i32>,
         raw_state: &'static BlockState,
-        raw_nbt: &Option<NbtCompound>,
+        _raw_nbt: &Option<NbtCompound>,
         state: &mut &'static BlockState,
         nbt: &mut Option<NbtCompound>,
         context: &mut ProcessorContext,
@@ -419,10 +419,11 @@ impl StructureProcessor {
     ) -> Option<()> {
         match self {
             Self::Rule(rules) => {
-                // The input predicate reads the raw entry; the modifier starts from the raw nbt.
-                let mut out_nbt = raw_nbt.clone();
+                // Vanilla `RuleProcessor.processBlock` tests and modifies `currentBlockInfo`
+                // (`$$4.state()` / `$$4.nbt()`), not `originalBlockInfo`.
+                let mut out_nbt = nbt.clone();
                 if let Some(processed) =
-                    process_rules(rules, placer, world_pos, raw_state, &mut out_nbt, context)
+                    process_rules(rules, placer, world_pos, state, &mut out_nbt, context)
                 {
                     *state = processed;
                     *nbt = out_nbt;
@@ -464,8 +465,13 @@ impl StructureProcessor {
                     *nbt = None;
                     let final_str = final_state_str.as_deref().unwrap_or("minecraft:air");
                     let palette_entry = PaletteEntry::from_string(final_str);
-                    *state = BlockStateResolver::resolve_simple(&palette_entry)
+                    let resolved = BlockStateResolver::resolve_simple(&palette_entry)
                         .unwrap_or(Block::AIR.default_state);
+                    // Vanilla `JigsawReplacementProcessor.processBlock`: `structure_void` drops the block.
+                    if resolved.id.to_block_id() == BlockId::STRUCTURE_VOID {
+                        return None;
+                    }
+                    *state = resolved;
                 }
             }
             Self::LavaSubmergedBlock => {
@@ -509,24 +515,29 @@ fn process_rules(
     None
 }
 
-fn replace_preserving_properties(
+/// Vanilla `BlackstoneReplaceProcessor`: copies only `facing`, `half` and `type` onto the
+/// target block's default state.
+fn replace_blackstone_properties(
     old_state: &'static BlockState,
     target_block: &'static Block,
 ) -> &'static BlockState {
     let old_block = Block::from_id(old_state.id.to_block_id());
-    old_block
-        .properties(old_state.id)
-        .map_or(target_block.default_state, |props_source| {
-            let props: Vec<(&str, &str)> = props_source
-                .to_props()
-                .iter()
-                .map(|(k, v)| (*k, *v))
-                .collect();
-            let new_state_id = target_block
-                .from_properties(&props)
-                .to_state_id(target_block);
-            BlockState::from_id(new_state_id)
-        })
+    let Some(props_source) = old_block.properties(old_state.id) else {
+        return target_block.default_state;
+    };
+    let props_vec = props_source.to_props();
+    let copied: Vec<(&str, &str)> = props_vec
+        .iter()
+        .copied()
+        .filter(|(k, _)| matches!(*k, "facing" | "half" | "type"))
+        .collect();
+    if copied.is_empty() {
+        return target_block.default_state;
+    }
+    let new_state_id = target_block
+        .from_properties(&copied)
+        .to_state_id(target_block);
+    BlockState::from_id(new_state_id)
 }
 
 fn get_random_facing_stairs(
@@ -633,42 +644,32 @@ fn process_block_age(
 
 fn process_blackstone_replace(state: &'static BlockState) -> &'static BlockState {
     let block_id = state.id.to_block_id();
-    match block_id {
-        BlockId::COBBLESTONE | BlockId::MOSSY_COBBLESTONE | BlockId::INFESTED_COBBLESTONE => {
-            Block::BLACKSTONE.default_state
+    let target = match block_id {
+        BlockId::COBBLESTONE | BlockId::MOSSY_COBBLESTONE => &Block::BLACKSTONE,
+        BlockId::STONE => &Block::POLISHED_BLACKSTONE,
+        BlockId::STONE_BRICKS | BlockId::MOSSY_STONE_BRICKS => &Block::POLISHED_BLACKSTONE_BRICKS,
+        BlockId::CRACKED_STONE_BRICKS => &Block::CRACKED_POLISHED_BLACKSTONE_BRICKS,
+        BlockId::CHISELED_STONE_BRICKS => &Block::CHISELED_POLISHED_BLACKSTONE,
+        BlockId::COBBLESTONE_STAIRS | BlockId::MOSSY_COBBLESTONE_STAIRS => {
+            &Block::BLACKSTONE_STAIRS
         }
-        BlockId::STONE | BlockId::INFESTED_STONE => Block::POLISHED_BLACKSTONE.default_state,
-        BlockId::STONE_BRICKS
-        | BlockId::MOSSY_STONE_BRICKS
-        | BlockId::INFESTED_STONE_BRICKS
-        | BlockId::INFESTED_MOSSY_STONE_BRICKS => Block::POLISHED_BLACKSTONE_BRICKS.default_state,
-        BlockId::CRACKED_STONE_BRICKS | BlockId::INFESTED_CRACKED_STONE_BRICKS => {
-            Block::CRACKED_POLISHED_BLACKSTONE_BRICKS.default_state
-        }
-        BlockId::CHISELED_STONE_BRICKS | BlockId::INFESTED_CHISELED_STONE_BRICKS => {
-            Block::CHISELED_POLISHED_BLACKSTONE.default_state
-        }
+        BlockId::STONE_STAIRS => &Block::POLISHED_BLACKSTONE_STAIRS,
         BlockId::STONE_BRICK_STAIRS | BlockId::MOSSY_STONE_BRICK_STAIRS => {
-            replace_preserving_properties(state, &Block::POLISHED_BLACKSTONE_BRICK_STAIRS)
+            &Block::POLISHED_BLACKSTONE_BRICK_STAIRS
         }
-        BlockId::COBBLESTONE_STAIRS | BlockId::MOSSY_COBBLESTONE_STAIRS | BlockId::STONE_STAIRS => {
-            replace_preserving_properties(state, &Block::BLACKSTONE_STAIRS)
-        }
+        BlockId::COBBLESTONE_SLAB | BlockId::MOSSY_COBBLESTONE_SLAB => &Block::BLACKSTONE_SLAB,
+        BlockId::SMOOTH_STONE_SLAB | BlockId::STONE_SLAB => &Block::POLISHED_BLACKSTONE_SLAB,
         BlockId::STONE_BRICK_SLAB | BlockId::MOSSY_STONE_BRICK_SLAB => {
-            replace_preserving_properties(state, &Block::POLISHED_BLACKSTONE_BRICK_SLAB)
-        }
-        BlockId::COBBLESTONE_SLAB | BlockId::MOSSY_COBBLESTONE_SLAB | BlockId::STONE_SLAB => {
-            replace_preserving_properties(state, &Block::BLACKSTONE_SLAB)
+            &Block::POLISHED_BLACKSTONE_BRICK_SLAB
         }
         BlockId::STONE_BRICK_WALL | BlockId::MOSSY_STONE_BRICK_WALL => {
-            replace_preserving_properties(state, &Block::POLISHED_BLACKSTONE_BRICK_WALL)
+            &Block::POLISHED_BLACKSTONE_BRICK_WALL
         }
-        BlockId::COBBLESTONE_WALL | BlockId::MOSSY_COBBLESTONE_WALL => {
-            replace_preserving_properties(state, &Block::BLACKSTONE_WALL)
-        }
-        BlockId::IRON_BARS => replace_preserving_properties(state, &Block::CHAIN),
-        _ => state,
-    }
+        BlockId::COBBLESTONE_WALL | BlockId::MOSSY_COBBLESTONE_WALL => &Block::BLACKSTONE_WALL,
+        BlockId::IRON_BARS => &Block::CHAIN,
+        _ => return state,
+    };
+    replace_blackstone_properties(state, target)
 }
 
 #[derive(Deserialize, Debug)]
@@ -1418,5 +1419,153 @@ mod tests {
                 rottable_blocks: None,
             }] if (*integrity - 0.05).abs() < f32::EPSILON
         ));
+    }
+
+    struct AirPlacer;
+
+    impl BlockPlacer for AirPlacer {
+        fn get_block_state(&self, _pos: &Vector3<i32>) -> pumpkin_data::BlockStateId {
+            Block::AIR.default_state.id
+        }
+
+        fn set_block_state(&mut self, _pos: &Vector3<i32>, _state: &BlockState) {}
+
+        fn add_block_entity(&mut self, _nbt: NbtCompound) {}
+    }
+
+    #[test]
+    fn blackstone_replace_maps_stone_stairs_and_slabs() {
+        use pumpkin_util::random::legacy_rand::LegacyRand;
+
+        let stairs_state = BlockState::from_id(
+            Block::STONE_STAIRS
+                .from_properties(&[("facing", "west"), ("half", "top")])
+                .to_state_id(&Block::STONE_STAIRS),
+        );
+        let slab_state = BlockState::from_id(
+            Block::SMOOTH_STONE_SLAB
+                .from_properties(&[("type", "top")])
+                .to_state_id(&Block::SMOOTH_STONE_SLAB),
+        );
+
+        let proc = StructureProcessor::BlackstoneReplace;
+        let mut rng = LegacyRand::from_seed(1);
+        let mut ctx = ProcessorContext::new(Vector3::new(0, 0, 0), &[], &mut rng);
+        let mut nbt = None;
+
+        let mut state = stairs_state;
+        assert!(
+            proc.process_block(
+                &AirPlacer,
+                Vector3::new(0, 0, 0),
+                stairs_state,
+                &None,
+                &mut state,
+                &mut nbt,
+                &mut ctx,
+                &mut rng
+            )
+            .is_some()
+        );
+        assert_eq!(state.id.to_block_id(), Block::POLISHED_BLACKSTONE_STAIRS.id);
+        let out_props = Block::POLISHED_BLACKSTONE_STAIRS
+            .properties(state.id)
+            .map(|p| p.to_props())
+            .unwrap_or_default();
+        assert!(out_props.contains(&("facing", "west")));
+        assert!(out_props.contains(&("half", "top")));
+
+        let mut state = slab_state;
+        assert!(
+            proc.process_block(
+                &AirPlacer,
+                Vector3::new(0, 0, 0),
+                slab_state,
+                &None,
+                &mut state,
+                &mut nbt,
+                &mut ctx,
+                &mut rng
+            )
+            .is_some()
+        );
+        assert_eq!(state.id.to_block_id(), Block::POLISHED_BLACKSTONE_SLAB.id);
+        let out_props = Block::POLISHED_BLACKSTONE_SLAB
+            .properties(state.id)
+            .map(|p| p.to_props())
+            .unwrap_or_default();
+        assert!(out_props.contains(&("type", "top")));
+
+        let mut state = Block::INFESTED_STONE.default_state;
+        assert!(
+            proc.process_block(
+                &AirPlacer,
+                Vector3::new(0, 0, 0),
+                Block::INFESTED_STONE.default_state,
+                &None,
+                &mut state,
+                &mut nbt,
+                &mut ctx,
+                &mut rng
+            )
+            .is_some()
+        );
+        assert_eq!(state.id.to_block_id(), Block::INFESTED_STONE.id);
+    }
+
+    #[test]
+    fn rule_processor_sees_previous_processor_output() {
+        use pumpkin_util::random::legacy_rand::LegacyRand;
+
+        let first = StructureProcessor::Rule(vec![ProcessorRule {
+            input_predicate: RuleTest::BlockMatch(Block::STONE.id),
+            location_predicate: RuleTest::AlwaysTrue,
+            position_predicate: PosRuleTest::AlwaysTrue,
+            output_state: Block::COBBLESTONE.default_state,
+            block_entity_modifier: None,
+        }]);
+        let second = StructureProcessor::Rule(vec![ProcessorRule {
+            input_predicate: RuleTest::BlockMatch(Block::COBBLESTONE.id),
+            location_predicate: RuleTest::AlwaysTrue,
+            position_predicate: PosRuleTest::AlwaysTrue,
+            output_state: Block::MOSSY_COBBLESTONE.default_state,
+            block_entity_modifier: None,
+        }]);
+
+        let raw = Block::STONE.default_state;
+        let mut state = raw;
+        let mut nbt = None;
+        let mut rng = LegacyRand::from_seed(1);
+        let mut ctx = ProcessorContext::new(Vector3::new(0, 0, 0), &[], &mut rng);
+
+        assert!(
+            first
+                .process_block(
+                    &AirPlacer,
+                    Vector3::new(0, 0, 0),
+                    raw,
+                    &None,
+                    &mut state,
+                    &mut nbt,
+                    &mut ctx,
+                    &mut rng
+                )
+                .is_some()
+        );
+        assert!(
+            second
+                .process_block(
+                    &AirPlacer,
+                    Vector3::new(0, 0, 0),
+                    raw,
+                    &None,
+                    &mut state,
+                    &mut nbt,
+                    &mut ctx,
+                    &mut rng
+                )
+                .is_some()
+        );
+        assert_eq!(state.id.to_block_id(), Block::MOSSY_COBBLESTONE.id);
     }
 }

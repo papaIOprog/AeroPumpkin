@@ -1,6 +1,6 @@
 use super::chunk_state::{Chunk, StagedChunkEnum};
 use crate::ProtoChunk;
-use crate::chunk::ChunkHeightmapType;
+use crate::chunk::{ChunkData, ChunkHeightmapType};
 use crate::generation::biome_coords;
 use crate::generation::generator;
 use crate::generation::height_limit::HeightLimitView;
@@ -8,9 +8,9 @@ use crate::generation::proto_chunk::GenerationCache;
 use crate::world::{BlockAccessor, WorldPortalExt};
 use pumpkin_config::lighting::LightingEngineConfig;
 use pumpkin_data::biome::Biome;
-use pumpkin_data::block_properties::is_air;
+use pumpkin_data::block_properties::{blocks_movement, is_air};
 use pumpkin_data::fluid::{Fluid, FluidState};
-use pumpkin_data::{Block, BlockState, BlockStateId};
+use pumpkin_data::{Block, BlockId, BlockState, BlockStateId};
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_util::HeightMap;
 use pumpkin_util::math::position::BlockPos;
@@ -219,6 +219,12 @@ impl GenerationCache for Cache {
         }
     }
 
+    fn has_chunk(&self, chunk_x: i32, chunk_z: i32) -> bool {
+        let dx = chunk_x - self.x;
+        let dz = chunk_z - self.z;
+        dx >= 0 && dx < self.size && dz >= 0 && dz < self.size
+    }
+
     fn get_center_chunk(&self) -> &ProtoChunk {
         let mid = ((self.size * self.size) >> 1) as usize;
         self.chunks[mid].get_proto_chunk()
@@ -351,8 +357,7 @@ impl GenerationCache for Cache {
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
                 let min_y = data.section.min_y;
-
-                heightmap.get(ChunkHeightmapType::MotionBlocking, x, z, min_y)
+                heightmap.get(ChunkHeightmapType::MotionBlocking, x, z, min_y) + 1
             }
             Chunk::Proto(data) => data.top_motion_blocking_block_height_exclusive(x, z),
         }
@@ -370,7 +375,7 @@ impl GenerationCache for Cache {
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
                 let min_y = data.section.min_y;
-                heightmap.get(ChunkHeightmapType::MotionBlockingNoLeaves, x, z, min_y)
+                heightmap.get(ChunkHeightmapType::MotionBlockingNoLeaves, x, z, min_y) + 1
             }
             Chunk::Proto(data) => data.top_motion_blocking_block_no_leaves_height_exclusive(x, z),
         }
@@ -384,7 +389,7 @@ impl GenerationCache for Cache {
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
                 let min_y = data.section.min_y;
-                heightmap.get(ChunkHeightmapType::WorldSurface, x, z, min_y) // can we return this?
+                heightmap.get(ChunkHeightmapType::WorldSurface, x, z, min_y) + 1
             }
             Chunk::Proto(data) => data.top_block_height_exclusive(x, z),
         }
@@ -397,9 +402,7 @@ impl GenerationCache for Cache {
             return 0;
         }
         match &self.chunks[(dx * self.size + dy) as usize] {
-            Chunk::Level(_data) => {
-                0 // todo missing
-            }
+            Chunk::Level(data) => Self::level_ocean_floor_height_exclusive(data, x, z),
             Chunk::Proto(data) => data.ocean_floor_height_exclusive(x, z),
         }
     }
@@ -461,6 +464,27 @@ impl GenerationCache for Cache {
 }
 
 impl Cache {
+    fn level_ocean_floor_height_exclusive(data: &ChunkData, x: i32, z: i32) -> i32 {
+        let min_y = data.section.min_y;
+        let top = {
+            let heightmap = data
+                .heightmap
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            heightmap.get(ChunkHeightmapType::MotionBlocking, x, z, min_y)
+        };
+        let local_x = (x & 15) as usize;
+        let local_z = (z & 15) as usize;
+        for y in (min_y..=top).rev() {
+            if let Some(state_id) = data.section.get_block_absolute_y(local_x, y, local_z)
+                && blocks_movement(state_id.to_state(), BlockId::from_state_id(state_id))
+            {
+                return y + 1;
+            }
+        }
+        min_y
+    }
+
     fn top_world_surface_wg_exclusive(&self, x: i32, z: i32) -> i32 {
         match &self.chunks[self.chunk_index(x, z)] {
             Chunk::Level(data) => {
@@ -469,7 +493,7 @@ impl Cache {
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
                 let min_y = data.section.min_y;
-                heightmap.get(ChunkHeightmapType::WorldSurface, x, z, min_y)
+                heightmap.get(ChunkHeightmapType::WorldSurface, x, z, min_y) + 1
             }
             Chunk::Proto(data) => data.world_surface_wg_height_exclusive(x, z),
         }
@@ -482,9 +506,7 @@ impl Cache {
             return 0;
         }
         match &self.chunks[(dx * self.size + dy) as usize] {
-            Chunk::Level(_data) => {
-                0 // todo missing
-            }
+            Chunk::Level(data) => Self::level_ocean_floor_height_exclusive(data, x, z),
             Chunk::Proto(data) => data.ocean_floor_wg_height_exclusive(x, z),
         }
     }
@@ -546,6 +568,10 @@ impl GenerationCache for RegionCache<'_> {
 
     fn get_chunk(&self, chunk_x: i32, chunk_z: i32) -> Option<&ProtoChunk> {
         self.0.get_chunk(chunk_x, chunk_z)
+    }
+
+    fn has_chunk(&self, chunk_x: i32, chunk_z: i32) -> bool {
+        self.0.has_chunk(chunk_x, chunk_z)
     }
 
     fn try_get_proto_chunk(&self, chunk_x: i32, chunk_z: i32) -> Option<&ProtoChunk> {

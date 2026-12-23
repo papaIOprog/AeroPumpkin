@@ -1181,31 +1181,13 @@ impl StructureTemplate {
     ) {
         if info.nbt.is_some() {
             block_entities_list.push(info);
-        } else if Self::is_full_cube_block(&info.state.name) {
+        } else if super::BlockStateResolver::resolve_simple(&info.state)
+            .is_some_and(pumpkin_data::BlockState::is_full_cube)
+        {
             full_block_list.push(info);
         } else {
             other_blocks_list.push(info);
         }
-    }
-
-    fn is_full_cube_block(name: &str) -> bool {
-        let stripped = name.strip_prefix("minecraft:").unwrap_or(name);
-        !(stripped.contains("air")
-            || stripped.contains("stair")
-            || stripped.contains("slab")
-            || stripped.contains("fence")
-            || stripped.contains("wall")
-            || stripped.contains("door")
-            || stripped.contains("torch")
-            || stripped.contains("pane")
-            || stripped.contains("glass_pane")
-            || stripped.contains("lantern")
-            || stripped.contains("carpet")
-            || stripped.contains("chain")
-            || stripped.contains("iron_bars")
-            || stripped.contains("candle")
-            || stripped.contains("bell")
-            || stripped.contains("scaffolding"))
     }
 
     fn build_info_list(

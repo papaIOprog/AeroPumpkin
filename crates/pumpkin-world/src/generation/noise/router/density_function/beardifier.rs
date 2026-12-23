@@ -44,29 +44,24 @@ fn compute_beard_contribution(dx: i32, dy: f64, dz: i32) -> f64 {
     std::f64::consts::E.powf(-distance_sqr / 16.0)
 }
 
-fn get_bury_contribution(dx: f32, dy: f32, dz: f32) -> f32 {
-    let distance_sq = dx * dx + dy * dy + dz * dz;
-    if distance_sq >= 36.0 {
-        0.0
-    } else {
-        1.0 - distance_sq.sqrt() / 6.0
-    }
+fn get_bury_contribution(dx: f64, dy: f64, dz: f64) -> f64 {
+    let distance = (dx * dx + dy * dy + dz * dz).sqrt();
+    pumpkin_util::math::clamped_map(distance, 0.0, 6.0, 1.0, 0.0)
 }
 
-fn get_beard_contribution(dx: i32, dy: i32, dz: i32, y_to_ground: i32) -> f32 {
+fn get_beard_contribution(dx: i32, dy: i32, dz: i32, y_to_ground: i32) -> f64 {
     let xi = dx + BEARD_KERNEL_RADIUS;
     let yi = dy + BEARD_KERNEL_RADIUS;
     let zi = dz + BEARD_KERNEL_RADIUS;
 
     if is_in_kernel_range(xi) && is_in_kernel_range(yi) && is_in_kernel_range(zi) {
-        let dy_with_offset = y_to_ground as f32 + 0.5;
-        let distance_sqr =
-            (dx as f32) * (dx as f32) + dy_with_offset * dy_with_offset + (dz as f32) * (dz as f32);
-        let value = -dy_with_offset
-            * (pumpkin_util::math::fast_inv_sqrt((distance_sqr / 2.0) as f64) as f32)
-            / 2.0;
+        let dy_with_offset = f64::from(y_to_ground) + 0.5;
+        let distance_sqr = f64::from(dx) * f64::from(dx)
+            + dy_with_offset * dy_with_offset
+            + f64::from(dz) * f64::from(dz);
+        let value = -dy_with_offset * pumpkin_util::math::fast_inv_sqrt(distance_sqr / 2.0) / 2.0;
         let kernel = get_beard_kernel();
-        value * kernel[(zi * 24 * 24 + xi * 24 + yi) as usize]
+        value * f64::from(kernel[(zi * 24 * 24 + xi * 24 + yi) as usize])
     } else {
         0.0
     }
@@ -127,7 +122,7 @@ impl Beardifier {
 
     #[must_use]
     pub fn sample_value_unchecked(&self, block_x: i32, block_y: i32, block_z: i32) -> f32 {
-        let mut noise_value = 0.0;
+        let mut noise_value = 0.0f64;
 
         for structure in &self.structures {
             let box_min_x = structure.bounding_box.min.x;
@@ -156,13 +151,17 @@ impl Beardifier {
             let contrib = match structure.terrain_adaptation {
                 TerrainAdaptation::None => 0.0,
                 TerrainAdaptation::Bury => {
-                    get_bury_contribution(dx as f32, dy as f32 / 2.0, dz as f32)
+                    get_bury_contribution(f64::from(dx), f64::from(dy) / 2.0, f64::from(dz))
                 }
                 TerrainAdaptation::BeardThin | TerrainAdaptation::BeardBox => {
                     get_beard_contribution(dx, dy, dz, dy_to_ground) * 0.8
                 }
                 TerrainAdaptation::Encapsulate => {
-                    get_bury_contribution(dx as f32 / 2.0, dy as f32 / 2.0, dz as f32 / 2.0) * 0.8
+                    get_bury_contribution(
+                        f64::from(dx) / 2.0,
+                        f64::from(dy) / 2.0,
+                        f64::from(dz) / 2.0,
+                    ) * 0.8
                 }
             };
             noise_value += contrib;
@@ -176,7 +175,7 @@ impl Beardifier {
             noise_value += get_beard_contribution(j_dx, j_dy, j_dz, j_dy) * 0.4;
         }
 
-        noise_value
+        noise_value as f32
     }
 }
 

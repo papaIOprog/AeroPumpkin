@@ -35,7 +35,7 @@ impl BlockPileFeature {
             let xd = pos.0.x - block_pos.0.x;
             let zd = pos.0.z - block_pos.0.z;
             if (xd * xd + zd * zd) as f32 <= random.next_f32() * 10.0 - random.next_f32() * 6.0
-                || random.next_f32() < 0.031
+                || f64::from(random.next_f32()) < 0.031
             {
                 self.try_place_block(chunk, block_registry, block_pos, random);
             }

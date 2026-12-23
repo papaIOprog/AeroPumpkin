@@ -1,11 +1,10 @@
 use std::sync::Arc;
 
-use pumpkin_data::{Mirror, Rotation};
+use pumpkin_data::{Block, Mirror, Rotation};
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_util::{
-    HeightMap,
     math::{block_box::BlockBox, position::BlockPos, vector3::Vector3},
-    random::{RandomGenerator, RandomImpl, hash_block_pos, legacy_rand::LegacyRand},
+    random::{RandomGenerator, RandomImpl},
 };
 
 use crate::{
@@ -18,7 +17,11 @@ use crate::{
                 StructureGenerator, StructureGeneratorContext, StructurePiece, StructurePieceBase,
                 StructurePiecesCollector, StructurePosition, WorldPortalExt,
             },
-            template::{BlockStateResolver, StructureTemplate, get_template},
+            template::{
+                BlockPlacer, RegionPlacer, StructureTemplate, get_template,
+                place_template_with_options,
+                processor::{HeightmapType, IgnoredBlock, StructureProcessor},
+            },
         },
     },
 };
@@ -210,7 +213,8 @@ impl ShipwreckPiece {
     fn handle_data_marker(
         marker_id: &str,
         position: Vector3<i32>,
-        chunk: &mut ProtoChunk,
+        region: &mut impl BlockPlacer,
+        random: &mut RandomGenerator,
         chunk_box: &BlockBox,
     ) {
         let Some((_, loot_table)) = MARKERS_TO_LOOT.iter().find(|(k, _)| *k == marker_id) else {
@@ -222,26 +226,127 @@ impl ShipwreckPiece {
             return;
         }
 
-        if let Some(existing) = chunk.pending_block_entities.iter_mut().find(|nbt| {
-            nbt.get_int("x") == Some(chest_pos.x)
-                && nbt.get_int("y") == Some(chest_pos.y)
-                && nbt.get_int("z") == Some(chest_pos.z)
-        }) {
-            existing.put_string("LootTable", (*loot_table).to_string());
-            let mut rng =
-                LegacyRand::from_seed(hash_block_pos(chest_pos.x, chest_pos.y, chest_pos.z) as u64);
-            existing.put_long("LootTableSeed", rng.next_i64());
-        } else {
-            let mut chest_nbt = NbtCompound::new();
-            chest_nbt.put_string("id", "minecraft:chest".to_string());
-            chest_nbt.put_int("x", chest_pos.x);
-            chest_nbt.put_int("y", chest_pos.y);
-            chest_nbt.put_int("z", chest_pos.z);
-            chest_nbt.put_string("LootTable", (*loot_table).to_string());
-            let mut rng =
-                LegacyRand::from_seed(hash_block_pos(chest_pos.x, chest_pos.y, chest_pos.z) as u64);
-            chest_nbt.put_long("LootTableSeed", rng.next_i64());
-            chunk.add_block_entity(chest_nbt);
+        // Vanilla `RandomizableContainer.setBlockEntityLootTable(level, random, pos.below(), loot)`.
+        let mut chest_nbt = NbtCompound::new();
+        chest_nbt.put_string("id", "minecraft:chest".to_string());
+        chest_nbt.put_int("x", chest_pos.x);
+        chest_nbt.put_int("y", chest_pos.y);
+        chest_nbt.put_int("z", chest_pos.z);
+        chest_nbt.put_string("LootTable", (*loot_table).to_string());
+        chest_nbt.put_long("LootTableSeed", random.next_i64());
+        region.add_block_entity(chest_nbt);
+    }
+
+    fn place_in_placer(
+        &mut self,
+        region: &mut impl BlockPlacer,
+        random: &mut RandomGenerator,
+        seed: i64,
+        chunk_box: &BlockBox,
+    ) {
+        if !self.height_adjusted && !self.is_too_big_to_fit_in_world_gen_region() {
+            let heightmap_type = if self.is_beached {
+                HeightmapType::WorldSurfaceWg
+            } else {
+                HeightmapType::OceanFloorWg
+            };
+
+            let template_size = self.template.size;
+            let area = template_size.x * template_size.z;
+            let (mean, min_y) = if area == 0 {
+                let h = region
+                    .heightmap_height(
+                        heightmap_type,
+                        self.template_position.x,
+                        self.template_position.z,
+                    )
+                    .unwrap_or(64);
+                (h, h)
+            } else {
+                // Vanilla `ShipwreckPiece.postProcess`: averages `level.getHeight` (first free y)
+                // across the full footprint through the 3x3 region.
+                let mut min_y = i32::MAX;
+                let mut total = 0;
+                let mut count = 0;
+                for pos in BlockPos::between_closed_coords(
+                    self.template_position.x,
+                    self.template_position.y,
+                    self.template_position.z,
+                    self.template_position.x + template_size.x - 1,
+                    self.template_position.y,
+                    self.template_position.z + template_size.z - 1,
+                ) {
+                    if let Some(h) = region.heightmap_height(heightmap_type, pos.0.x, pos.0.z) {
+                        total += h;
+                        min_y = min_y.min(h);
+                        count += 1;
+                    }
+                }
+                if count == 0 {
+                    (64, 64)
+                } else {
+                    (total / count, min_y)
+                }
+            };
+
+            let target_y = if self.is_beached {
+                self.calculate_beached_position(min_y, random)
+            } else {
+                mean
+            };
+
+            self.adjust_position_height(target_y);
+        }
+
+        let processors = [StructureProcessor::BlockIgnore(vec![
+            IgnoredBlock {
+                block_id: Block::STRUCTURE_BLOCK.id,
+                properties: None,
+            },
+            IgnoredBlock {
+                block_id: Block::AIR.id,
+                properties: None,
+            },
+        ])];
+        place_template_with_options(
+            region,
+            &self.template,
+            self.template_position,
+            (0, 0),
+            self.rotation,
+            Mirror::None,
+            PIVOT,
+            false,
+            true,
+            &processors,
+            Some(chunk_box),
+            false,
+            None,
+            Some(seed),
+            Some(random),
+        );
+
+        // Process data markers (`TemplateStructurePiece.postProcess`).
+        for block in &self.template.blocks {
+            let palette_entry = &self.template.palette[block.state as usize];
+            if palette_entry.name == "minecraft:structure_block"
+                && let Some(nbt) = &block.nbt
+            {
+                let mode = nbt.get_string("mode").unwrap_or("");
+                if mode == "DATA" {
+                    let metadata = nbt.get_string("metadata").unwrap_or("");
+                    let rel_pos = StructureTemplate::transform_block_pos(
+                        block.pos,
+                        Mirror::None,
+                        self.rotation,
+                        PIVOT,
+                    );
+                    let world_pos = self.template_position + rel_pos;
+                    if chunk_box.contains_pos(&world_pos) {
+                        Self::handle_data_marker(metadata, world_pos, region, random, chunk_box);
+                    }
+                }
+            }
         }
     }
 }
@@ -259,167 +364,27 @@ impl StructurePieceBase for ShipwreckPiece {
         &mut self.piece
     }
 
-    #[expect(clippy::too_many_lines)]
+    fn place_in_region(
+        &mut self,
+        cache: &mut dyn crate::generation::proto_chunk::GenerationCache,
+        _block_registry: &dyn WorldPortalExt,
+        random: &mut RandomGenerator,
+        seed: i64,
+        chunk_box: &BlockBox,
+        _pivot: Option<Vector3<i32>>,
+    ) {
+        let mut region = RegionPlacer(cache);
+        self.place_in_placer(&mut region, random, seed, chunk_box);
+    }
+
     fn place(
         &mut self,
         chunk: &mut ProtoChunk,
         _block_registry: &dyn WorldPortalExt,
         random: &mut RandomGenerator,
-        _seed: i64,
+        seed: i64,
         chunk_box: &BlockBox,
     ) {
-        if !self.height_adjusted && !self.is_too_big_to_fit_in_world_gen_region() {
-            let heightmap_type = if self.is_beached {
-                HeightMap::WorldSurfaceWg
-            } else {
-                HeightMap::OceanFloorWg
-            };
-
-            let template_size = self.template.size;
-
-            // Vanilla `level.getHeight` is the top block's y; the stored map holds the first free
-            // y. Vanilla averages every footprint column through the region; only this chunk's
-            // columns are readable here, and a chunk box covers the piece's first column anyway.
-            let mut min_y = i32::MAX;
-            let mut total = 0;
-            let mut columns = 0;
-            for x in self.template_position.x..self.template_position.x + template_size.x {
-                for z in self.template_position.z..self.template_position.z + template_size.z {
-                    let column = Vector3::new(x, self.template_position.y, z);
-                    if chunk_box.contains_pos(&column) {
-                        let h = chunk.get_top_y(&heightmap_type, x, z) - 1;
-                        total += h;
-                        min_y = min_y.min(h);
-                        columns += 1;
-                    }
-                }
-            }
-            let (mean, min_y) = if columns == 0 {
-                let h = chunk.get_top_y(
-                    &heightmap_type,
-                    self.template_position.x,
-                    self.template_position.z,
-                ) - 1;
-                (h, h)
-            } else {
-                (total / columns, min_y)
-            };
-
-            let target_y = if self.is_beached {
-                self.calculate_beached_position(min_y, random)
-            } else {
-                mean
-            };
-
-            self.adjust_position_height(target_y);
-        }
-
-        // Place non-marker blocks
-        let box_limit = self.piece.bounding_box;
-        for block in &self.template.blocks {
-            let palette_entry = &self.template.palette[block.state as usize];
-
-            if palette_entry.name == "minecraft:structure_block"
-                || palette_entry.name == "minecraft:air"
-                || palette_entry.name == "minecraft:structure_void"
-                || palette_entry.name == "structure_void"
-            {
-                continue;
-            }
-
-            let rel_pos = StructureTemplate::transform_block_pos(
-                block.pos,
-                Mirror::None,
-                self.rotation,
-                PIVOT,
-            );
-            let world_pos = self.template_position + rel_pos;
-
-            if !box_limit.contains_pos(&world_pos) || !chunk_box.contains_pos(&world_pos) {
-                continue;
-            }
-
-            let Some(mut state) =
-                BlockStateResolver::resolve(palette_entry, self.rotation, Mirror::None)
-            else {
-                continue;
-            };
-
-            if chunk.get_block_state(&world_pos).to_block_id() == pumpkin_data::Block::WATER.id {
-                let mut modified_entry = palette_entry.clone();
-                if let Some((_, waterlogged)) = modified_entry
-                    .properties
-                    .iter_mut()
-                    .find(|(name, _)| name == "waterlogged")
-                {
-                    *waterlogged = "true".to_string();
-                    if let Some(waterlogged_state) =
-                        BlockStateResolver::resolve(&modified_entry, self.rotation, Mirror::None)
-                    {
-                        state = waterlogged_state;
-                    }
-                }
-            }
-
-            chunk.set_block_state(world_pos.x, world_pos.y, world_pos.z, state);
-
-            let final_block = pumpkin_data::Block::from_id(state.id.to_block_id());
-            let block_entity_id =
-                crate::generation::structure::template::get_block_entity_id(final_block.name);
-            if block.nbt.is_some() || block_entity_id.is_some() {
-                let fallback_id = block_entity_id.unwrap_or(final_block.name);
-                let mut placed_nbt = NbtCompound::new();
-
-                placed_nbt.put_string("id", fallback_id.to_string());
-                placed_nbt.put_int("x", world_pos.x);
-                placed_nbt.put_int("y", world_pos.y);
-                placed_nbt.put_int("z", world_pos.z);
-
-                if let Some(template_nbt) = &block.nbt {
-                    for (key, value) in &template_nbt.child_tags {
-                        if key.as_ref() != "x"
-                            && key.as_ref() != "y"
-                            && key.as_ref() != "z"
-                            && key.as_ref() != "id"
-                        {
-                            placed_nbt.child_tags.insert(key.clone(), value.clone());
-                        }
-                    }
-                }
-
-                if placed_nbt.get_string("LootTable").is_some()
-                    && placed_nbt.get_long("LootTableSeed").is_none()
-                {
-                    let mut rng =
-                        LegacyRand::from_seed(
-                            hash_block_pos(world_pos.x, world_pos.y, world_pos.z) as u64,
-                        );
-                    placed_nbt.put_long("LootTableSeed", rng.next_i64());
-                }
-
-                chunk.add_block_entity(placed_nbt);
-            }
-        }
-
-        // Process data markers
-        for block in &self.template.blocks {
-            let palette_entry = &self.template.palette[block.state as usize];
-            if palette_entry.name == "minecraft:structure_block"
-                && let Some(nbt) = &block.nbt
-            {
-                let mode = nbt.get_string("mode").unwrap_or("");
-                if mode == "DATA" {
-                    let metadata = nbt.get_string("metadata").unwrap_or("");
-                    let rel_pos = StructureTemplate::transform_block_pos(
-                        block.pos,
-                        Mirror::None,
-                        self.rotation,
-                        PIVOT,
-                    );
-                    let world_pos = self.template_position + rel_pos;
-                    Self::handle_data_marker(metadata, world_pos, chunk, chunk_box);
-                }
-            }
-        }
+        self.place_in_placer(chunk, random, seed, chunk_box);
     }
 }

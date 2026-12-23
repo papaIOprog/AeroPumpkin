@@ -68,6 +68,9 @@ pub trait GenerationCache: HeightLimitView + BlockAccessor {
 
     fn get_chunk_mut(&mut self, chunk_x: i32, chunk_z: i32) -> Option<&mut ProtoChunk>;
     fn get_chunk(&self, chunk_x: i32, chunk_z: i32) -> Option<&ProtoChunk>;
+    fn has_chunk(&self, chunk_x: i32, chunk_z: i32) -> bool {
+        self.get_chunk(chunk_x, chunk_z).is_some()
+    }
 
     fn try_get_proto_chunk(&self, chunk_x: i32, chunk_z: i32) -> Option<&ProtoChunk>;
 
@@ -471,6 +474,16 @@ impl ProtoChunk {
     }
 
     pub fn add_block_entity(&mut self, nbt: NbtCompound) {
+        if let (Some(x), Some(y), Some(z)) = (nbt.get_int("x"), nbt.get_int("y"), nbt.get_int("z"))
+            && let Some(existing) = self.pending_block_entities.iter_mut().find(|existing| {
+                existing.get_int("x") == Some(x)
+                    && existing.get_int("y") == Some(y)
+                    && existing.get_int("z") == Some(z)
+            })
+        {
+            *existing = nbt;
+            return;
+        }
         self.pending_block_entities.push(nbt);
     }
 

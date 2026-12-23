@@ -106,7 +106,9 @@ impl BlockPlacer for RegionPlacer<'_> {
                 pumpkin_util::HeightMap::MotionBlockingNoLeaves
             }
         };
-        self.0.get_chunk(x >> 4, z >> 4)?;
+        if !self.0.has_chunk(x >> 4, z >> 4) {
+            return None;
+        }
         Some(self.0.get_top_y(&map, x, z))
     }
 }
@@ -182,14 +184,14 @@ pub fn place_template(
 /// One block of a template after the processor chain ran (`StructureTemplate.placeInWorld`).
 struct PendingBlock {
     world_pos: Vector3<i32>,
-    /// Result of the processor chain so far.
+    /// Result of the processor chain so far (unmirrored, unrotated, matching vanilla
+    /// `StructureTemplate.processBlockInfos`).
     state: &'static BlockState,
     nbt: Option<NbtCompound>,
-    /// The palette entry before any processor, which is what vanilla hands every processor.
+    /// The palette entry before any processor, which is what vanilla hands processors that
+    /// inspect `originalBlockInfo` (`BlockRotProcessor`).
     raw_state: &'static BlockState,
     raw_nbt: Option<NbtCompound>,
-    /// The block's y inside the template, before rotation.
-    local_y: i32,
 }
 
 /// Vanilla `Util.shuffle`: Fisher–Yates from the end, `nextInt(i)` for each `i`.
@@ -230,8 +232,16 @@ pub fn place_template_with_options(
     let world_z = origin.z + rotated_oz;
     let pivot = pivot.unwrap_or(origin);
 
-    // Phase 1: `processBlockInfos`. Every processor sees the raw palette entry; a processor that
-    // returns None removes the block and ends its chain. `CappedProcessor` passes through here.
+    let has_capped = processors
+        .iter()
+        .any(|p| matches!(p, StructureProcessor::Capped { .. }));
+    let has_gravity = processors
+        .iter()
+        .any(|p| matches!(p, StructureProcessor::Gravity { .. }));
+
+    // Phase 1: `processBlockInfos`. Vanilla runs processors on the unrotated/unmirrored
+    // template state at the transformed world position, then applies mirror/rotate and
+    // waterlogging in `placeInWorld`.
     let mut pending: Vec<PendingBlock> = Vec::with_capacity(template.blocks.len());
     for block in &template.blocks {
         let palette_entry = &template.palette[block.state as usize];
@@ -241,30 +251,13 @@ pub fn place_template_with_options(
             continue;
         }
 
-        let mut block_entity_nbt = block.nbt.clone();
-        let mut placed_entry = palette_entry.clone();
+        let block_entity_nbt = block.nbt.clone();
+        let placed_entry = palette_entry;
 
-        // Jigsaw blocks are replaced during template processing, before block entities are
-        // collected. Keeping this in the placement pipeline avoids stale jigsaw entities.
-        if !keep_jigsaws && palette_entry.name == "minecraft:jigsaw" {
-            let final_state = block_entity_nbt
-                .as_ref()
-                .and_then(|nbt| nbt.get_string("final_state"))
-                .unwrap_or("minecraft:air");
-            placed_entry = PaletteEntry::from_string(final_state);
-            block_entity_nbt = None;
-        }
-
-        // Structure void preserves the existing block, both from the palette itself and from a
-        // jigsaw final state.
+        // Structure void preserves the existing block.
         if placed_entry.name == "minecraft:structure_void" {
             continue;
         }
-
-        // Resolve block state with rotation applied to directional properties
-        let Some(mut state) = BlockStateResolver::resolve(&placed_entry, rotation, mirror) else {
-            continue;
-        };
 
         let local_pos =
             StructureTemplate::transform_block_pos(block.pos, mirror, rotation, rotation_pivot);
@@ -273,64 +266,68 @@ pub fn place_template_with_options(
         let wy = origin.y + local_pos.y;
         let wz = world_z + local_pos.z;
 
-        if let Some(bbox) = chunk_box
+        // Without `CappedProcessor`, out-of-box blocks cannot affect any other block's shuffle.
+        // Without `GravityProcessor`, Y is fixed here too.
+        if !has_capped
+            && let Some(bbox) = chunk_box
             && (wx < bbox.min.x
                 || wx > bbox.max.x
-                || wy < bbox.min.y
-                || wy > bbox.max.y
                 || wz < bbox.min.z
-                || wz > bbox.max.z)
+                || wz > bbox.max.z
+                || (!has_gravity && (wy < bbox.min.y || wy > bbox.max.y)))
         {
             continue;
         }
 
-        let world_pos = Vector3::new(wx, wy, wz);
+        // Resolve unrotated, unmirrored state for the processor chain (`processBlockInfos`).
+        let Some(state) = BlockStateResolver::resolve_simple(placed_entry) else {
+            continue;
+        };
 
-        if apply_waterlogging
-            && placer.get_block_state(&world_pos).to_block_id() == pumpkin_data::Block::WATER.id
-            && let Some((_, waterlogged)) = placed_entry
-                .properties
-                .iter_mut()
-                .find(|(name, _)| name == "waterlogged")
-        {
-            *waterlogged = "true".to_string();
-            if let Some(waterlogged_state) =
-                BlockStateResolver::resolve(&placed_entry, rotation, mirror)
-            {
-                state = waterlogged_state;
-            }
-        }
-
+        let mut world_pos = Vector3::new(wx, wy, wz);
         let raw_state = state;
         let raw_nbt = block_entity_nbt.clone();
         let mut current_state = state;
         let mut current_nbt = block_entity_nbt;
         let mut alive = true;
         for processor in processors {
-            // `CappedProcessor` passes through here; it acts in phase 2.
-            if !matches!(processor, StructureProcessor::Capped { .. }) {
-                let mut context = processor::ProcessorContext {
-                    structure_start: pivot,
-                    capped_limits: Vec::new(),
-                    capped_counts: Vec::new(),
-                };
-                let mut rng = LegacyRand::from_seed(hash_block_pos(wx, wy, wz) as u64);
-                // Every processor sees the raw entry and the block as the chain left it.
-                if processor
-                    .process_block(
-                        placer,
-                        world_pos,
-                        raw_state,
-                        &raw_nbt,
-                        &mut current_state,
-                        &mut current_nbt,
-                        &mut context,
-                        &mut rng,
-                    )
-                    .is_none()
-                {
-                    alive = false;
-                    break;
+            match processor {
+                // `CappedProcessor` passes through here; it acts in phase 2 (`finalizeProcessing`).
+                StructureProcessor::Capped { .. } => {}
+                // `GravityProcessor` moves `world_pos.y` in place during `processBlockInfos`.
+                StructureProcessor::Gravity { heightmap, offset } => {
+                    if let Some(height) =
+                        placer.heightmap_height(*heightmap, world_pos.x, world_pos.z)
+                    {
+                        world_pos.y = height + *offset + block.pos.y;
+                    }
+                }
+                _ => {
+                    let mut context = processor::ProcessorContext {
+                        structure_start: pivot,
+                        capped_limits: Vec::new(),
+                        capped_counts: Vec::new(),
+                    };
+                    let mut rng =
+                        LegacyRand::from_seed(
+                            hash_block_pos(world_pos.x, world_pos.y, world_pos.z) as u64,
+                        );
+                    if processor
+                        .process_block(
+                            placer,
+                            world_pos,
+                            raw_state,
+                            &raw_nbt,
+                            &mut current_state,
+                            &mut current_nbt,
+                            &mut context,
+                            &mut rng,
+                        )
+                        .is_none()
+                    {
+                        alive = false;
+                        break;
+                    }
                 }
             }
         }
@@ -344,7 +341,6 @@ pub fn place_template_with_options(
             nbt: current_nbt,
             raw_state,
             raw_nbt,
-            local_y: block.pos.y,
         });
     }
 
@@ -408,29 +404,49 @@ pub fn place_template_with_options(
         }
     }
 
-    // Phase 3: write the blocks. `GravityProcessor` (last in a projection chain) puts every
-    // block `offset + local y` above the heightmap and keeps the state the chain produced.
-    let gravity = processors.iter().rev().find_map(|p| match p {
-        StructureProcessor::Gravity { heightmap, offset } => Some((*heightmap, *offset)),
-        _ => None,
-    });
-
+    // Phase 3: write the blocks (`StructureTemplate.placeInWorld`).
     for entry in pending {
         let PendingBlock {
-            mut world_pos,
+            world_pos,
             state,
             nbt,
-            local_y,
             ..
         } = entry;
-        if let Some((heightmap, offset)) = gravity
-            && let Some(height) = placer.heightmap_height(heightmap, world_pos.x, world_pos.z)
+        if let Some(bbox) = chunk_box
+            && !bbox.contains_pos(&world_pos)
         {
-            world_pos.y = height + offset + local_y;
+            continue;
         }
         // Legacy pool elements ignore air after jigsaw replacement and custom processors.
         if skip_air && state.id.to_block_id() == pumpkin_data::Block::AIR.id {
             continue;
+        }
+
+        // Vanilla applies mirror then rotation after `processBlockInfos` so blocks generated by
+        // processors (such as `BlockAgeProcessor` stairs) transform with the template.
+        let mut state = state.mirror(mirror).rotate(rotation);
+        let mut nbt = nbt;
+        // Vanilla `TemplateStructurePiece.postProcess`: pieces without `JigsawReplacementProcessor`
+        // (such as ruined portals) let jigsaw blocks pass `BlockIgnoreProcessor.STRUCTURE_AND_AIR`
+        // and replace them with `final_state` after `placeInWorld`, without rotating `final_state`.
+        if !keep_jigsaws && state.id.to_block_id() == pumpkin_data::Block::JIGSAW.id {
+            let final_state = nbt
+                .as_ref()
+                .and_then(|tag| tag.get_string("final_state"))
+                .unwrap_or("minecraft:air");
+            let entry = PaletteEntry::from_string(final_state);
+            if entry.name == "minecraft:structure_void" {
+                continue;
+            }
+            state = BlockStateResolver::resolve_simple(&entry)
+                .unwrap_or(pumpkin_data::Block::AIR.default_state);
+            nbt = None;
+        }
+        if apply_waterlogging
+            && placer.get_block_state(&world_pos).to_block_id() == pumpkin_data::Block::WATER.id
+            && let Some(waterlogged) = state.set_waterlogged(true)
+        {
+            state = waterlogged;
         }
 
         placer.set_block_state(&world_pos, state);
@@ -455,11 +471,13 @@ pub fn place_template_with_options(
                 }
             }
 
+            // Vanilla `StructureTemplate.placeInWorld`: only blocks with template NBT trigger
+            // `RandomizableContainer` `LootTableSeed` draws from the placing random.
             let container = final_block
                 .name
                 .strip_prefix("minecraft:")
                 .unwrap_or(final_block.name);
-            if RANDOMIZABLE_CONTAINERS.contains(&container) {
+            if nbt.is_some() && RANDOMIZABLE_CONTAINERS.contains(&container) {
                 if let Some(random) = piece_random.as_deref_mut() {
                     placed_nbt.put_long("LootTableSeed", random.next_i64());
                 } else if placed_nbt.get_string("LootTable").is_some()
@@ -658,5 +676,176 @@ mod tests {
         }
 
         assert!(placed_templates > 0);
+    }
+
+    struct WaterPlacer {
+        placed: Vec<(Vector3<i32>, BlockStateId)>,
+        entities: Vec<NbtCompound>,
+    }
+
+    impl BlockPlacer for WaterPlacer {
+        fn get_block_state(&self, _pos: &Vector3<i32>) -> BlockStateId {
+            Block::WATER.default_state.id
+        }
+
+        fn set_block_state(&mut self, pos: &Vector3<i32>, state: &BlockState) {
+            self.placed.push((*pos, state.id));
+        }
+
+        fn add_block_entity(&mut self, nbt: NbtCompound) {
+            self.entities.push(nbt);
+        }
+    }
+
+    fn single_block_template(entry: PaletteEntry, nbt: Option<NbtCompound>) -> StructureTemplate {
+        let mut template = StructureTemplate::default();
+        template.size = Vector3::new(1, 1, 1);
+        template.palette = vec![entry];
+        template.blocks = vec![TemplateBlock {
+            pos: Vector3::new(0, 0, 0),
+            state: 0,
+            nbt,
+        }];
+        template
+    }
+
+    #[test]
+    fn processors_run_before_rotation_and_waterlogging() {
+        use processor::{PosRuleTest, ProcessorRule, RuleTest};
+        use pumpkin_data::block_properties::{HorizontalFacing, OakStairsLikeProperties};
+
+        let template =
+            single_block_template(PaletteEntry::new("minecraft:stone".to_string()), None);
+        let mut east_stairs = OakStairsLikeProperties::default(&Block::OAK_STAIRS);
+        east_stairs.facing = HorizontalFacing::East;
+        east_stairs.waterlogged = false;
+        let east_state = BlockState::from_id(east_stairs.to_state_id(&Block::OAK_STAIRS));
+
+        let processors = [StructureProcessor::Rule(vec![ProcessorRule {
+            input_predicate: RuleTest::BlockMatch(Block::STONE.id),
+            location_predicate: RuleTest::AlwaysTrue,
+            position_predicate: PosRuleTest::AlwaysTrue,
+            output_state: east_state,
+            block_entity_modifier: None,
+        }])];
+
+        let mut placer = WaterPlacer {
+            placed: Vec::new(),
+            entities: Vec::new(),
+        };
+        place_template_with_options(
+            &mut placer,
+            &template,
+            Vector3::new(0, 60, 0),
+            (0, 0),
+            Rotation::Clockwise90,
+            Mirror::None,
+            Vector3::new(0, 0, 0),
+            false,
+            true,
+            &processors,
+            None,
+            false,
+            None,
+            None,
+            None,
+        );
+
+        assert_eq!(placer.placed.len(), 1);
+        let placed_id = placer.placed[0].1;
+        assert_eq!(placed_id.to_block_id(), Block::OAK_STAIRS.id);
+        let props = OakStairsLikeProperties::from_state_id(placed_id);
+        assert_eq!(props.facing, HorizontalFacing::South);
+        assert!(props.waterlogged);
+    }
+
+    #[test]
+    fn loot_table_seed_skipped_without_template_nbt() {
+        use pumpkin_util::random::{RandomGenerator, RandomImpl, legacy_rand::LegacyRand};
+
+        let template =
+            single_block_template(PaletteEntry::new("minecraft:chest".to_string()), None);
+        let mut placer = CollectingPlacer(Vec::new());
+        let mut rng = RandomGenerator::Legacy(LegacyRand::from_seed(42));
+        let mut expected = RandomGenerator::Legacy(LegacyRand::from_seed(42));
+
+        place_template_with_options(
+            &mut placer,
+            &template,
+            Vector3::new(0, 64, 0),
+            (0, 0),
+            Rotation::None,
+            Mirror::None,
+            Vector3::new(0, 0, 0),
+            false,
+            false,
+            &[],
+            None,
+            false,
+            None,
+            None,
+            Some(&mut rng),
+        );
+
+        assert_eq!(rng.next_i64(), expected.next_i64());
+    }
+
+    #[test]
+    fn jigsaw_final_state_air_survives_block_ignore_air() {
+        use processor::IgnoredBlock;
+        use pumpkin_data::Block;
+
+        let mut nbt = NbtCompound::new();
+        nbt.put_string("final_state", "minecraft:air".to_string());
+        let template =
+            single_block_template(PaletteEntry::new("minecraft:jigsaw".to_string()), Some(nbt));
+
+        // Vanilla `TemplateStructurePiece.postProcess` (e.g. ruined portals): `BlockIgnore(AIR)`
+        // does not drop a jigsaw block; `postProcess` sets its `final_state` (`air`) afterwards.
+        let ignore_air = [StructureProcessor::BlockIgnore(vec![IgnoredBlock {
+            block_id: Block::AIR.id,
+            properties: None,
+        }])];
+        let mut placer = CollectingPlacer(Vec::new());
+        place_template_with_options(
+            &mut placer,
+            &template,
+            Vector3::new(0, 64, 0),
+            (0, 0),
+            Rotation::None,
+            Mirror::None,
+            Vector3::new(0, 0, 0),
+            false,
+            false,
+            &ignore_air,
+            None,
+            false,
+            None,
+            None,
+            None,
+        );
+        assert_eq!(placer.0, vec![Block::AIR.default_state.id]);
+
+        // Vanilla `LegacySinglePoolElement`: `JigsawReplacement` runs before the trailing air skip.
+        let legacy_processors = [StructureProcessor::JigsawReplacement];
+        let mut legacy_placer = CollectingPlacer(Vec::new());
+        place_template_with_options(
+            &mut legacy_placer,
+            &template,
+            Vector3::new(0, 64, 0),
+            (0, 0),
+            Rotation::None,
+            Mirror::None,
+            Vector3::new(0, 0, 0),
+            true,
+            false,
+            &legacy_processors,
+            None,
+            false,
+            None,
+            None,
+            None,
+        );
+        assert!(legacy_placer.0.is_empty());
     }
 }

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use pumpkin_data::{
-    Block, BlockId, BlockState, Mirror, Rotation,
+    Block, BlockDirection, BlockId, BlockState, Mirror, Rotation,
     block_properties::blocks_movement,
     structures::{Structure, StructureKeys},
 };
@@ -458,21 +458,20 @@ impl RuinedPortalPiece {
         region: &mut impl BlockPlacer,
         pos: Vector3<i32>,
     ) {
-        let state = region.get_block_state(&pos);
-        let block_id = state.to_block_id();
-        if block_id != Block::AIR.id && block_id != Block::VINE.id {
+        let state_id = region.get_block_state(&pos);
+        let state = state_id.to_state();
+        if !state.is_air() && state_id.to_block_id() != Block::VINE.id {
             let dir_idx = random.next_bounded_i32(4);
             // `Plane.HORIZONTAL`: north, east, south, west; the vine grows on the opposite face.
-            let (dir_offset, vine_face) = match dir_idx {
-                0 => (Vector3::new(0, 0, -1), "south"),
-                1 => (Vector3::new(1, 0, 0), "west"),
-                2 => (Vector3::new(0, 0, 1), "north"),
-                _ => (Vector3::new(-1, 0, 0), "east"),
+            let (dir, dir_offset, vine_face) = match dir_idx {
+                0 => (BlockDirection::North, Vector3::new(0, 0, -1), "south"),
+                1 => (BlockDirection::East, Vector3::new(1, 0, 0), "west"),
+                2 => (BlockDirection::South, Vector3::new(0, 0, 1), "north"),
+                _ => (BlockDirection::West, Vector3::new(-1, 0, 0), "east"),
             };
             let neighbor_pos = pos + dir_offset;
-            // Vanilla `Block.isFaceFull` of the support block's collision shape.
-            if state.to_state().is_full_cube()
-                && region.get_block_state(&neighbor_pos).to_block_id() == Block::AIR.id
+            // Vanilla `Block.isFaceFull` of the support block's collision shape on `dir`.
+            if region.get_block_state(&neighbor_pos).to_state().is_air() && state.is_side_solid(dir)
             {
                 let entry = PaletteEntry::with_properties(
                     "minecraft:vine".to_string(),
@@ -496,7 +495,7 @@ impl RuinedPortalPiece {
             && region.get_block_state(&pos).to_block_id() == Block::NETHERRACK.id
         {
             let above = pos + Vector3::new(0, 1, 0);
-            if region.get_block_state(&above).to_block_id() == Block::AIR.id {
+            if region.get_block_state(&above).to_state().is_air() {
                 let entry = PaletteEntry::with_properties(
                     "minecraft:jungle_leaves".to_string(),
                     vec![("persistent".to_string(), "true".to_string())],
@@ -572,18 +571,17 @@ impl StructurePieceBase for RuinedPortalPiece {
         self.add_netherrack_drip_columns_below_portal(random, &mut region);
 
         if self.properties.vines || self.properties.overgrown {
+            // Vanilla `BlockPos.betweenClosedStream(this.getBoundingBox())` iterates X inner,
+            // Y middle, Z outer.
             let bb = self.piece.bounding_box;
-            for x in bb.min.x..=bb.max.x {
-                for y in bb.min.y..=bb.max.y {
-                    for z in bb.min.z..=bb.max.z {
-                        let pos = Vector3::new(x, y, z);
-                        if self.properties.vines {
-                            Self::maybe_add_vines(random, &mut region, pos);
-                        }
-                        if self.properties.overgrown {
-                            Self::maybe_add_leaves_above(random, &mut region, pos);
-                        }
-                    }
+            for block_pos in BlockPos::between_closed_coords(
+                bb.min.x, bb.min.y, bb.min.z, bb.max.x, bb.max.y, bb.max.z,
+            ) {
+                if self.properties.vines {
+                    Self::maybe_add_vines(random, &mut region, block_pos.0);
+                }
+                if self.properties.overgrown {
+                    Self::maybe_add_leaves_above(random, &mut region, block_pos.0);
                 }
             }
         }

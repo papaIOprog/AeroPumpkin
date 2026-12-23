@@ -755,9 +755,13 @@ impl JigsawBlock {
     pub fn can_attach(
         source: &Self,
         target_facing: pumpkin_util::BlockDirection,
+        target_up: pumpkin_util::BlockDirection,
         target_name: &str,
     ) -> bool {
-        source.facing.opposite() == target_facing && source.target == target_name
+        let rollable = source.joint == JigsawJointType::Rollable;
+        source.facing.opposite() == target_facing
+            && (rollable || source.up == target_up)
+            && source.target == target_name
     }
 }
 
@@ -839,12 +843,52 @@ impl StructurePieceBase for PoolElementStructurePiece {
             let mut region = crate::chunk_system::generation_cache::RegionCache(cache);
             return self.place_feature(&mut region, block_registry, random);
         }
-        let chunk = cache.get_center_chunk_mut();
-        if let Some(pivot) = pivot {
-            self.place_with_pivot(chunk, block_registry, random, seed, chunk_box, pivot);
-        } else {
-            self.place(chunk, block_registry, random, seed, chunk_box);
-        }
+        let pivot = pivot.unwrap_or(self.pos.0);
+        let origin = Vector3::new(self.pos.0.x, self.pos.0.y, self.pos.0.z);
+        let mut region = crate::generation::structure::template::RegionPlacer(cache);
+        self.element
+            .for_each_template(|_name, processor_list, legacy, template| {
+                let processors = match processor_list {
+                    ProcessorListRef::Named(name) => {
+                        crate::generation::structure::template::processor::load_processor_list(name)
+                    }
+                    ProcessorListRef::Empty => Arc::from([]),
+                };
+                let chain = with_projection_processors(processors.as_ref(), self.projection, false);
+                crate::generation::structure::template::place_template_with_options(
+                    &mut region,
+                    &template,
+                    origin,
+                    (0, 0),
+                    self.rotation,
+                    BlockMirror::None,
+                    Vector3::new(0, 0, 0),
+                    legacy,
+                    self.liquid_settings == LiquidSettings::ApplyWaterlog,
+                    chain.as_slice(),
+                    Some(chunk_box),
+                    false,
+                    Some(pivot),
+                    Some(seed),
+                    Some(&mut *random),
+                );
+                // Entities still use the within-bounds rotation, which needs the corner shift.
+                let corner = self.rotation.rotate_offset(
+                    template.size.x.saturating_sub(1),
+                    template.size.z.saturating_sub(1),
+                );
+                crate::generation::structure::template::place_template_entities(
+                    region.0.get_center_chunk_mut(),
+                    &template,
+                    Vector3::new(
+                        origin.x + corner.0.min(0),
+                        origin.y,
+                        origin.z + corner.1.min(0),
+                    ),
+                    self.rotation,
+                    chunk_box,
+                );
+            });
     }
 
     fn place(
@@ -878,7 +922,7 @@ impl StructurePieceBase for PoolElementStructurePiece {
                     }
                     ProcessorListRef::Empty => Arc::from([]),
                 };
-                let chain = with_projection_processors(processors.as_ref(), self.projection);
+                let chain = with_projection_processors(processors.as_ref(), self.projection, false);
                 crate::generation::structure::template::place_template_with_options(
                     chunk,
                     &template,
@@ -921,8 +965,17 @@ impl StructurePieceBase for PoolElementStructurePiece {
 pub(crate) fn with_projection_processors(
     processors: &[crate::generation::structure::template::processor::StructureProcessor],
     projection: JigsawProjection,
+    keep_jigsaws: bool,
 ) -> Vec<crate::generation::structure::template::processor::StructureProcessor> {
-    let mut chain = processors.to_vec();
+    // Vanilla `SinglePoolElement.getSettings`: `JigsawReplacementProcessor` runs before the
+    // element's processors, projection processors, and `LegacySinglePoolElement`'s air ignore.
+    let mut chain = Vec::with_capacity(processors.len() + 2);
+    if !keep_jigsaws {
+        chain.push(
+            crate::generation::structure::template::processor::StructureProcessor::JigsawReplacement,
+        );
+    }
+    chain.extend_from_slice(processors);
     if projection == JigsawProjection::TerrainMatching {
         chain.push(
             crate::generation::structure::template::processor::StructureProcessor::Gravity {
@@ -954,7 +1007,8 @@ pub fn place_pool_element_templates(
                 }
                 ProcessorListRef::Empty => Arc::from([]),
             };
-            let chain = with_projection_processors(processors.as_ref(), piece.projection);
+            let chain =
+                with_projection_processors(processors.as_ref(), piece.projection, keep_jigsaws);
             crate::generation::structure::template::place_template_with_options(
                 placer,
                 &template,
