@@ -1,7 +1,12 @@
-use pumpkin_data::{BlockDirection, BlockState};
+use std::collections::HashSet;
+
+use pumpkin_data::tag::RegistryKey;
+use pumpkin_data::tag::get_tag_ids;
+use pumpkin_data::{Block, BlockDirection, BlockId, BlockState};
 use pumpkin_util::{math::position::BlockPos, random::RandomGenerator};
 
 use crate::generation::proto_chunk::GenerationCache;
+use crate::generation::structure::template::processor::check_block_has_tag;
 use crate::world::WorldPortalExt;
 
 pub struct SpringFeatureFeature {
@@ -12,17 +17,45 @@ pub struct SpringFeatureFeature {
     pub valid_blocks: BlockWrapper,
 }
 
+/// A vanilla `HolderSet<Block>`: block ids (`minecraft:stone`) or a tag (`#minecraft:...`).
 pub enum BlockWrapper {
     Single(String),
     Multi(Vec<String>),
 }
 
 impl BlockWrapper {
-    fn contains(&self, name: &str) -> bool {
+    fn contains(&self, block: &Block) -> bool {
         match self {
-            Self::Single(s) => s == name,
-            Self::Multi(h) => h.iter().any(|s| s == name),
+            Self::Single(s) => Self::entry_contains(s, block),
+            Self::Multi(h) => h.iter().any(|s| Self::entry_contains(s, block)),
         }
+    }
+
+    /// Every block of the set, with tags expanded to their members.
+    #[must_use]
+    pub fn block_ids(&self) -> HashSet<BlockId> {
+        let entries: &[String] = match self {
+            Self::Single(s) => std::slice::from_ref(s),
+            Self::Multi(h) => h,
+        };
+        let mut ids = HashSet::new();
+        for entry in entries {
+            if let Some(tag) = entry.strip_prefix('#') {
+                if let Some(members) = get_tag_ids(RegistryKey::Block, tag) {
+                    ids.extend(members.iter().filter_map(|&id| BlockId::new(id)));
+                }
+            } else if let Some(block) = Block::from_name(entry) {
+                ids.insert(block.id);
+            }
+        }
+        ids
+    }
+
+    fn entry_contains(entry: &str, block: &Block) -> bool {
+        entry.strip_prefix('#').map_or_else(
+            || Block::from_name(entry).is_some_and(|entry| entry.id == block.id),
+            |tag| check_block_has_tag(block.id, tag),
+        )
     }
 }
 
@@ -36,11 +69,7 @@ impl SpringFeatureFeature {
     ) -> bool {
         let valid_blocks = &self.valid_blocks;
 
-        if !valid_blocks.contains(
-            GenerationCache::get_block_state(chunk, &pos.up().0)
-                .to_block()
-                .name,
-        ) {
+        if !valid_blocks.contains(GenerationCache::get_block_state(chunk, &pos.up().0).to_block()) {
             return false;
         }
         if self.requires_block_below
@@ -49,14 +78,13 @@ impl SpringFeatureFeature {
                     chunk,
                     &pos.offset(BlockDirection::Down.to_offset()).0,
                 )
-                .to_block()
-                .name,
+                .to_block(),
             )
         {
             return false;
         }
         let state = GenerationCache::get_block_state(chunk, &pos.0);
-        if !state.to_state().is_air() && !valid_blocks.contains(state.to_block().name) {
+        if !state.to_state().is_air() && !valid_blocks.contains(state.to_block()) {
             return false;
         }
 
@@ -66,8 +94,7 @@ impl SpringFeatureFeature {
                 chunk,
                 &pos.offset(BlockDirection::West.to_offset()).0,
             )
-            .to_block()
-            .name,
+            .to_block(),
         ) {
             valid += 1;
         }
@@ -76,8 +103,7 @@ impl SpringFeatureFeature {
                 chunk,
                 &pos.offset(BlockDirection::East.to_offset()).0,
             )
-            .to_block()
-            .name,
+            .to_block(),
         ) {
             valid += 1;
         }
@@ -86,8 +112,7 @@ impl SpringFeatureFeature {
                 chunk,
                 &pos.offset(BlockDirection::North.to_offset()).0,
             )
-            .to_block()
-            .name,
+            .to_block(),
         ) {
             valid += 1;
         }
@@ -96,8 +121,7 @@ impl SpringFeatureFeature {
                 chunk,
                 &pos.offset(BlockDirection::South.to_offset()).0,
             )
-            .to_block()
-            .name,
+            .to_block(),
         ) {
             valid += 1;
         }
@@ -106,8 +130,7 @@ impl SpringFeatureFeature {
                 chunk,
                 &pos.offset(BlockDirection::Down.to_offset()).0,
             )
-            .to_block()
-            .name,
+            .to_block(),
         ) {
             valid += 1;
         }
