@@ -16,20 +16,22 @@ pub mod vector2;
 pub mod vector3;
 pub mod vertical_surface_type;
 
-const SIN_SCALE: f64 = 10430.378350470453;
-const SIN_MASK: i64 = 65535;
+// Vanilla `Mth.SIN` / `Mth.sin` / `Mth.cos`: 65536-entry table indexed in f32.
+const SIN_SCALE: f32 = 10430.378;
+const SIN_MASK: i32 = 65535;
 
-static SIN: LazyLock<[f32; 65536]> =
-    LazyLock::new(|| std::array::from_fn(|i| (f64::from(i as u32) / SIN_SCALE).sin() as f32));
+static SIN: LazyLock<[f32; 65536]> = LazyLock::new(|| {
+    std::array::from_fn(|i| (f64::from(i as u32) * std::f64::consts::TAU / 65536.0).sin() as f32)
+});
 
 #[must_use]
 pub fn sin(value: f32) -> f32 {
-    SIN[((value as f64 * SIN_SCALE) as i64 & SIN_MASK) as usize]
+    SIN[((value * SIN_SCALE) as i32 & SIN_MASK) as usize]
 }
 
 #[must_use]
 pub fn cos(value: f32) -> f32 {
-    SIN[(((value as f64 * SIN_SCALE) + 16384.0) as i64 & SIN_MASK) as usize]
+    SIN[((value * SIN_SCALE + 16384.0) as i32 & SIN_MASK) as usize]
 }
 
 #[must_use]

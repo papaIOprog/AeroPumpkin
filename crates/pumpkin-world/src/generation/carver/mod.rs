@@ -159,26 +159,26 @@ pub fn carve_ellipsoid<O, S>(
     let chunk_min_x = chunk_pos.x << 4;
     let chunk_min_z = chunk_pos.y << 4;
 
-    let min_x_index = (((x - horizontal_radius).floor() as i32 - chunk_min_x) - 1).max(0) as usize;
-    let max_x_index = ((x + horizontal_radius).floor() as i32 - chunk_min_x).clamp(0, 15) as usize;
+    let min_x_index = (((x - horizontal_radius).floor() as i32 - chunk_min_x) - 1).max(0);
+    let max_x_index = ((x + horizontal_radius).floor() as i32 - chunk_min_x).min(15);
     let min_y = ((y - vertical_radius).floor() as i32 - 1).max(output.min_y());
     let max_y = ((y + vertical_radius).floor() as i32 + 1).min(output.max_y());
-    let min_z_index = (((z - horizontal_radius).floor() as i32 - chunk_min_z) - 1).max(0) as usize;
-    let max_z_index = ((z + horizontal_radius).floor() as i32 - chunk_min_z).clamp(0, 15) as usize;
+    let min_z_index = (((z - horizontal_radius).floor() as i32 - chunk_min_z) - 1).max(0);
+    let max_z_index = ((z + horizontal_radius).floor() as i32 - chunk_min_z).min(15);
 
     for x_index in min_x_index..=max_x_index {
-        let world_x = chunk_min_x + x_index as i32;
+        let world_x = chunk_min_x + x_index;
         let xd = (world_x as f64 + 0.5 - x) / horizontal_radius;
 
         for z_index in min_z_index..=max_z_index {
-            let world_z = chunk_min_z + z_index as i32;
+            let world_z = chunk_min_z + z_index;
             let zd = (world_z as f64 + 0.5 - z) / horizontal_radius;
 
             if xd * xd + zd * zd < 1.0 {
                 for world_y in (min_y + 1..=max_y).rev() {
                     let yd = (world_y as f64 - 0.5 - y) / vertical_radius;
                     if !skip_checker(xd, yd, zd, world_y) {
-                        output.carve(x_index, world_y, z_index);
+                        output.carve(x_index as usize, world_y, z_index as usize);
                     }
                 }
             }

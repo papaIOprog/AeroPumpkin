@@ -248,9 +248,8 @@ impl UniformFloatProvider {
     /// # Returns
     /// A random float in the range [`min_inclusive`, `max_exclusive`].
     pub fn get(&self, random: &mut impl RandomImpl) -> f32 {
-        // NOTE: Use the random range in [min_inclusive, max_exclusive)
-        let range = self.max_exclusive - self.min_inclusive;
-        random.next_f32().mul_add(range, self.min_inclusive)
+        // Vanilla `Mth.randomBetween(random, minInclusive, maxExclusive)`.
+        random.next_f32() * (self.max_exclusive - self.min_inclusive) + self.min_inclusive
     }
 
     /// Returns the maximum exclusive value.
@@ -357,7 +356,7 @@ pub struct TrapezoidFloatProvider {
     min: f32,
     /// The maximum value (inclusive) that can be generated.
     max: f32,
-    /// The width of the flat plateau as a fraction of the total range (0.0 to 1.0).
+    /// The width of the flat plateau (in the same units as `min` and `max`).
     plateau: f32,
 }
 
@@ -403,35 +402,13 @@ impl TrapezoidFloatProvider {
 
     /// Generates a random value from the trapezoidal distribution.
     ///
-    /// # Arguments
-    /// - `random` – The random number generator to use.
-    ///
-    /// # Returns
-    /// A random float from the trapezoidal distribution in the range [min, max].
+    /// Mirrors vanilla `TrapezoidFloat.sample`: draws two floats whose sum forms a
+    /// trapezoid with flat width `plateau` inside `[min, max]`.
     pub fn get(&self, random: &mut impl RandomImpl) -> f32 {
-        // NOTE: Trapezoid distribution: flat plateau in the middle, linear ramps on the sides.
         let range = self.max - self.min;
-        let plateau_range = range * self.plateau;
-        let ramp_range = (range - plateau_range) * 0.5;
-
-        let random_value = random.next_f32();
-
-        if random_value < self.plateau.mul_add(-0.5, 0.5) {
-            // NOTE: Left ramp: quadratic distribution biased toward plateau
-            let scaled = random_value / self.plateau.mul_add(-0.5, 0.5);
-            let sqrt_scaled = scaled.sqrt();
-            self.min + ramp_range * sqrt_scaled
-        } else if random_value > self.plateau.mul_add(0.5, 0.5) {
-            // NOTE: Right ramp: quadratic distribution biased toward plateau
-            let scaled =
-                (random_value - self.plateau.mul_add(0.5, 0.5)) / self.plateau.mul_add(-0.5, 0.5);
-            let sqrt_scaled = (1.0 - scaled).sqrt();
-            self.max - ramp_range * sqrt_scaled
-        } else {
-            // NOTE: Plateau: uniform distribution
-            let plateau_pos = (random_value - self.plateau.mul_add(-0.5, 0.5)) / self.plateau;
-            self.min + ramp_range + plateau_pos * plateau_range
-        }
+        let ramp = (range - self.plateau) / 2.0;
+        let span = range - ramp;
+        self.min + random.next_f32() * span + random.next_f32() * ramp
     }
 
     /// Returns the maximum inclusive value.
@@ -508,19 +485,27 @@ mod tests {
         let mut random = RandomGenerator::Xoroshiro(
             crate::random::xoroshiro128::Xoroshiro::from_seed(get_seed()),
         );
-        let provider = TrapezoidFloatProvider::new(0.0, 10.0, 0.5);
+        let provider = TrapezoidFloatProvider::new(0.0, 6.0, 2.0);
 
         assert_eq!(provider.get_min(), 0.0);
-        assert_eq!(provider.get_max(), 10.0);
+        assert_eq!(provider.get_max(), 6.0);
 
-        // Test that values are within range
         for _ in 0..100 {
             let value = provider.get(&mut random);
             assert!(
-                (0.0..=10.0).contains(&value),
-                "Value {value} is outside range [0.0, 10.0]"
+                (0.0..=6.0).contains(&value),
+                "Value {value} is outside range [0.0, 6.0]"
             );
         }
+
+        // Exact vanilla `TrapezoidFloat.sample` draw count (two `nextFloat` calls) and formula
+        // for the canyon thickness config `trapezoid(min=0, max=6, plateau=2)`.
+        let mut a = crate::random::legacy_rand::LegacyRand::from_seed(41_234_123);
+        let mut b = crate::random::legacy_rand::LegacyRand::from_seed(41_234_123);
+        let got = provider.get(&mut a);
+        let expected = b.next_f32() * 4.0 + b.next_f32() * 2.0;
+        assert_eq!(got.to_bits(), expected.to_bits());
+        assert_eq!(a.next_i64(), b.next_i64());
     }
 
     #[test]
