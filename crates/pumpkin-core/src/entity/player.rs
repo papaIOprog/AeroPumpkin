@@ -2675,13 +2675,13 @@ impl Player {
         // rider. While riding, the client reports sneak only through the
         // player input (steer vehicle) packet, never as a player command.
         let entity = self.get_entity();
-        if entity.is_sneaking() {
-            if let Some(vehicle) = entity.get_vehicle() {
-                vehicle
-                    .get_entity()
-                    .remove_passenger(&vehicle, entity.entity_id);
-                entity.set_sneaking(false);
-            }
+        if entity.is_sneaking()
+            && let Some(vehicle) = entity.get_vehicle()
+        {
+            vehicle
+                .get_entity()
+                .remove_passenger(&vehicle, entity.entity_id);
+            entity.set_sneaking(false);
         }
 
         if self.is_spectator() {

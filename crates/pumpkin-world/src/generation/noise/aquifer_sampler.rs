@@ -1500,7 +1500,7 @@ mod random_positions_and_hypot {
     #[expect(clippy::too_many_lines)]
     fn get_fluid_level() {
         let (aquifer, mut router, mut height_estimator) = create_aquifer(&PROTO_ROUTER);
-        let values = [
+        let values = vec![
             ((-100, -100, -100), (-32512, LAVA_BLOCK)),
             ((-100, -100, -50), (-32512, LAVA_BLOCK)),
             ((-100, -100, 0), (-32512, LAVA_BLOCK)),
