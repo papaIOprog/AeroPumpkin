@@ -892,7 +892,7 @@ pub trait EntityBase: Send + Sync + std::any::Any {
     fn is_affected_by_blocks(&self) -> bool {
         self.get_mob().map_or_else(
             || self.get_entity().is_affected_by_blocks(),
-            |mob| mob.mob_is_affected_by_blocks(),
+            mob::Mob::mob_is_affected_by_blocks,
         )
     }
 
