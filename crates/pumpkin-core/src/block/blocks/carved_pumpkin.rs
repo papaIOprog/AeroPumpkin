@@ -144,7 +144,7 @@ fn spawn_golem_in_world(
         world.sync_world_event(
             WorldEvent::ParticlesDestroyBlock,
             pos,
-            state_id.as_u16().into(),
+            state_id.as_u32() as i32,
         );
     }
 

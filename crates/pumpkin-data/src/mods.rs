@@ -8,7 +8,7 @@
 //! for is neither lost nor taken for another block.
 
 use std::collections::HashMap;
-use std::sync::OnceLock;
+use std::sync::{OnceLock, RwLock};
 
 #[cfg(feature = "block")]
 use crate::block_properties::COLLISION_SHAPES;
@@ -284,12 +284,26 @@ fn past(id: u16, vanilla: usize) -> Option<usize> {
     usize::from(id).checked_sub(vanilla)
 }
 
+#[cfg(feature = "block")]
+#[must_use]
+fn past_state(id: u32, vanilla: usize) -> Option<usize> {
+    (id as usize).checked_sub(vanilla)
+}
+
 /// How many block ids the server knows: the vanilla ones and those of the
 /// installed mods.
 #[cfg(feature = "block")]
 #[must_use]
 pub fn block_count() -> usize {
     BlockId::COUNT as usize + MODDED.get().map_or(0, |modded| modded.blocks.by_id.len())
+}
+
+/// How many block state ids the server knows: the vanilla ones and those of the
+/// installed mods.
+#[cfg(feature = "block")]
+#[must_use]
+pub fn state_count() -> usize {
+    BlockStateId::COUNT as usize + MODDED.get().map_or(0, |modded| modded.blocks.states.len())
 }
 
 /// The collision box a state's shape id names: a vanilla one, or one of
@@ -314,24 +328,24 @@ pub(crate) fn shape(id: u16) -> BoundingBox {
 }
 
 #[cfg(feature = "block")]
-pub(crate) fn block_state(id: u16) -> &'static BlockState {
+pub(crate) fn block_state(id: u32) -> &'static BlockState {
     let known = MODDED.get().and_then(|modded| {
         modded
             .blocks
             .states
-            .get(past(id, BlockStateId::COUNT as usize)?)
+            .get(past_state(id, BlockStateId::COUNT as usize)?)
             .copied()
     });
     known.unwrap_or_else(|| unknown_state(id))
 }
 
 #[cfg(feature = "block")]
-pub(crate) fn block_from_state(id: u16) -> BlockId {
+pub(crate) fn block_from_state(id: u32) -> BlockId {
     let known = MODDED.get().and_then(|modded| {
         modded
             .blocks
             .state_blocks
-            .get(past(id, BlockStateId::COUNT as usize)?)
+            .get(past_state(id, BlockStateId::COUNT as usize)?)
             .copied()
     });
     known.unwrap_or_else(|| unknown_block_id(id))
@@ -445,7 +459,7 @@ pub fn state_props(state: BlockStateId) -> &'static [(&'static str, &'static str
             modded
                 .blocks
                 .props
-                .get(past(state.as_u16(), BlockStateId::COUNT as usize)?)
+                .get(past_state(state.as_u32(), BlockStateId::COUNT as usize)?)
                 .copied()
         })
         .unwrap_or(&[])
@@ -655,13 +669,22 @@ pub fn entity_has_tag(entity_type: &EntityType, tag: &str) -> bool {
 // one stand-in block per state, so that ids stay distinct and come back
 // out unchanged. They are made on first use and never freed.
 #[cfg(feature = "block")]
-const LAST_ID: usize = u16::MAX as usize;
+#[derive(Default)]
+struct UnknownRegistry {
+    states: HashMap<u32, &'static BlockState>,
+    state_to_block: HashMap<u32, BlockId>,
+    block_to_state: HashMap<u16, u32>,
+    blocks: HashMap<u16, &'static Block>,
+    next_block_offset: usize,
+}
 
 #[cfg(feature = "block")]
-static UNKNOWN_STATES: OnceLock<Box<[OnceLock<&'static BlockState>]>> = OnceLock::new();
+static UNKNOWN_REGISTRY: OnceLock<RwLock<UnknownRegistry>> = OnceLock::new();
 
 #[cfg(feature = "block")]
-static UNKNOWN_BLOCKS: OnceLock<Box<[OnceLock<&'static Block>]>> = OnceLock::new();
+fn unknown_registry() -> &'static RwLock<UnknownRegistry> {
+    UNKNOWN_REGISTRY.get_or_init(|| RwLock::new(UnknownRegistry::default()))
+}
 
 #[cfg(feature = "block")]
 fn profile_blocks() -> usize {
@@ -669,12 +692,17 @@ fn profile_blocks() -> usize {
 }
 
 #[cfg(feature = "block")]
-fn unknown_state(id: u16) -> &'static BlockState {
-    let vanilla = BlockStateId::COUNT as usize;
-    let slots = UNKNOWN_STATES
-        .get_or_init(|| vec![OnceLock::new(); LAST_ID + 1 - vanilla].into_boxed_slice());
-    let index = past(id, vanilla).unwrap_or(0);
-    slots[index].get_or_init(|| {
+fn unknown_state(id: u32) -> &'static BlockState {
+    let lock = unknown_registry();
+    if let Ok(guard) = lock.read()
+        && let Some(&state) = guard.states.get(&id)
+    {
+        return state;
+    }
+    let Ok(mut guard) = lock.write() else {
+        return &Block::AIR.default_state;
+    };
+    *guard.states.entry(id).or_insert_with(|| {
         Box::leak(Box::new(BlockState {
             id: BlockStateId::from_raw(id),
             state_flags: 0,
@@ -694,26 +722,51 @@ fn unknown_state(id: u16) -> &'static BlockState {
 /// The block of an unknown state: one of its own past the profile's blocks,
 /// so that two such blocks never pass for each other.
 #[cfg(feature = "block")]
-fn unknown_block_id(state: u16) -> BlockId {
-    let vanilla = BlockStateId::COUNT as usize;
-    let id =
-        BlockId::COUNT as usize + profile_blocks() + usize::from(state).saturating_sub(vanilla);
-    BlockId::from_raw(u16::try_from(id).unwrap_or(u16::MAX))
+fn unknown_block_id(state: u32) -> BlockId {
+    let lock = unknown_registry();
+    if let Ok(guard) = lock.read()
+        && let Some(&block_id) = guard.state_to_block.get(&state)
+    {
+        return block_id;
+    }
+    let Ok(mut guard) = lock.write() else {
+        return BlockId::from_raw(u16::MAX);
+    };
+    if let Some(&block_id) = guard.state_to_block.get(&state) {
+        return block_id;
+    }
+    let base = BlockId::COUNT as usize + profile_blocks();
+    let raw = u16::try_from(base.saturating_add(guard.next_block_offset)).unwrap_or(u16::MAX);
+    guard.next_block_offset = guard.next_block_offset.saturating_add(1);
+    let block_id = BlockId::from_raw(raw);
+    guard.state_to_block.insert(state, block_id);
+    guard.block_to_state.entry(raw).or_insert(state);
+    block_id
 }
 
 #[cfg(feature = "block")]
 fn unknown_block(id: u16) -> &'static Block {
-    let vanilla = BlockId::COUNT as usize;
-    // The state this block stands in for: the one its id was derived from.
-    let state = u16::try_from(
-        BlockStateId::COUNT as usize + usize::from(id).saturating_sub(vanilla + profile_blocks()),
-    )
-    .unwrap_or(u16::MAX);
-    let slots = UNKNOWN_BLOCKS
-        .get_or_init(|| vec![OnceLock::new(); LAST_ID + 1 - vanilla].into_boxed_slice());
-    let index = past(id, vanilla).unwrap_or(0);
-    slots[index].get_or_init(|| {
-        let first = unknown_state(state);
+    let lock = unknown_registry();
+    if let Ok(guard) = lock.read()
+        && let Some(&block) = guard.blocks.get(&id)
+    {
+        return block;
+    }
+    let state_id = {
+        let Ok(guard) = lock.read() else {
+            return &Block::AIR;
+        };
+        guard.block_to_state.get(&id).copied().unwrap_or_else(|| {
+            let vanilla = BlockId::COUNT as usize;
+            BlockStateId::COUNT
+                .saturating_add(usize::from(id).saturating_sub(vanilla + profile_blocks()) as u32)
+        })
+    };
+    let first = unknown_state(state_id);
+    let Ok(mut guard) = lock.write() else {
+        return &Block::AIR;
+    };
+    *guard.blocks.entry(id).or_insert_with(|| {
         Box::leak(Box::new(Block {
             id: BlockId::from_raw(id),
             name: "pumpkin:unknown_block",
@@ -741,7 +794,7 @@ mod tests {
     #[test]
     fn ids_past_the_vanilla_tables_resolve() {
         let first = BlockStateId::COUNT;
-        let state = |offset: u16| BlockState {
+        let state = |offset: u32| BlockState {
             id: BlockStateId::from_raw(first + offset),
             state_flags: if offset == 1 {
                 REPLACEABLE | IS_WATERLOGGED
@@ -824,6 +877,14 @@ mod tests {
         assert_ne!(
             unknown.to_block().id,
             BlockStateId::from_raw(first + 41).to_block().id
+        );
+        // An id past u16::MAX resolves without truncating or allocating a full u32 table.
+        let high_unknown = BlockStateId::from_raw(70_000);
+        assert_eq!(high_unknown.to_state().id, high_unknown);
+        assert_eq!(high_unknown.to_block().name, "pumpkin:unknown_block");
+        assert_ne!(
+            high_unknown.to_block().id,
+            BlockStateId::from_raw(70_001).to_block().id
         );
         // Vanilla ids still come from the vanilla tables.
         assert_eq!(

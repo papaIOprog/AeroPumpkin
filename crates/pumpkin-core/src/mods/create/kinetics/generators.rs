@@ -725,7 +725,7 @@ impl WaterWheelBlockEntity {
         let packet = pumpkin_protocol::java::client::play::CLevelEvent {
             event: 2001,
             location: position,
-            data: i32::from(material.as_u16()),
+            data: material.as_u32() as i32,
             disable_relative_volume: false,
         };
         world.broadcast_to_chunk(position.chunk_position(), &packet);

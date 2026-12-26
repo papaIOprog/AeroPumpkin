@@ -13,7 +13,12 @@ fn collect_section_palette(
     section_y: i32,
     chunk_z: i32,
 ) -> Vec<(BlockPos, PoiType)> {
-    if !palette.contains_matching(|state| PoiType::from_state_id(state.as_u16()).is_some()) {
+    if !palette.contains_matching(|state| {
+        u16::try_from(state.as_u32())
+            .ok()
+            .and_then(PoiType::from_state_id)
+            .is_some()
+    }) {
         return Vec::new();
     }
     let mut found = Vec::new();
@@ -21,7 +26,10 @@ fn collect_section_palette(
         for z in 0..BlockPalette::SIZE {
             for x in 0..BlockPalette::SIZE {
                 let state = palette.get(x, y, z);
-                if let Some(poi_type) = PoiType::from_state_id(state.as_u16()) {
+                if let Some(poi_type) = u16::try_from(state.as_u32())
+                    .ok()
+                    .and_then(PoiType::from_state_id)
+                {
                     found.push((
                         BlockPos(Vector3::new(
                             chunk_x * BlockPalette::SIZE as i32 + x as i32,
@@ -67,10 +75,12 @@ mod tests {
         let dir = std::env::temp_dir().join("pumpkin_poi_scan_test");
         let _ = std::fs::remove_dir_all(&dir);
 
-        let bed_state = Block::WHITE_BED
-            .states
-            .iter()
-            .find(|state| PoiType::from_state_id(state.id.as_u16()) == Some(PoiType::Home));
+        let bed_state = Block::WHITE_BED.states.iter().find(|state| {
+            u16::try_from(state.id.as_u32())
+                .ok()
+                .and_then(PoiType::from_state_id)
+                == Some(PoiType::Home)
+        });
         assert!(bed_state.is_some());
         let Some(bed_state) = bed_state else {
             return;

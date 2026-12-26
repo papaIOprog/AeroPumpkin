@@ -346,7 +346,7 @@ impl EndermanEntity {
 
     pub fn set_carried_block(&self, block_state: Option<BlockStateId>) {
         self.carried_block.store(block_state);
-        let value = block_state.map_or(VarInt(0), |id| VarInt(id.as_u16() as i32));
+        let value = block_state.map_or(VarInt(0), |id| VarInt(id.as_u32() as i32));
         self.mob_entity
             .living_entity
             .entity
@@ -442,7 +442,7 @@ impl Mob for EndermanEntity {
             // Older Pumpkin saves stored the raw state id.
             .or_else(|| {
                 nbt.get_int("carriedBlockState")
-                    .and_then(|id| u16::try_from(id).ok())
+                    .and_then(|id| u32::try_from(id).ok())
                     .and_then(BlockStateId::new)
             });
         self.set_carried_block(carried.filter(|id| !pumpkin_data::block_properties::is_air(*id)));

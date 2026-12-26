@@ -134,7 +134,7 @@ pub fn build() -> TokenStream {
             let first = fluid.states[0].block_state_id.0;
             for (row, state) in fluid.states.iter().enumerate() {
                 assert_eq!(state.level as usize, row % 8 + 1, "{}", fluid.name);
-                assert_eq!(state.block_state_id.0, first - row as u16, "{}", fluid.name);
+                assert_eq!(state.block_state_id.0, first - row as u32, "{}", fluid.name);
             }
         }
         let flowing = fluid.properties.len() == 2;
@@ -224,7 +224,7 @@ pub fn build() -> TokenStream {
             #[must_use]
             #[allow(clippy::match_overlapping_arm)]
             pub const fn from_state_id(id: BlockStateId) -> Option<&'static Self> {
-                match id.as_u16() {
+                match id.as_u32() {
                     #(#state_arms)*
                     _ => None,
                 }

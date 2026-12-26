@@ -1218,7 +1218,7 @@ impl ItemBehaviour for LogisticallyLinkedItem {
         world.set_block_state(&target_pos, state_id, BlockFlags::NOTIFY_ALL);
         player.try_send_client_packet(&CBlockUpdate::new(
             target_pos,
-            VarInt(i32::from(state_id.as_u16())),
+            VarInt(state_id.as_u32() as i32),
         ));
         if is_ticker {
             if let Some(ticker) = stock_ticker::ticker_at(&world, &target_pos) {

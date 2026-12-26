@@ -1292,7 +1292,7 @@ impl ItemBehaviour for FrogportItem {
         // before `create:s_place_package_port` triggers the target flush.
         player.try_send_client_packet(&CBlockUpdate::new(
             target_pos,
-            VarInt(i32::from(state_id.as_u16())),
+            VarInt(state_id.as_u32() as i32),
         ));
         if let Some(port) = frogport_at(&world, &target_pos) {
             let center = target_pos.to_centered_f64();

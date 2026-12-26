@@ -40,7 +40,7 @@ pub struct BlockState {
 /// a vanilla one, one from the installed mods, or a stand-in that keeps the id.
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[repr(transparent)]
-pub struct BlockStateId(u16);
+pub struct BlockStateId(u32);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -242,16 +242,16 @@ impl BlockState {
 
 impl BlockStateId {
     // depends on generated impl:
-    // pub(crate) const STATE_COUNT: u16;
+    // pub(crate) const STATE_COUNT: u32;
 
     /// The count of the vanilla block states; a client's mods add more.
-    pub const COUNT: u16 = Self::STATE_COUNT;
+    pub const COUNT: u32 = Self::STATE_COUNT;
 
     /// Every state id is valid: one past the known ones resolves to a
     /// stand-in that keeps it.
     #[inline]
     #[must_use]
-    pub const fn new(inner: u16) -> Option<Self> {
+    pub const fn new(inner: u32) -> Option<Self> {
         Some(Self(inner))
     }
 
@@ -259,26 +259,26 @@ impl BlockStateId {
     /// `inner < STATE_COUNT`.
     #[inline]
     #[must_use]
-    pub(crate) const unsafe fn new_unchecked(inner: u16) -> Self {
+    pub(crate) const unsafe fn new_unchecked(inner: u32) -> Self {
         Self(inner)
     }
 
     #[inline]
     #[must_use]
-    pub const fn new_or_air(inner: u16) -> Self {
+    pub const fn new_or_air(inner: u32) -> Self {
         Self(inner)
     }
 
     /// A state id without a check; only for ids known to resolve.
     #[inline]
     #[must_use]
-    pub(crate) const fn from_raw(inner: u16) -> Self {
+    pub(crate) const fn from_raw(inner: u32) -> Self {
         Self(inner)
     }
 
     #[inline(always)]
     #[must_use]
-    pub const fn as_u16(self) -> u16 {
+    pub const fn as_u32(self) -> u32 {
         self.0
     }
 

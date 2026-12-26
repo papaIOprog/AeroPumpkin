@@ -445,7 +445,7 @@ fn modded_blocks<'a>(
     // The mods' ids follow the vanilla ones without a gap, in the dump's
     // tables as in the client's registries.
     let vanilla_blocks = BlockId::COUNT as usize;
-    let mut next_state = u32::from(BlockStateId::COUNT);
+    let mut next_state = BlockStateId::COUNT;
     for (index, (name, block)) in found.iter().enumerate() {
         if block.base != next_state {
             return Err(format!(
@@ -453,16 +453,6 @@ fn modded_blocks<'a>(
                 block.base
             ));
         }
-        let Some(last) = block
-            .base
-            .checked_add(block.states.len() as u32)
-            .filter(|last| *last <= LAST_STATE + 1)
-        else {
-            let unfitted = found.len() - index;
-            let _rest = found.split_off(index);
-            return Ok((found, unfitted));
-        };
-        next_state = last;
         let id = block_ids[name];
         let next_block = vanilla_blocks + index;
         if id as usize != next_block {
@@ -470,6 +460,17 @@ fn modded_blocks<'a>(
                 "block {name} has id {id} where {next_block} was expected"
             ));
         }
+        let Some(last) = block.base.checked_add(block.states.len() as u32) else {
+            let unfitted = found.len() - index;
+            let _rest = found.split_off(index);
+            return Ok((found, unfitted));
+        };
+        if fitted(id).is_none() {
+            let unfitted = found.len() - index;
+            let _rest = found.split_off(index);
+            return Ok((found, unfitted));
+        }
+        next_state = last;
     }
     Ok((found, 0))
 }
@@ -506,7 +507,7 @@ fn blocks(
             .iter()
             .enumerate()
             .map(|(offset, state)| {
-                let id = BlockStateId::new_or_air(fitted(dumped.base + offset as u32).unwrap_or(0));
+                let id = BlockStateId::new_or_air(dumped.base + offset as u32);
                 state_of(
                     id,
                     state,
@@ -1805,7 +1806,7 @@ pub(crate) mod tests {
     /// and with `aero` the blocks of [`AERO_BLOCKS`] after them.
     fn dump(state_offset: u16, vanilla_first_block: &str, aero: bool) -> serde_json::Value {
         let block = BlockId::COUNT;
-        let state = BlockStateId::COUNT + state_offset;
+        let state = BlockStateId::COUNT + u32::from(state_offset);
         let item = Item::COUNT;
         let entity = EntityType::ALL.len() as u16;
         let mut block_entries = vec![
@@ -1859,7 +1860,7 @@ pub(crate) mod tests {
                     (*name).to_owned(),
                     serde_json::json!({ "base": base, "default": base, "resistance": 1.0, "states": states }),
                 );
-                base += states.len() as u16;
+                base += states.len() as u32;
             }
             for (tag, of) in [
                 ("aeronautics:envelope", 0),
@@ -1988,7 +1989,7 @@ pub(crate) mod tests {
     ) {
         let entity = EntityType::ALL.len() as u16;
         assert_eq!(
-            BlockStateId::new_or_air(first.id.as_u16() + 1)
+            BlockStateId::new_or_air(first.id.as_u32() + 1)
                 .to_block()
                 .name,
             "test:slab"
@@ -2188,5 +2189,63 @@ pub(crate) mod tests {
         let error = load(&path).err().unwrap_or_default();
         let _ = std::fs::remove_file(&path);
         assert!(error.contains("was expected"), "{error}");
+    }
+
+    #[test]
+    fn states_past_u16_max_fit_without_truncation() {
+        let block = BlockId::COUNT;
+        let first_state = BlockStateId::COUNT;
+        let filler_states = (u32::from(u16::MAX) - first_state + 1) as usize;
+        let overflow_base = first_state + filler_states as u32;
+        assert!(overflow_base > u32::from(u16::MAX));
+
+        let empty_state = serde_json::json!({ "solid": true, "hardness": 1.0 });
+        let raw = serde_json::json!({
+            "format": 3,
+            "game": { "version": "test" },
+            "registries": {
+                "minecraft:block": {
+                    "sync": true,
+                    "entries": [
+                        [0, "minecraft:air"],
+                        [block, "test:filler"],
+                        [block + 1, "offroad:wheel_mount"]
+                    ]
+                },
+                "minecraft:item": { "sync": true, "entries": [[0, "minecraft:air"]] },
+                "minecraft:entity_type": { "sync": true, "entries": [[0, "minecraft:allay"]] },
+                "minecraft:block_entity_type": { "sync": true, "entries": [[0, "minecraft:furnace"]] },
+                "minecraft:data_component_type": { "sync": true, "entries": [[0, "minecraft:custom_data"]] }
+            },
+            "blocks": {
+                "minecraft:air": { "base": 0, "default": 0, "resistance": 0.0, "states": [{ "air": true }] },
+                "test:filler": {
+                    "base": first_state,
+                    "default": first_state,
+                    "resistance": 1.0,
+                    "states": vec![empty_state; filler_states]
+                },
+                "offroad:wheel_mount": {
+                    "base": overflow_base,
+                    "default": overflow_base,
+                    "resistance": 2.0,
+                    "states": [
+                        { "solid": true, "hardness": 1.0, "props": { "facing": "north" } },
+                        { "solid": true, "hardness": 1.0, "props": { "facing": "south" } }
+                    ]
+                }
+            },
+            "items": {},
+            "entities": {},
+            "tags": {},
+            "serverConfigs": []
+        });
+        let path = write(&raw, "pumpkin-profile-u32-states.json");
+        let profile = load(&path).expect("dump exceeding u16::MAX states should load");
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(profile.unfitted, 0);
+        let wheel = profile.modded.blocks.by_name["offroad:wheel_mount"];
+        assert_eq!(wheel.default_state.id.as_u32(), overflow_base);
+        assert_eq!(wheel.states[1].id.as_u32(), overflow_base + 1);
     }
 }

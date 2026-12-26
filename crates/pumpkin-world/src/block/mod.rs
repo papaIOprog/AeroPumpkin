@@ -100,7 +100,7 @@ impl BlockStateCodec {
 mod test {
     use pumpkin_data::BlockStateId;
 
-    use crate::chunk::palette::BLOCK_NETWORK_MAX_BITS;
+    use crate::chunk::palette::block_network_direct_bits;
 
     #[test]
     fn block_state_nbt_matches_vanilla_layout() {
@@ -123,10 +123,11 @@ mod test {
 
     #[test]
     fn proper_network_bits_per_entry() {
-        let addressable = 1u32 << BLOCK_NETWORK_MAX_BITS;
+        let bits = block_network_direct_bits();
+        let addressable = 1u32 << bits;
         assert!(
-            u32::from(BlockStateId::COUNT) <= addressable,
-            "We need to update our constants! {} states do not fit in {BLOCK_NETWORK_MAX_BITS} bits",
+            BlockStateId::COUNT <= addressable,
+            "We need to update our constants! {} states do not fit in {bits} bits",
             BlockStateId::COUNT
         );
     }

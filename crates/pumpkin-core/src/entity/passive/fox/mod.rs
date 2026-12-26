@@ -466,7 +466,7 @@ impl FoxEntity {
                 world.sync_world_event(
                     WorldEvent::ParticlesAndSoundDestroyBlock,
                     pos,
-                    i32::from(state.as_u16()),
+                    state.as_u32() as i32,
                 );
             }
         }

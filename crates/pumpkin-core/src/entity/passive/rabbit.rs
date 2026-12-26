@@ -768,7 +768,7 @@ impl RaidGardenGoal {
                 world.sync_world_event(
                     WorldEvent::ParticlesAndSoundDestroyBlock,
                     crops_pos,
-                    i32::from(state_id.as_u16()),
+                    state_id.as_u32() as i32,
                 );
             }
 

@@ -230,8 +230,8 @@ impl FlowingFluidProperties {
         // flowing rows: ids descend from row 0
         let row = fluid.states[0]
             .block_state_id
-            .as_u16()
-            .wrapping_sub(id.as_u16()) as usize;
+            .as_u32()
+            .wrapping_sub(id.as_u32()) as usize;
         if fluid.states.len() != ROWS || row >= ROWS {
             return None;
         }

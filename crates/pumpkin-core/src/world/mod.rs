@@ -2177,7 +2177,7 @@ impl World {
                 let be_block_id = BlockState::to_be_network_id(block_state_id);
                 self.broadcast_to_chunk_editioned(
                     chunk_pos,
-                    &CBlockUpdate::new(block_pos, i32::from(block_state_id.as_u16()).into()),
+                    &CBlockUpdate::new(block_pos, (block_state_id.as_u32() as i32).into()),
                     &pumpkin_protocol::bedrock::client::CUpdateBlock::new(block_pos, be_block_id),
                 );
                 if let Some(block_entity) = self.get_block_entity(&block_pos)
@@ -6002,8 +6002,12 @@ impl World {
         old_state_id: BlockStateId,
         new_state_id: BlockStateId,
     ) {
-        let old = PoiType::from_state_id(old_state_id.as_u16());
-        let new = PoiType::from_state_id(new_state_id.as_u16());
+        let old = u16::try_from(old_state_id.as_u32())
+            .ok()
+            .and_then(PoiType::from_state_id);
+        let new = u16::try_from(new_state_id.as_u32())
+            .ok()
+            .and_then(PoiType::from_state_id);
         if old == new {
             return;
         }
@@ -6259,7 +6263,7 @@ impl World {
                 cause.map(AsRef::as_ref),
                 WorldEvent::ParticlesDestroyBlock,
                 *position,
-                broken_state_id.as_u16().into(),
+                broken_state_id.as_u32() as i32,
             );
             let be_packet = CLevelEvent {
                 event_id: VarInt(LevelEvent::ParticlesDestroyBlock as i32),

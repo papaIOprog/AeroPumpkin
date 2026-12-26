@@ -735,17 +735,17 @@ impl BlockPalette {
     }
 
     #[must_use]
-    pub fn convert_network(&self) -> NetworkSerialization<u16> {
+    pub fn convert_network(&self) -> NetworkSerialization<u32> {
         match self {
             Self::Homogeneous(registry_id) => NetworkSerialization {
                 bits_per_entry: 0,
-                palette: NetworkPalette::Single(registry_id.as_u16()),
+                palette: NetworkPalette::Single(registry_id.as_u32()),
                 packed_data: Box::new([]),
             },
             Self::Heterogeneous(data) => {
                 let raw_bits_per_entry = encompassing_bits(data.counts.len());
                 if raw_bits_per_entry > BLOCK_NETWORK_MAX_MAP_BITS {
-                    let bits_per_entry = BLOCK_NETWORK_MAX_BITS;
+                    let bits_per_entry = block_network_direct_bits();
                     let values_per_i64 = 64 / bits_per_entry;
                     let mut packed_data =
                         Vec::with_capacity(Self::VOLUME.div_ceil(values_per_i64 as usize));
@@ -757,8 +757,8 @@ impl BlockPalette {
                                 let y = (current_idx + i) / (Self::SIZE * Self::SIZE);
                                 let z = ((current_idx + i) / Self::SIZE) % Self::SIZE;
                                 let x = (current_idx + i) % Self::SIZE;
-                                let value = data.get(x, y, z).as_u16();
-                                debug_assert!((1u32 << bits_per_entry) > u32::from(value));
+                                let value = data.get(x, y, z).as_u32();
+                                debug_assert!((1u32 << bits_per_entry) > value);
                                 acc |= (value as u64) << (bits_per_entry as u64 * i as u64);
                             }
                         }
@@ -778,7 +778,7 @@ impl BlockPalette {
                     NetworkSerialization {
                         bits_per_entry,
                         palette: NetworkPalette::Indirect(
-                            palette.iter().map(|v| v.as_u16()).collect(),
+                            palette.iter().map(|v| v.as_u32()).collect(),
                         ),
                         packed_data: packed,
                     }
@@ -1005,7 +1005,14 @@ pub type BlockPalette = PalettedContainer<BlockStateId, 16>;
 const BLOCK_DISK_MIN_BITS: u8 = 4;
 const BLOCK_NETWORK_MIN_MAP_BITS: u8 = 4;
 const BLOCK_NETWORK_MAX_MAP_BITS: u8 = 8;
-pub(crate) const BLOCK_NETWORK_MAX_BITS: u8 = 16;
+
+/// Direct-palette bits per entry for block sections: matches vanilla's
+/// `Mth.ceillog2(Block.BLOCK_STATE_REGISTRY.size())` across vanilla and
+/// modded registries (e.g. 15 for vanilla 1.21.1, 17 when mods exceed 65,536 states).
+#[must_use]
+pub fn block_network_direct_bits() -> u8 {
+    encompassing_bits(pumpkin_data::mods::state_count()).max(15)
+}
 
 pub type BiomePalette = PalettedContainer<u8, 4>;
 const BIOME_DISK_MIN_BITS: u8 = 0;
@@ -1059,7 +1066,7 @@ mod tests {
         assert!(!palette.contains_matching(|value| value == 20 || value == 30));
     }
 
-    fn network_palette_values(palette: NetworkPalette<u16>) -> Option<Box<[u16]>> {
+    fn network_palette_values(palette: NetworkPalette<u32>) -> Option<Box<[u32]>> {
         match palette {
             NetworkPalette::Single(value) => Some(Box::new([value])),
             NetworkPalette::Indirect(values) => Some(values),
@@ -1118,14 +1125,26 @@ mod tests {
     #[test]
     fn bulk_palette_handles_direct_network_palettes() {
         assert_bulk_matches_mutations(|x, y, z| {
-            BlockStateId::new_or_air(((y * 256 + z * 16 + x) % 300) as u16)
+            BlockStateId::new_or_air(((y * 256 + z * 16 + x) % 300) as u32)
         });
+    }
+
+    #[test]
+    fn network_palette_preserves_state_ids_above_u16_max() {
+        let high_id = BlockStateId::new_or_air(65_590);
+        let mut palette = BlockPalette::default();
+        palette.set(0, 0, 0, high_id);
+        let network = palette.convert_network();
+        assert_eq!(
+            network_palette_values(network.palette).as_deref(),
+            Some(&[65_590, Block::AIR.default_state.id.as_u32()][..])
+        );
     }
 
     #[test]
     fn bedrock_palette_uses_supported_bit_widths() {
         let palette = BlockPalette::from_fn(|x, y, z| {
-            BlockStateId::new(((y * 256 + z * 16 + x) % 65) as u16).unwrap()
+            BlockStateId::new(((y * 256 + z * 16 + x) % 65) as u32).unwrap()
         });
         let network = palette.convert_be_network();
 

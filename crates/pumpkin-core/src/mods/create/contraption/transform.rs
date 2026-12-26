@@ -424,7 +424,7 @@ fn set(props: &mut [(&'static str, &'static str)], key: &str, value: &'static st
 
 /// The state's properties, vanilla's or a mod's; empty for a block with none.
 fn props_of(block: &Block, id: BlockStateId) -> Vec<(&'static str, &'static str)> {
-    if id.as_u16() >= BlockStateId::COUNT {
+    if id.as_u32() >= BlockStateId::COUNT {
         return mods::state_props(id).to_vec();
     }
     block.properties(id).map_or_else(Vec::new, |props| {
@@ -439,7 +439,7 @@ fn props_of(block: &Block, id: BlockStateId) -> Vec<(&'static str, &'static str)
 /// The state of `block` whose properties are exactly `props`.
 fn state_with(block: &Block, props: &[(&'static str, &'static str)]) -> Option<BlockStateId> {
     let first = block.states.first()?;
-    if first.id.as_u16() >= BlockStateId::COUNT {
+    if first.id.as_u32() >= BlockStateId::COUNT {
         return mods::state_with(block, props).map(|state| state.id);
     }
     let props: Vec<pumpkin_data::Property> = props

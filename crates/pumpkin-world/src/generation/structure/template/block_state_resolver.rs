@@ -23,7 +23,7 @@ pub fn install_test_profile() {
     static INSTALLED: std::sync::OnceLock<()> = std::sync::OnceLock::new();
     INSTALLED.get_or_init(|| {
         let first = BlockStateId::COUNT;
-        let state = |offset: u16| BlockState {
+        let state = |offset: u32| BlockState {
             id: BlockStateId::new_or_air(first + offset),
             state_flags: REPLACEABLE,
             side_flags: 0,

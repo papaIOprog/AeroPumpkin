@@ -1,6 +1,6 @@
 use std::sync::{
     Arc,
-    atomic::{AtomicU32, Ordering::Relaxed},
+    atomic::{AtomicU32, AtomicU64, Ordering::Relaxed},
 };
 
 use pumpkin_data::{
@@ -210,7 +210,7 @@ pub(crate) struct ExplosionChunks<'w> {
 struct BlockCache {
     origin: [i32; 3],
     side: i32,
-    cells: Vec<AtomicU32>,
+    cells: Vec<AtomicU64>,
     stamp: AtomicU32,
 }
 
@@ -228,12 +228,12 @@ impl BlockCache {
         Some(Self {
             origin: [at(center.x), at(center.y), at(center.z)],
             side,
-            cells: (0..side * side * side).map(|_| AtomicU32::new(0)).collect(),
+            cells: (0..side * side * side).map(|_| AtomicU64::new(0)).collect(),
             stamp: AtomicU32::new(1),
         })
     }
 
-    fn cell(&self, position: &BlockPos) -> Option<&AtomicU32> {
+    fn cell(&self, position: &BlockPos) -> Option<&AtomicU64> {
         let offset = |axis: usize, v: i32| {
             let d = v - self.origin[axis];
             (0..self.side).contains(&d).then_some(d)
@@ -246,14 +246,14 @@ impl BlockCache {
     }
 
     fn next_pass(&self) {
-        let stamp = self.stamp.load(Relaxed) + 1;
-        if stamp > u32::from(u16::MAX) {
+        let stamp = self.stamp.load(Relaxed);
+        if stamp == u32::MAX {
             for cell in &self.cells {
                 cell.store(0, Relaxed);
             }
             self.stamp.store(1, Relaxed);
         } else {
-            self.stamp.store(stamp, Relaxed);
+            self.stamp.store(stamp + 1, Relaxed);
         }
     }
 }
@@ -304,13 +304,13 @@ impl<'w> ExplosionChunks<'w> {
         else {
             return self.read_state_id(position);
         };
-        let stamp = cache.stamp.load(Relaxed);
+        let stamp = u64::from(cache.stamp.load(Relaxed));
         let cached = cell.load(Relaxed);
-        if cached >> 16 == stamp {
-            return BlockStateId::new_or_air(cached as u16);
+        if cached >> 32 == stamp {
+            return BlockStateId::new_or_air(cached as u32);
         }
         let id = self.read_state_id(position);
-        cell.store(stamp << 16 | u32::from(id.as_u16()), Relaxed);
+        cell.store(stamp << 32 | u64::from(id.as_u32()), Relaxed);
         id
     }
 

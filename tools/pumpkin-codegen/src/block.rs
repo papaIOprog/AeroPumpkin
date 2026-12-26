@@ -18,12 +18,12 @@ use crate::bitsets::{Bitset, gen_u16_bitset};
 ///
 /// # Arguments
 /// – `array` – pairs of `(index, value)` where `index` is the position in the output array.
-fn fill_array<T: Clone + ToTokens>(array: Vec<(u16, T)>) -> Vec<TokenStream> {
-    let max_index = array.iter().map(|(index, _)| index).max().unwrap();
-    let mut raw_id_from_state_id_ordered = vec![quote! { None }; (max_index + 1) as usize];
+fn fill_array<T: Clone + ToTokens>(array: Vec<(usize, T)>) -> Vec<TokenStream> {
+    let max_index = array.iter().map(|(index, _)| *index).max().unwrap();
+    let mut raw_id_from_state_id_ordered = vec![quote! { None }; max_index + 1];
 
     for (state_id, id_lit) in array {
-        raw_id_from_state_id_ordered[state_id as usize] = quote! { #id_lit };
+        raw_id_from_state_id_ordered[state_id] = quote! { #id_lit };
     }
 
     raw_id_from_state_id_ordered
@@ -488,8 +488,8 @@ impl ToTokens for BlockPropertyStruct {
                 #[must_use]
                 pub fn from_state_id(id: BlockStateId) -> Self {
                     let block = Block::from_state_id(id);
-                    let min_id = block.states[0].id.as_u16();
-                    Self::from_index(id.as_u16() - min_id)
+                    let min_id = block.states[0].id.as_u32();
+                    Self::from_index((id.as_u32() - min_id) as u16)
                 }
 
                 #[inline]
@@ -535,11 +535,11 @@ impl ToTokens for BlockPropertyStruct {
                         "{} is not a valid block for {}", block.name, #struct_name
                     );
 
-                    let min_id = block.states[0].id.as_u16();
-                    let max_id = block.states.last().map(|s| s.id.as_u16()).unwrap_or(min_id);
+                    let min_id = block.states[0].id.as_u32();
+                    let max_id = block.states.last().map(|s| s.id.as_u32()).unwrap_or(min_id);
 
-                    if (min_id..=max_id).contains(&id.as_u16()) {
-                        Self::from_index(id.as_u16() - min_id)
+                    if (min_id..=max_id).contains(&id.as_u32()) {
+                        Self::from_index((id.as_u32() - min_id) as u16)
                     } else {
                         #[cfg(debug_assertions)]
                         panic!("State ID {} does not exist for {}", id, block.name);
@@ -633,7 +633,7 @@ impl ToTokens for BoundingBox {
 }
 
 #[derive(Deserialize, Copy, Clone, PartialEq, Eq)]
-pub struct BlockStateId(pub u16);
+pub struct BlockStateId(pub u32);
 
 impl ToTokens for BlockStateId {
     fn to_tokens(&self, tokens: &mut TokenStream) {
@@ -1454,7 +1454,7 @@ pub fn build() -> TokenStream {
             pub const #const_ident: Self = #block_id;
         });
 
-        type_from_raw_id_array.push((block.id.0, quote! { Block::#const_ident }));
+        type_from_raw_id_array.push((block.id.0 as usize, quote! { Block::#const_ident }));
 
         block_from_name_entries.push(quote! {
             #name_str => BlockId::#const_ident,
@@ -1500,7 +1500,7 @@ pub fn build() -> TokenStream {
             }
 
             block_state_to_bedrock.push((state.id.0, matched_be_id));
-            raw_id_from_state_id_array.push((state.id.0, quote! { BlockId::#const_ident }));
+            raw_id_from_state_id_array.push((state.id.0 as usize, quote! { BlockId::#const_ident }));
         }
 
         if !property_collection.is_empty() {
@@ -1759,7 +1759,7 @@ pub fn build() -> TokenStream {
         #[inline(always)]
         #[must_use]
         pub const fn is_air(id: BlockStateId) -> bool {
-            matches!(id.as_u16(), #air_state_ids)
+            matches!(id.as_u32(), #air_state_ids)
         }
 
         #[inline(always)]
@@ -1771,7 +1771,7 @@ pub fn build() -> TokenStream {
         #[inline(always)]
         #[must_use]
         pub fn has_random_ticks(id: BlockStateId) -> bool {
-            #mod_ident::#contains_ident(id.as_u16())
+            u16::try_from(id.as_u32()).is_ok_and(#mod_ident::#contains_ident)
         }
 
         #[must_use]
@@ -1790,10 +1790,10 @@ pub fn build() -> TokenStream {
             #[inline]
             #[must_use]
             pub fn from_id(id: BlockStateId) -> &'static Self {
-                let index = id.as_u16();
+                let index = id.as_u32();
                 if index < BlockStateId::STATE_COUNT {
                     // SAFETY: index < STATE_COUNT, see layout asserts.
-                    unsafe { lookup(&mappings::BLOCK_STATES, index) }
+                    unsafe { lookup(&mappings::BLOCK_STATES, index as usize) }
                 } else {
                     crate::mods::block_state(index)
                 }
@@ -1812,10 +1812,10 @@ pub fn build() -> TokenStream {
             pub const fn to_be_network_id(id: BlockStateId) -> u32 {
                 // A mod's block has no Bedrock state; Bedrock is out of scope here.
                 let last = Self::STATE_ID_TO_BEDROCK.len() - 1;
-                Self::STATE_ID_TO_BEDROCK[if id.as_u16() as usize > last {
+                Self::STATE_ID_TO_BEDROCK[if id.as_u32() as usize > last {
                     last
                 } else {
-                    id.as_u16() as usize
+                    id.as_u32() as usize
                 }]
             }
         }
@@ -1823,13 +1823,13 @@ pub fn build() -> TokenStream {
         impl BlockStateId {
             pub const AIR: Self = Block::AIR.default_state.id;
 
-            pub(crate) const STATE_COUNT: u16 = mappings::BLOCK_STATES.len() as u16;
+            pub(crate) const STATE_COUNT: u32 = mappings::BLOCK_STATES.len() as u32;
         }
 
         // unchecked lookup
         #[inline(always)]
-        const unsafe fn lookup<T>(table: &'static [T], index: u16) -> &'static T {
-            unsafe { &*table.as_ptr().add(index as usize) }
+        const unsafe fn lookup<T>(table: &'static [T], index: usize) -> &'static T {
+            unsafe { &*table.as_ptr().add(index) }
         }
 
         // block states
@@ -1865,15 +1865,15 @@ pub fn build() -> TokenStream {
             const _: () = {
                 let mut state = 0;
                 while state < BLOCK_STATES.len() {
-                    assert!(BLOCK_STATES[state].id.as_u16() as usize == state);
+                    assert!(BLOCK_STATES[state].id.as_u32() as usize == state);
                     state += 1;
                 }
                 let mut index = 0;
                 while index < BLOCKS.len() {
                     let block = &BLOCKS[index];
                     assert!(block.id.as_u16() as usize == index);
-                    let first = block.states[0].id.as_u16() as usize;
-                    let default = block.default_state.id.as_u16() as usize;
+                    let first = block.states[0].id.as_u32() as usize;
+                    let default = block.default_state.id.as_u32() as usize;
                     assert!(default >= first && default < first + block.states.len());
                     let mut offset = 0;
                     while offset < block.states.len() {
@@ -1932,7 +1932,7 @@ pub fn build() -> TokenStream {
                 let index = id.as_u16();
                 if index < BlockId::BLOCK_COUNT {
                     // SAFETY: index < BLOCK_COUNT, see layout asserts.
-                    unsafe { lookup(&mappings::BLOCKS, index) }
+                    unsafe { lookup(&mappings::BLOCKS, index as usize) }
                 } else {
                     crate::mods::block_from_id(index)
                 }
@@ -1983,10 +1983,10 @@ pub fn build() -> TokenStream {
             #[inline]
             #[must_use]
             pub fn from_state_id(id: BlockStateId) -> BlockId {
-                let index = id.as_u16();
+                let index = id.as_u32();
                 if index < BlockStateId::STATE_COUNT {
                     // SAFETY: index < STATE_COUNT, see layout asserts.
-                    unsafe { *lookup(&mappings::BLOCK_ID_FROM_STATE_ID, index) }
+                    unsafe { *lookup(&mappings::BLOCK_ID_FROM_STATE_ID, index as usize) }
                 } else {
                     crate::mods::block_from_state(index)
                 }

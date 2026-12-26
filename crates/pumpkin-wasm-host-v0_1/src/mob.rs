@@ -666,7 +666,7 @@ impl HostMob for PluginHostState {
             return Ok(WitMobData::Enderman(WitEndermanData {
                 carried_block_state: enderman
                     .get_carried_block()
-                    .map(pumpkin_data::BlockStateId::as_u16),
+                    .map(|id| id.as_u32() as u16),
                 is_screaming: enderman.is_creepy(),
                 is_staring: enderman.is_creepy(),
             }));
@@ -807,7 +807,7 @@ impl HostMob for PluginHostState {
                     enderman.set_carried_block(
                         enderman_data
                             .carried_block_state
-                            .and_then(pumpkin_data::BlockStateId::new),
+                            .and_then(|id| pumpkin_data::BlockStateId::new(u32::from(id))),
                     );
                     enderman.set_creepy(enderman_data.is_screaming || enderman_data.is_staring);
                     return Ok(true);

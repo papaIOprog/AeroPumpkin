@@ -1001,7 +1001,7 @@ pub(in crate::mods) fn destroy_particles(
     let packet = CLevelEvent {
         event: PARTICLES_DESTROY_BLOCK,
         location: *position,
-        data: i32::from(state.as_u16()),
+        data: state.as_u32() as i32,
         disable_relative_volume: false,
     };
     world.broadcast_to_chunk(position.chunk_position(), &packet);

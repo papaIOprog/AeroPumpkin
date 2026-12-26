@@ -2018,7 +2018,7 @@ impl SubLevelManager {
                 for (pos, state) in &changes {
                     send_packet(
                         player,
-                        &CBlockUpdate::new(*pos, VarInt(i32::from(state.as_u16()))),
+                        &CBlockUpdate::new(*pos, VarInt(state.as_u32() as i32)),
                     );
                 }
             }
@@ -3991,7 +3991,7 @@ impl World {
         count: i32,
     ) {
         let mut data = Vec::new();
-        if VarInt(i32::from(state.as_u16())).encode(&mut data).is_err() {
+        if VarInt(state.as_u32() as i32).encode(&mut data).is_err() {
             return;
         }
         let packet = CParticle::new(

@@ -358,7 +358,7 @@ impl Mob for TurtleEntity {
                 world.sync_world_event(
                     WorldEvent::ParticlesAndSoundDestroyBlock,
                     pos,
-                    i32::from(below.as_u16()),
+                    below.as_u32() as i32,
                 );
                 entity.emit_own_game_event(self, GameEvent::EntityAction);
             }

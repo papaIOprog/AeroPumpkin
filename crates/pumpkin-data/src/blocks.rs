@@ -265,8 +265,8 @@ impl Block {
     }
 
     // state offset
-    const fn state_offset(&self, id: BlockStateId) -> Option<u16> {
-        let offset = id.as_u16().wrapping_sub(self.states[0].id.as_u16());
+    const fn state_offset(&self, id: BlockStateId) -> Option<u32> {
+        let offset = id.as_u32().wrapping_sub(self.states[0].id.as_u32());
         if (offset as usize) < self.states.len() {
             Some(offset)
         } else {
@@ -279,7 +279,7 @@ impl Block {
     pub fn property_index(&self, id: BlockStateId, key: PropertyKey) -> Option<u16> {
         let offset = self.state_offset(id)?;
         let slot = self.property_slot(key)?;
-        Some(offset / slot.stride % slot.count())
+        Some((offset / u32::from(slot.stride) % u32::from(slot.count())) as u16)
     }
 
     /// `id` with `key` set to value `index`, by arithmetic.
@@ -295,10 +295,11 @@ impl Block {
         if index >= slot.count() {
             return None;
         }
-        let current = offset / slot.stride % slot.count();
-        let offset = offset - current * slot.stride + index * slot.stride;
+        let stride = u32::from(slot.stride);
+        let current = offset / stride % u32::from(slot.count());
+        let offset = offset - current * stride + u32::from(index) * stride;
         // SAFETY: offset < states.len(), mixed radix of a valid state.
-        Some(unsafe { BlockStateId::new_unchecked(self.states[0].id.as_u16() + offset) })
+        Some(unsafe { BlockStateId::new_unchecked(self.states[0].id.as_u32() + offset) })
     }
 
     #[must_use]
@@ -333,7 +334,7 @@ impl Block {
         let offset = self.state_offset(id).unwrap_or(0);
         self.property_slots
             .iter()
-            .map(move |slot| slot.values[(offset / slot.stride % slot.count()) as usize])
+            .map(move |slot| slot.values[(offset / u32::from(slot.stride) % u32::from(slot.count())) as usize])
     }
 
     #[must_use]
