@@ -11,6 +11,7 @@ pub mod kinetics;
 pub mod logistics;
 pub mod observers;
 pub mod palette;
+pub mod potato_cannon;
 pub mod rails_bells;
 pub mod redstone;
 pub mod redstone_link;
@@ -113,6 +114,7 @@ pub fn register_items(items: &mut ItemRegistry) {
     items.register(kinetics::arm::ArmItem);
     items.register(kinetics::machines::burner::EmptyBlazeBurnerItem);
     items.register(contraption::cart::CartAssemblerBlockItem);
+    items.register(potato_cannon::PotatoCannonItem);
     decoration::register_items(items);
     fluids::register_items(items);
 }

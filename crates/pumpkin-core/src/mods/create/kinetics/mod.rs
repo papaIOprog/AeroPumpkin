@@ -466,6 +466,11 @@ pub fn of(entity: &Arc<dyn BlockEntity>) -> Option<&dyn KineticEntity> {
     {
         return Some(borehead);
     }
+    if let Some(cannon) = any.downcast_ref::<
+        crate::mods::aeronautics::mounted_potato_cannon::MountedPotatoCannonBlockEntity,
+    >() {
+        return Some(cannon);
+    }
     if let Some(wheel) = any.downcast_ref::<crusher::CrushingWheelBlockEntity>() {
         return Some(wheel);
     }

@@ -269,6 +269,7 @@ fn rotation_of_state(block: &Block, state: BlockStateId) -> Option<Rotation> {
         | "create:fluid_valve"
         | "simulated:directional_gearshift"
         | "simulated:rope_winch"
+        | "aeronautics:mounted_potato_cannon"
         | "offroad:borehead_bearing" => {
             plain(axis_across(facing?, along_first(state)), Shafts::AlongAxis)
         }

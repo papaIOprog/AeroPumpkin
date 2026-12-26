@@ -300,6 +300,9 @@ pub(crate) fn entity_constructor(
         aeronautics::gust::GUST => {
             Some(|entity| aeronautics::gust::GustEntity::from_entity(entity) as EntityBaseRef)
         }
+        create::potato_cannon::POTATO_PROJECTILE => Some(|entity| {
+            create::potato_cannon::PotatoProjectileEntity::from_entity(entity) as EntityBaseRef
+        }),
         _ => None,
     }
 }

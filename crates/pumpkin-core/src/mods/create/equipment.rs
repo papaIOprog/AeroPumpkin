@@ -1125,6 +1125,42 @@ pub fn tick_backtank_breathing(player: &Player) {
     }
 }
 
+/// Consumes `amount` air from a worn copper or netherite backtank if present
+/// and carrying enough air. Returns `true` when air was consumed.
+pub fn consume_backtank_air(player: &Player, amount: i32) -> bool {
+    if amount <= 0 {
+        return true;
+    }
+    let Some(air_comp_id) = mods::data_component_type_id(BACKTANK_AIR) else {
+        return false;
+    };
+    let mut equipment = player
+        .inventory()
+        .entity_equipment
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut chest = equipment.get(&EquipmentSlot::CHEST);
+    if !matches!(
+        chest.item.registry_key,
+        "create:copper_backtank" | "create:netherite_backtank"
+    ) {
+        return false;
+    }
+    let Some(air_left) = read_air(&chest) else {
+        return false;
+    };
+    if air_left < amount {
+        return false;
+    }
+    chest.set_modded_component(air_comp_id, NbtTag::Int((air_left - amount).max(0)));
+    equipment.put(&EquipmentSlot::CHEST, chest.clone());
+    drop(equipment);
+    player
+        .living_entity
+        .send_equipment_changes(&[(EquipmentSlot::CHEST, chest)]);
+    true
+}
+
 fn read_air(stack: &ItemStack) -> Option<i32> {
     let id = mods::data_component_type_id(BACKTANK_AIR)?;
     match stack.get_modded_component(id) {

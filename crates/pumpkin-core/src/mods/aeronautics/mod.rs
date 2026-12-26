@@ -10,6 +10,7 @@ pub mod envelope;
 pub mod gust;
 pub mod heater;
 pub mod levitite;
+pub mod mounted_potato_cannon;
 
 use crate::block::registry::BlockRegistry;
 use pumpkin_util::math::position::BlockPos;
@@ -23,6 +24,7 @@ pub fn register_blocks(blocks: &mut BlockRegistry) {
     blocks.register(envelope::EnvelopeEncasedShaftBlock);
     blocks.register(heater::AdjustableBurnerBlock);
     blocks.register(heater::SteamVentBlock);
+    blocks.register(mounted_potato_cannon::MountedPotatoCannonBlock);
 }
 
 /// The block entity of the mod's type `kind` (`namespace:path`) whose logic
@@ -31,6 +33,9 @@ pub(crate) fn create_block_entity(kind: &str, position: BlockPos) -> Option<Arc<
     match kind {
         heater::BURNER => Some(Arc::new(heater::AdjustableBurnerBlockEntity::new(position))),
         heater::VENT => Some(Arc::new(heater::SteamVentBlockEntity::new(position))),
+        mounted_potato_cannon::MOUNTED_POTATO_CANNON => Some(Arc::new(
+            mounted_potato_cannon::MountedPotatoCannonBlockEntity::new(position),
+        )),
         _ => None,
     }
 }
@@ -47,6 +52,11 @@ pub(crate) fn block_entity_from_nbt(
         )),
         heater::VENT => Some(Arc::new(
             <heater::SteamVentBlockEntity as BlockEntity>::from_nbt(nbt, position),
+        )),
+        mounted_potato_cannon::MOUNTED_POTATO_CANNON => Some(Arc::new(
+            <mounted_potato_cannon::MountedPotatoCannonBlockEntity as BlockEntity>::from_nbt(
+                nbt, position,
+            ),
         )),
         _ => None,
     }
