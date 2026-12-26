@@ -20,10 +20,10 @@ The physics is in `crates/pumpkin-sublevel/src/aero.rs` (balloons, lift, drag) a
 | Balloon skin: envelopes and encased shafts | 32 | 32 | 0 | 0 |
 | Heaters: hot air burner and steam vent | 2 | 2 | 0 | 0 |
 | Levitite | 3 | 3 | 0 | 0 |
-| Mounted potato cannon | 1 | 0 | 0 | 1 |
-| **All** | **43** | **42** | **0** | **1** |
+| Mounted potato cannon | 1 | 1 | 0 | 0 |
+| **All** | **43** | **43** | **0** | **0** |
 
-So 42 blocks do what they do in Aeronautics and 1 does nothing (the mounted potato cannon, which waits for Create's potato cannon).
+All 43 `aeronautics:` blocks are ported.
 
 ## Propellers and propeller bearings
 
@@ -65,7 +65,7 @@ Pumpkin has one lifting gas, so a steam balloon lifts exactly like a hot air one
 
 | Blocks | What it does | Status | Needs |
 |:--|:--|:--|:--|
-| `aeronautics:mounted_potato_cannon` (`facing`, `axis_along_first`, `powered`, `blocked`) | a potato cannon fixed to a contraption, fed from its own inventory and fired by redstone | inert | Create's `create:potato_cannon` is not ported either |
+| `aeronautics:mounted_potato_cannon` (`facing`, `axis_along_first`, `powered`, `blocked`) | a `DirectionalAxisKineticBlock` potato cannon (4 SU) with a 9-slot ammo inventory accepting Create's potato cannon foods (via right-click, hoppers, funnels, chutes; sneak-click extracts, comparator output reflects fullness); fires `create:potato_projectile` shots when redstone-powered and not `blocked` (faster reload and higher muzzle velocity with kinetic RPM), transforming spawn pose/velocity and applying recoil on sub-levels (`aeronautics/mounted_potato_cannon.rs` on `create/potato_cannon.rs`) | ported | |
 
 ## Items and entities of the mod
 
@@ -86,4 +86,4 @@ Not blocks, listed so that nothing of the mod is forgotten:
 
 ## Other namespaces of the pack
 
-Two more mods have blocks in the dump. Simulated's 95 blocks (the physics assembler, handles, symmetric sails, springs, sensors, the redstone magnet, the swivel bearing, docking and rope) are in [simulated-blocks.md](simulated-blocks.md). Offroad's 3 blocks (`offroad:borehead_bearing`, `rockcutting_wheel`, `wheel_mount`) and its `borehead_contraption_entity` are in [offroad-blocks.md](offroad-blocks.md): the borehead is written but cannot run on this dump, whose block states overflow the server's ids.
+Two more mods have blocks in the dump. Simulated's 95 blocks (the physics assembler, handles, symmetric sails, springs, sensors, the redstone magnet, the swivel bearing, docking and rope) are in [simulated-blocks.md](simulated-blocks.md). Offroad's 3 blocks (`offroad:borehead_bearing`, `rockcutting_wheel`, `wheel_mount`) and its `borehead_contraption_entity` are in [offroad-blocks.md](offroad-blocks.md): all 3 are ported now that `BlockStateId` is `u32`.

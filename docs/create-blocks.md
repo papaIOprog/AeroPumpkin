@@ -20,7 +20,7 @@ Ports live in `crates/pumpkin-core/src/mods/create/` (kinetics in `kinetics/`, c
 | Rotational networks | 22 | 22 | 0 | 0 | 0 |
 | Generators | 26 | 26 | 0 | 0 | 0 |
 | Kinetic actors and machines | 17 | 17 | 0 | 0 | 0 |
-| Contraptions | 40 | 38 | 2 | 0 | 0 |
+| Contraptions | 40 | 39 | 1 | 0 | 0 |
 | Item logistics | 55 | 55 | 0 | 0 | 0 |
 | Fluids | 13 | 13 | 0 | 0 | 0 |
 | Redstone and displays | 35 | 35 | 0 | 0 | 0 |
@@ -29,9 +29,9 @@ Ports live in `crates/pumpkin-core/src/mods/create/` (kinetics in `kinetics/`, c
 | Trains | 8 | 8 | 0 | 0 | 0 |
 | Sails | 17 | 17 | 0 | 0 | 0 |
 | Decoration and materials | 374 | 245 | 0 | 0 | 129 |
-| **All** | **643** | **512** | **2** | **0** | **129** |
+| **All** | **643** | **513** | **1** | **0** | **129** |
 
-So 512 blocks do something, 2 do part of it (`mechanical_bearing` and `portable_fluid_interface` without mounted fluid storage), **0 are inert**, and 129 are pure static full blocks.
+So 513 blocks do something, 1 does part of it (`mechanical_bearing`, lacking stabilized sub-contraptions), **0 are inert**, and 129 are pure static full blocks.
 
 ## Rotational networks
 
@@ -85,7 +85,7 @@ A contraption entity is saved in Create's own NBT, with its blocks, their block 
 
 | Blocks | What it does | Status | Needs |
 |:--|:--|:--|:--|
-| `mechanical_bearing` | turned by its network, takes the contraption in front of it into a `create:stationary_contraption` entity turning about the bearing's axis at `3/10` degrees a tick per RPM, running drill, saw, harvester, plough, roller, deployer and PSI actors (with stall, breaking, tree felling, crop harvest/replant, tilling, paving, mounted item storage, contraption controls and moving seats); placed immediately when the network stops or the bearing breaks, at the movement mode the value box sets | partial | mounted fluid storage, stabilized sub-contraptions |
+| `mechanical_bearing` | turned by its network, takes the contraption in front of it into a `create:stationary_contraption` entity turning about the bearing's axis at `3/10` degrees a tick per RPM, running drill, saw, harvester, plough, roller, deployer, PSI and PFI actors (with stall, breaking, tree felling, crop harvest/replant, tilling, paving, mounted item and fluid storage, contraption controls and moving seats); placed immediately when the network stops or the bearing breaks, at the movement mode the value box sets | partial | stabilized sub-contraptions |
 | `windmill_bearing` | assembles its sails on an empty-hand click (needs `minimumWindmillSails` = 8 sail blocks) and generates `clamp(sails / 8, 1, 16)` RPM, direction set on its value box; the network turns the contraption | ported | |
 | `clockwork_bearing` | turned by its network, takes the line of blocks in front of it (up to 16) as its hour hand and the run of blocks touching its end as its minute hand (a gap leaves none), two `create:stationary_contraption` entities whose angles follow the world time at `3/10` degrees a tick per RPM; the value box picks the hour hand or both; placed back when the network stops or the bearing breaks | ported | |
 | `mechanical_piston`, `sticky_mechanical_piston`, `piston_extension_pole`, `mechanical_piston_head` | linear actuator (4 SU, `DirectionalAxisKineticBlock`) pushing and pulling up to 64 extension poles and attached blocks in `create:stationary_contraption` (`create:piston`), supporting movement modes, sequenced distance limits, world/contraption collision, slimeball conversion to sticky, cascading pole/head break and piston head dropping `piston_extension_pole` | ported | |
@@ -99,7 +99,7 @@ A contraption entity is saved in Create's own NBT, with its blocks, their block 
 | `mechanical_harvester`, `mechanical_plough` | only act while on a moving contraption: the harvester reaps mature crops (replanting one seed), sugar cane, kelp, bamboo, flowers, grass and leaves into mounted storage; the plough tills dirt/grass/path beneath its sweep into farmland and breaks non-solid blocks (snow, tracks) | ported | Farmers' Delight mushrooms |
 | `mechanical_roller` | contraption actor with shared lateral `RollingMode` (tunnel pave / straight fill / wide fill) and block material filter: clears 3-block tunnels ahead and paves or fills embankments beneath from mounted storage | ported | curved train track `TrackPaverV2` paving |
 | `portable_storage_interface` | stalls moving contraptions within 1–2 blocks of an unpowered facing stationary PSI and exposes the contraption's mounted item storages as an `ItemHandler` to chutes, funnels, hoppers and arms, with `psiTimeout` and comparator output | ported | |
-| `portable_fluid_interface` | stalls moving contraptions within 1–2 blocks of an unpowered facing stationary PFI and exposes `PfiFluidHandler` to pipes and pumps (`psiTimeout`, comparator output) | partial | mounted fluid storage on contraptions |
+| `portable_fluid_interface` | stalls moving contraptions within 1–2 blocks of an unpowered facing stationary PFI and exposes `PfiFluidHandler` over the contraption's mounted fluid tanks (`MountedTank`, including infinite fill/drain for mounted creative fluid tanks) to pipes and pumps (`psiTimeout`, comparator output) | ported | |
 | `*_seat` | a click seats the player, or the mob they lead on a leash, on a `create:seat` entity until they sneak; a mob that can sit lands sitting, a dye recolours the seat; on a moving contraption transfers existing riders onto the contraption, seats clicks via `create:contraption_interact`, syncs `create:contraption_seat_mapping`, auto-dismounts into solid blocks and re-seats on disassembly | ported | |
 
 Aeronautics' blocks are not `create:` blocks and are not counted above; they are tracked in [aeronautics-blocks.md](aeronautics-blocks.md).

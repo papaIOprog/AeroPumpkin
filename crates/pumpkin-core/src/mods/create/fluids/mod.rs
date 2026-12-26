@@ -117,6 +117,7 @@ pub fn canonical_fluid(id: &str) -> &str {
 pub struct FluidTank {
     fluid: Mutex<FluidStack>,
     capacity: Mutex<i32>,
+    creative: bool,
     dirty: AtomicBool,
 }
 
@@ -126,6 +127,19 @@ impl FluidTank {
         Self {
             fluid: Mutex::new(FluidStack::EMPTY),
             capacity: Mutex::new(capacity),
+            creative: false,
+            dirty: AtomicBool::new(false),
+        }
+    }
+
+    /// Creates a creative tank that infinitely supplies its stored fluid and
+    /// absorbs incoming fluid without changing its stored stack.
+    #[must_use]
+    pub const fn new_creative(capacity: i32) -> Self {
+        Self {
+            fluid: Mutex::new(FluidStack::EMPTY),
+            capacity: Mutex::new(capacity),
+            creative: true,
             dirty: AtomicBool::new(false),
         }
     }
@@ -189,6 +203,9 @@ impl FluidTank {
         if resource.is_empty() {
             return 0;
         }
+        if self.creative {
+            return resource.amount;
+        }
         let cap = self.capacity();
         let mut cur = self
             .fluid
@@ -224,6 +241,9 @@ impl FluidTank {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if cur.is_empty() {
             return FluidStack::EMPTY;
+        }
+        if self.creative {
+            return FluidStack::new(&cur.id, max_drain);
         }
         let drained = max_drain.min(cur.amount);
         let out = FluidStack::new(&cur.id, drained);

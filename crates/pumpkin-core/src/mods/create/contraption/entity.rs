@@ -748,7 +748,11 @@ impl MountedTank {
         if !tank.is_controller() {
             return None;
         }
-        let copy = Arc::new(fluids::FluidTank::new(tank.tank_capacity()));
+        let copy = Arc::new(if creative {
+            fluids::FluidTank::new_creative(tank.tank_capacity())
+        } else {
+            fluids::FluidTank::new(tank.tank_capacity())
+        });
         copy.set_fluid(&tank.stored_fluid());
         Some(Self {
             local_pos,
@@ -766,13 +770,18 @@ impl MountedTank {
 
     fn read(local_pos: BlockPos, nbt: &NbtCompound) -> Option<Self> {
         let capacity = nbt.get_int("capacity")?;
-        let tank = Arc::new(fluids::FluidTank::new(capacity.max(0)));
+        let creative = nbt.get_string("type") == Some("create:creative_fluid_tank");
+        let tank = Arc::new(if creative {
+            fluids::FluidTank::new_creative(capacity.max(0))
+        } else {
+            fluids::FluidTank::new(capacity.max(0))
+        });
         tank.set_fluid(&crate::mods::create::fluids::FluidStack::read_nbt(
             nbt.get_compound("fluid")?,
         ));
         Some(Self {
             local_pos,
-            creative: nbt.get_string("type") == Some("create:creative_fluid_tank"),
+            creative,
             tank,
         })
     }
