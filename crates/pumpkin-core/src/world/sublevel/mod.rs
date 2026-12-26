@@ -22,6 +22,7 @@ pub(crate) mod rope;
 pub mod sable;
 mod spring;
 mod swivel;
+mod wheel;
 
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -1610,6 +1611,24 @@ impl SubLevelManager {
         self.physics.punch(id, point, impulse);
     }
 
+    /// Sable's `getInverseNormalMass`: how readily a push at `point` along
+    /// `direction` accelerates sub-level `id`.
+    #[must_use]
+    pub fn inverse_normal_mass(
+        &self,
+        id: u32,
+        point: [f32; 3],
+        direction: [f32; 3],
+    ) -> Option<f32> {
+        self.physics.inverse_normal_mass(id, point, direction)
+    }
+
+    /// World-space linear velocity of a point fixed on sub-level `id` (blocks/sec).
+    #[must_use]
+    pub fn velocity_at_point(&self, id: u32, point: [f32; 3]) -> Option<[f32; 3]> {
+        self.physics.velocity_at_point(id, point)
+    }
+
     pub fn punch(
         &mut self,
         target: Option<u32>,
@@ -2656,6 +2675,7 @@ impl World {
         let docking = self.docking_tick();
         let ropes = self.rope_strands();
         self.push_propeller_air();
+        self.tick_wheel_mounts();
         let (dirty, requests, step, news, laid) = {
             let mut manager = self.lock_sublevels();
             self.has_sublevels

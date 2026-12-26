@@ -1372,6 +1372,15 @@ impl SubLevelSystem {
         Some(lever.dot(&(inverse_world * lever)) + mprops.inv_mass)
     }
 
+    /// World-space linear velocity of a point attached to sub-level `id`, in
+    /// blocks per second (`v + ω × r`).
+    #[must_use]
+    pub fn velocity_at_point(&self, id: u32, point: [f32; 3]) -> Option<[f32; 3]> {
+        let sublevel = self.sublevels.iter().find(|s| s.id == id)?;
+        let body = self.bodies.get(sublevel.body)?;
+        Some(body.velocity_at_point(&Point::from(point)).into())
+    }
+
     /// Locks sub-level `id` in place where it stands, or lets it go when
     /// it is locked: Simulated's `toggleLock`. Whether it is locked now;
     /// `None` for no such sub-level.

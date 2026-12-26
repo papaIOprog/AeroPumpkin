@@ -192,9 +192,9 @@ fn rotation_of_state(block: &Block, state: BlockStateId) -> Option<Rotation> {
         // `BacktankBlock`: about Y, turned from above.
         "create:copper_backtank" | "create:netherite_backtank" => plain(Axis::Y, Shafts::Up),
         // `BasePropellerBlock`: turned about the way it faces, from behind it.
-        "aeronautics:wooden_propeller" | "aeronautics:andesite_propeller" => {
-            plain(facing?.to_axis(), Shafts::Behind)
-        }
+        "aeronautics:wooden_propeller"
+        | "aeronautics:andesite_propeller"
+        | "offroad:wheel_mount" => plain(facing?.to_axis(), Shafts::Behind),
         // `SmartPropellerBlock`: about Y, turned from the floor, or the
         // ceiling it hangs from.
         "aeronautics:smart_propeller" => plain(
