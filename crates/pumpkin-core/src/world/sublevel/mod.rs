@@ -2780,6 +2780,57 @@ fn world_to_parked(
     pivot + rotate([-qx, -qy, -qz, qw], world_pos - pose_pos)
 }
 
+/// Lock-free world-space collision snapshot for ready sub-levels.
+#[derive(Default)]
+pub(crate) struct SubLevelCollisionCache {
+    pub(crate) union_aabb: Option<pumpkin_util::math::boundingbox::BoundingBox>,
+    pub(crate) entries: Vec<(
+        [i32; 6],
+        sable::Pose,
+        Vector3<f64>,
+        pumpkin_util::math::boundingbox::BoundingBox,
+    )>,
+    pub(crate) carried_entities: FxHashSet<i32>,
+}
+
+impl SubLevelManager {
+    /// Builds a lock-free world-space AABB cache for every ready sub-level.
+    pub(crate) fn build_collision_cache(&self) -> SubLevelCollisionCache {
+        use pumpkin_util::math::boundingbox::BoundingBox;
+
+        let mut entries = Vec::new();
+        let mut union_aabb: Option<BoundingBox> = None;
+        for level in &self.levels {
+            if !level.ready {
+                continue;
+            }
+            let pose = level.last_pose;
+            let level_bb = sublevel_world_aabb(level.bounds, &pose, level.pivot);
+            union_aabb = Some(union_aabb.map_or(level_bb, |u| {
+                BoundingBox::new(
+                    Vector3::new(
+                        u.min.x.min(level_bb.min.x),
+                        u.min.y.min(level_bb.min.y),
+                        u.min.z.min(level_bb.min.z),
+                    ),
+                    Vector3::new(
+                        u.max.x.max(level_bb.max.x),
+                        u.max.y.max(level_bb.max.y),
+                        u.max.z.max(level_bb.max.z),
+                    ),
+                )
+            }));
+            entries.push((level.bounds, pose, level.pivot, level_bb));
+        }
+        let carried_entities = self.carried_entities.keys().copied().collect();
+        SubLevelCollisionCache {
+            union_aabb,
+            entries,
+            carried_entities,
+        }
+    }
+}
+
 /// World-space AABB enclosing a sub-level's parked `bounds` under `pose`.
 fn sublevel_world_aabb(
     bounds: [i32; 6],
@@ -3487,6 +3538,11 @@ impl World {
         let tracking_changes = self.lock_sublevels().sync(self, &step.bodies);
         self.kick_plotyard_entities();
         self.carry_sublevel_entities();
+        {
+            let manager = self.lock_sublevels();
+            self.sublevel_collision_cache
+                .store(Arc::new(manager.build_collision_cache()));
+        };
         if !tracking_changes.is_empty() {
             let players = self.players.load();
             for (uuid, plot) in tracking_changes {
@@ -4171,8 +4227,17 @@ impl World {
 
     /// Removes a sub-level, telling every client that tracked it.
     pub fn remove_sublevel(self: &Arc<Self>, id: u32) -> bool {
-        let Some((plot, tracking, unwatched)) = self.lock_sublevels().remove_and_notify(self, id)
-        else {
+        let Some((plot, tracking, unwatched)) = ({
+            let mut manager = self.lock_sublevels();
+            let res = manager.remove_and_notify(self, id);
+            if res.is_some() {
+                self.has_sublevels
+                    .store(!manager.is_empty(), std::sync::atomic::Ordering::Relaxed);
+                self.sublevel_collision_cache
+                    .store(Arc::new(manager.build_collision_cache()));
+            }
+            res
+        }) else {
             return false;
         };
         if !tracking.is_empty() {
@@ -6294,6 +6359,35 @@ impl World {
         }
     }
 
+    /// Lock-free check for whether any active sub-level AABB intersects `world_bb`.
+    #[must_use]
+    pub(crate) fn sublevels_may_intersect(
+        &self,
+        world_bb: &pumpkin_util::math::boundingbox::BoundingBox,
+    ) -> bool {
+        if !self
+            .has_sublevels
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            return false;
+        }
+        let bb_chunk = BlockPos::floored_v(world_bb.min).chunk_position();
+        if SubLevelManager::is_plot_chunk(bb_chunk) {
+            return false;
+        }
+        let cache = self.sublevel_collision_cache.load();
+        let Some(union_aabb) = cache.union_aabb else {
+            return false;
+        };
+        if !union_aabb.intersects(world_bb) {
+            return false;
+        }
+        cache
+            .entries
+            .iter()
+            .any(|(_, _, _, level_bb)| level_bb.intersects(world_bb))
+    }
+
     /// World-space collision boxes contributed by active Sable sub-levels
     /// intersecting `world_bb`, paired with each parked block position so
     /// `Entity::adjust_movement_for_collisions` checks them on the Y-axis as well.
@@ -6313,25 +6407,19 @@ impl World {
             return Vec::new();
         }
 
-        let candidates: Vec<([i32; 6], sable::Pose, Vector3<f64>)> = {
-            let manager = self.lock_sublevels();
-            manager
-                .levels
-                .iter()
-                .filter(|level| level.ready)
-                .filter_map(|level| {
-                    let pose = level.last_pose;
-                    let level_bb = sublevel_world_aabb(level.bounds, &pose, level.pivot);
-                    level_bb
-                        .intersects(&world_bb)
-                        .then_some((level.bounds, pose, level.pivot))
-                })
-                .collect()
+        let cache = self.sublevel_collision_cache.load();
+        let Some(union_aabb) = cache.union_aabb else {
+            return Vec::new();
         };
+        if !union_aabb.intersects(&world_bb) {
+            return Vec::new();
+        }
 
         let mut out = Vec::new();
-        for (bounds, pose, pivot) in candidates {
-            self.collect_sublevel_block_collisions(world_bb, bounds, &pose, pivot, &mut out);
+        for &(bounds, ref pose, pivot, level_bb) in &cache.entries {
+            if level_bb.intersects(&world_bb) {
+                self.collect_sublevel_block_collisions(world_bb, bounds, pose, pivot, &mut out);
+            }
         }
         out
     }
@@ -6758,6 +6846,14 @@ impl World {
         if !self
             .has_sublevels
             .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            return None;
+        }
+        if !self
+            .sublevel_collision_cache
+            .load()
+            .carried_entities
+            .contains(&entity_id)
         {
             return None;
         }

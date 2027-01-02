@@ -364,6 +364,19 @@ impl MobEntity {
         world: Uuid,
         sequence: u64,
     ) {
+        if let Ok(mut navigator) = self.navigator.try_lock() {
+            if !self.pending_navigation_updates.is_empty() {
+                self.apply_navigation_updates(&mut navigator);
+            }
+            Self::apply_single_navigation_update(
+                &self.living_entity,
+                &mut navigator,
+                position,
+                world,
+                sequence,
+            );
+            return;
+        }
         self.pending_navigation_updates
             .push((position, world, sequence));
         self.process_navigation_updates();
@@ -381,21 +394,37 @@ impl MobEntity {
         self.apply_navigation_updates(&mut navigator);
     }
 
+    fn apply_single_navigation_update(
+        living_entity: &LivingEntity,
+        navigator: &mut Navigator,
+        position: BlockPos,
+        world: Uuid,
+        sequence: u64,
+    ) {
+        if living_entity.entity.world.load().uuid == world
+            && navigator.get_path().is_some_and(|path| {
+                path.world_change
+                    .is_none_or(|(path_world, seen)| path_world == world && seen < sequence)
+            })
+            && navigator.should_recompute_path(living_entity, position)
+        {
+            navigator.recompute_path(living_entity);
+        }
+    }
+
     fn apply_navigation_updates(&self, navigator: &mut Navigator) {
         // A search can enqueue more changes; leave those for the next owner boundary.
         for _ in 0..self.pending_navigation_updates.len() {
             let Some((position, world, sequence)) = self.pending_navigation_updates.pop() else {
                 break;
             };
-            if self.living_entity.entity.world.load().uuid == world
-                && navigator.get_path().is_some_and(|path| {
-                    path.world_change
-                        .is_none_or(|(path_world, seen)| path_world == world && seen < sequence)
-                })
-                && navigator.should_recompute_path(&self.living_entity, position)
-            {
-                navigator.recompute_path(&self.living_entity);
-            }
+            Self::apply_single_navigation_update(
+                &self.living_entity,
+                navigator,
+                position,
+                world,
+                sequence,
+            );
         }
     }
 
@@ -1218,7 +1247,6 @@ impl MobEntity {
     }
 }
 
-
 /// Vanilla LivingEntity.dropFromGiftLootTable: rolls the table at the mob and hands each
 /// stack a plugin did not cancel to drop. Returns whether anything was dropped.
 pub(crate) fn pick_up_nearby_items(mob: &dyn Mob) {
@@ -1762,8 +1790,7 @@ pub trait Mob: EntityBase + Send + Sync {
         match slot {
             EquipmentSlot::Saddle(_) => stack.item == &Item::SADDLE,
             EquipmentSlot::Body(_) => {
-                stack.item.registry_key.ends_with("_horse_armor")
-                    || stack.item == &Item::WOLF_ARMOR
+                stack.item.registry_key.ends_with("_horse_armor") || stack.item == &Item::WOLF_ARMOR
             }
             _ => true,
         }

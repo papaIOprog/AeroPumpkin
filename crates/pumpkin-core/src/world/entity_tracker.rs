@@ -171,6 +171,9 @@ impl TrackedEntity {
     }
 
     fn send_changes_inner(&self, world: &World) {
+        if !self.has_viewers() {
+            return;
+        }
         let entity = self.entity.get_entity();
         let tick = self.tick_count.fetch_add(1, Relaxed);
         let needs_sync = entity.velocity_dirty.swap(false, Ordering::SeqCst);
@@ -818,14 +821,16 @@ impl TrackedEntity {
         }
     }
 
+    fn take_seen_by(&self) -> FxHashMap<Uuid, Arc<Player>> {
+        let mut guard = self
+            .seen_by
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        std::mem::take(&mut *guard)
+    }
+
     pub fn broadcast_removed(&self, _world: &World) {
-        let seen_by = {
-            let mut guard = self
-                .seen_by
-                .write()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            std::mem::take(&mut *guard)
-        };
+        let seen_by = self.take_seen_by();
         if seen_by.is_empty() {
             return;
         }
@@ -910,8 +915,12 @@ impl TrackedEntity {
     }
 }
 
+type PendingRemovals = FxHashMap<Uuid, (Arc<Player>, Vec<VarInt>)>;
+
 pub struct EntityTracker {
     pub entity_map: DashMap<i32, Arc<TrackedEntity>>,
+    removal_batch_depth: AtomicU32,
+    pending_removals: std::sync::Mutex<PendingRemovals>,
 }
 
 impl Default for EntityTracker {
@@ -925,6 +934,47 @@ impl EntityTracker {
     pub fn new() -> Self {
         Self {
             entity_map: DashMap::new(),
+            removal_batch_depth: AtomicU32::new(0),
+            pending_removals: std::sync::Mutex::new(FxHashMap::default()),
+        }
+    }
+
+    /// Defers `CRemoveEntities` packets so all entity removals within a tick phase
+    /// flush together in one packet per viewer (after block updates).
+    pub fn begin_removal_batch(&self) {
+        self.removal_batch_depth.fetch_add(1, Ordering::AcqRel);
+    }
+
+    #[must_use]
+    pub fn is_removal_batch_active(&self) -> bool {
+        self.removal_batch_depth.load(Ordering::Acquire) > 0
+    }
+
+    /// Ends a deferred removal batch and sends one batched `CRemoveEntities` packet
+    /// to each affected viewer.
+    pub fn end_removal_batch(&self) {
+        if self.removal_batch_depth.fetch_sub(1, Ordering::AcqRel) != 1 {
+            return;
+        }
+        let removals = {
+            let mut guard = self
+                .pending_removals
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if guard.is_empty() {
+                return;
+            }
+            std::mem::take(&mut *guard)
+        };
+        for (_, (player, entity_ids)) in removals {
+            if entity_ids.is_empty() {
+                continue;
+            }
+            let ClientPlatform::Java(client) = player.client.as_ref();
+            let packet = CRemoveEntities::new(&entity_ids);
+            if let Ok(data) = client.serialize_packet(&packet) {
+                client.try_enqueue_packet(data);
+            }
         }
     }
 
@@ -1041,14 +1091,33 @@ impl EntityTracker {
 
     pub fn remove_entity(&self, entity: &dyn EntityBase, world: &World) {
         let entity_id = entity.get_entity().entity_id;
-        if let Some(player) = entity.get_player() {
+        let is_player = entity.get_player().is_some_and(|player| {
             for entry in &self.entity_map {
                 entry.value().remove_player(player);
             }
-        }
+            true
+        });
 
         if let Some((_, tracked)) = self.entity_map.remove(&entity_id) {
-            tracked.broadcast_removed(world);
+            if !is_player && self.is_removal_batch_active() {
+                let seen_by = tracked.take_seen_by();
+                if !seen_by.is_empty() {
+                    let mut guard = self
+                        .pending_removals
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    let id = VarInt(entity_id);
+                    for (uuid, player) in seen_by {
+                        guard
+                            .entry(uuid)
+                            .or_insert_with(|| (player, Vec::new()))
+                            .1
+                            .push(id);
+                    }
+                }
+            } else {
+                tracked.broadcast_removed(world);
+            }
         }
     }
 
@@ -1075,6 +1144,9 @@ impl EntityTracker {
 
     pub fn update_all(&self, world: &World) {
         let players = world.players.load();
+        if players.is_empty() {
+            return;
+        }
         let all_snapshots: Vec<PlayerViewSnapshot<'_>> = players
             .iter()
             .map(|player| {
@@ -1112,13 +1184,19 @@ impl EntityTracker {
                 if !section_changed && !sub_section_moved {
                     None
                 } else {
-                    *moved_slot = true;
                     let chunk_changed = old_pos.x != new_pos.x || old_pos.z != new_pos.z;
-                    tracked.update_players_from_snapshots(&all_snapshots, world, chunk_changed);
                     if section_changed {
                         tracked.last_section_pos.store(new_pos);
                     }
-                    tracked.entity.get_player().map(|_| tracked.entity_id)
+                    // Player tracking distance is purely horizontal (X/Z); Y-only
+                    // section crossings (e.g. falling sand) cannot change pairing.
+                    if chunk_changed || sub_section_moved {
+                        *moved_slot = true;
+                        tracked.update_players_from_snapshots(&all_snapshots, world, chunk_changed);
+                        tracked.entity.get_player().map(|_| tracked.entity_id)
+                    } else {
+                        None
+                    }
                 }
             })
             .collect();

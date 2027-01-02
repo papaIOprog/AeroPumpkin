@@ -1080,7 +1080,7 @@ pub struct Entity {
     /// Vanilla `AgeableMob.age`. Negative values indicate a baby.
     pub age: AtomicI32,
 
-    pub current_biome: ArcSwap<&'static Biome>,
+    pub current_biome: AtomicCell<&'static Biome>,
     pub last_biome_update_pos: AtomicCell<BlockPos>,
 
     pub portal_cooldown: AtomicU32,
@@ -1146,6 +1146,16 @@ impl EntityBoundingBox {
     #[must_use]
     pub fn load(&self) -> BoundingBox {
         self.value.load()
+    }
+
+    /// Publishes bounds directly using an existing `EntityIndex`, avoiding the
+    /// `RwLock` read and `Weak::upgrade` atomic refcount traffic on hot paths.
+    pub(crate) fn store_with_index(&self, index: &crate::world::EntityIndex, bounds: BoundingBox) {
+        if self.is_player {
+            index.set_player_bounds(self.entity_id, &self.value, bounds);
+        } else {
+            index.set_bounds(self.entity_id, &self.value, bounds);
+        }
     }
 
     /// Publishes bounds and their spatial index membership together.
@@ -1224,9 +1234,13 @@ impl Entity {
 
         let bounding_box_size = Self::type_dimensions(entity_type);
 
-        let current_biome = world
-            .level
-            .get_rough_biome(&BlockPos::new(floor_x, floor_y, floor_z));
+        let current_biome = if entity_type.category == &pumpkin_data::entity::MobCategory::MISC {
+            &Biome::PLAINS
+        } else {
+            world
+                .level
+                .get_rough_biome(&BlockPos::new(floor_x, floor_y, floor_z))
+        };
 
         let bounding_box = EntityBoundingBox::new(
             &world,
@@ -1290,11 +1304,15 @@ impl Entity {
             riding_cooldown: AtomicI32::new(0),
             tick_count: AtomicI32::new(0),
             age: AtomicI32::new(0),
-            current_biome: ArcSwap::new(Arc::new(current_biome)),
+            current_biome: AtomicCell::new(current_biome),
             last_biome_update_pos: AtomicCell::new(BlockPos::new(floor_x, floor_y, floor_z)),
             portal_cooldown: AtomicU32::new(0),
             portal_manager: std::sync::Mutex::new(None),
-            custom_name: ArcSwap::new(Arc::new(None)),
+            custom_name: {
+                static NONE_CUSTOM_NAME: std::sync::LazyLock<Arc<Option<TextComponent>>> =
+                    std::sync::LazyLock::new(|| Arc::new(None));
+                ArcSwap::new(Arc::clone(&NONE_CUSTOM_NAME))
+            },
             custom_name_visible: AtomicBool::new(false),
             blocks_building: false,
             silent: AtomicBool::new(false),
@@ -1366,9 +1384,11 @@ impl Entity {
     /// Called when the entity changes dimensions (e.g., through a nether portal).
     pub fn set_world(&self, world: Arc<World>) {
         let block_pos = self.block_pos.load();
-        let biome = world.level.get_rough_biome(&block_pos);
-        self.current_biome.store(Arc::new(biome));
-        self.last_biome_update_pos.store(block_pos);
+        if self.entity_type.category != &pumpkin_data::entity::MobCategory::MISC {
+            let biome = world.level.get_rough_biome(&block_pos);
+            self.current_biome.store(biome);
+            self.last_biome_update_pos.store(block_pos);
+        }
         self.bounding_box.set_index(&world.entity_index);
         self.world.store(world);
     }
@@ -1590,12 +1610,16 @@ impl Entity {
         let pos = self.pos.load();
         if pos != new_position {
             self.pos.store(new_position);
-            self.bounding_box.store(BoundingBox::new_from_pos(
-                new_position.x,
-                new_position.y,
-                new_position.z,
-                &self.entity_dimension.load(),
-            ));
+            let world = self.world.load();
+            self.bounding_box.store_with_index(
+                &world.entity_index,
+                BoundingBox::new_from_pos(
+                    new_position.x,
+                    new_position.y,
+                    new_position.z,
+                    &self.entity_dimension.load(),
+                ),
+            );
 
             let floor_x = new_position.x.floor() as i32;
             let floor_y = new_position.y.floor() as i32;
@@ -1611,10 +1635,17 @@ impl Entity {
                 let new_bp = BlockPos(new_block_pos);
                 self.block_pos.store(new_bp);
 
-                let world = self.world.load();
-                let biome = world.level.get_rough_biome(&new_bp);
-                self.current_biome.store(Arc::new(biome));
-                self.last_biome_update_pos.store(new_bp);
+                if self.entity_type.category != &pumpkin_data::entity::MobCategory::MISC {
+                    let prev_biome_pos = self.last_biome_update_pos.load().0;
+                    if (floor_x >> 2) != (prev_biome_pos.x >> 2)
+                        || (floor_y >> 2) != (prev_biome_pos.y >> 2)
+                        || (floor_z >> 2) != (prev_biome_pos.z >> 2)
+                    {
+                        let biome = world.level.get_rough_biome(&new_bp);
+                        self.current_biome.store(biome);
+                        self.last_biome_update_pos.store(new_bp);
+                    }
+                }
 
                 let chunk_pos = self.chunk_pos.load();
                 if get_section_cord(floor_x) != chunk_pos.x

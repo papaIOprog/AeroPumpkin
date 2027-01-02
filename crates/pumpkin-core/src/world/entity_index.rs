@@ -191,6 +191,8 @@ pub struct EntityIndex {
     has_oversized: AtomicBool,
     parts: RwLock<Vec<(i32, Weak<dyn EntityBase>)>>,
     has_parts: AtomicBool,
+    mobs: RwLock<Vec<(i32, Arc<dyn EntityBase>)>>,
+    has_mobs: AtomicBool,
     players: RwLock<PlayerIndex>,
 }
 
@@ -210,6 +212,8 @@ impl Default for EntityIndex {
             has_oversized: AtomicBool::new(false),
             parts: RwLock::new(Vec::new()),
             has_parts: AtomicBool::new(false),
+            mobs: RwLock::new(Vec::new()),
+            has_mobs: AtomicBool::new(false),
             players: RwLock::new(PlayerIndex::default()),
         }
     }
@@ -277,6 +281,11 @@ impl EntityIndex {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clear();
         self.has_parts.store(false, Ordering::Release);
+        self.mobs
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
+        self.has_mobs.store(false, Ordering::Release);
         self.next_order.store(0, Ordering::Relaxed);
         for registered in registry.iter() {
             self.insert_entry(Arc::clone(registered));
@@ -299,27 +308,48 @@ impl EntityIndex {
         }
     }
 
+    fn remove_from_cell(&self, entity_id: i32, cell: Cell) {
+        let empty = self.cells.get_mut(&cell).is_some_and(|mut members| {
+            if let Some(pos) = members.iter().position(|member| *member == entity_id) {
+                members.swap_remove(pos);
+            }
+            members.is_empty()
+        });
+        if empty {
+            self.cells.remove_if(&cell, |_, members| members.is_empty());
+        }
+    }
+
     fn remove_from_cells(&self, entity_id: i32, range: Option<CellRange>) {
         if let Some(range) = range {
             for cell in range.cells() {
-                let empty = if let Some(mut members) = self.cells.get_mut(&cell) {
-                    members.retain(|member| *member != entity_id);
-                    members.is_empty()
-                } else {
-                    false
-                };
-                if empty {
-                    self.cells.remove_if(&cell, |_, members| members.is_empty());
-                }
+                self.remove_from_cell(entity_id, cell);
             }
         } else {
             let mut oversized = self
                 .oversized
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            oversized.retain(|member| *member != entity_id);
+            if let Some(pos) = oversized.iter().position(|member| *member == entity_id) {
+                oversized.swap_remove(pos);
+            }
             if oversized.is_empty() {
                 self.has_oversized.store(false, Ordering::Release);
+            }
+        }
+    }
+
+    fn remove_mob_locked(&self, entity_id: i32) {
+        if self.has_mobs.load(Ordering::Acquire) {
+            let mut mobs = self
+                .mobs
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some(pos) = mobs.iter().position(|(id, _)| *id == entity_id) {
+                mobs.swap_remove(pos);
+            }
+            if mobs.is_empty() {
+                self.has_mobs.store(false, Ordering::Release);
             }
         }
     }
@@ -344,9 +374,20 @@ impl EntityIndex {
                     self.has_parts.store(false, Ordering::Release);
                 }
             }
+            if old.entity.get_mob().is_some() {
+                self.remove_mob_locked(entity_id);
+            }
         }
 
         if let Some(mob) = registered.get_mob() {
+            {
+                let mut mobs = self
+                    .mobs
+                    .write()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                mobs.push((entity_id, Arc::clone(&registered)));
+                self.has_mobs.store(true, Ordering::Release);
+            };
             let mut sub = Vec::new();
             mob.collect_sub_entities(&mut sub);
             if !sub.is_empty() {
@@ -394,6 +435,9 @@ impl EntityIndex {
             if parts.is_empty() {
                 self.has_parts.store(false, Ordering::Release);
             }
+        }
+        if old.entity.get_mob().is_some() {
+            self.remove_mob_locked(entity_id);
         }
     }
 
@@ -740,6 +784,24 @@ impl EntityIndex {
         Some(registry[slot].clone())
     }
 
+    pub fn for_each_mob(
+        &self,
+        entities: &ArcSwap<Registry>,
+        mut f: impl FnMut(&Arc<dyn EntityBase>),
+    ) {
+        self.ensure_synced(entities);
+        if !self.has_mobs.load(Ordering::Acquire) {
+            return;
+        }
+        let mobs = self
+            .mobs
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for (_, mob) in mobs.iter() {
+            f(mob);
+        }
+    }
+
     pub fn set_bounds(&self, entity_id: i32, bounds: &AtomicCell<BoundingBox>, area: BoundingBox) {
         bounds.store(area);
         let next = Self::entity_range(&area);
@@ -755,8 +817,21 @@ impl EntityIndex {
             entry.range.swap(next)
         };
         if prev != next {
-            self.remove_from_cells(entity_id, prev);
-            self.insert_into_cells(entity_id, next);
+            if let (Some(prev_range), Some(next_range)) = (prev, next) {
+                for cell in prev_range.cells() {
+                    if !next_range.contains(cell) {
+                        self.remove_from_cell(entity_id, cell);
+                    }
+                }
+                for cell in next_range.cells() {
+                    if !prev_range.contains(cell) {
+                        self.cells.entry(cell).or_default().push(entity_id);
+                    }
+                }
+            } else {
+                self.remove_from_cells(entity_id, prev);
+                self.insert_into_cells(entity_id, next);
+            }
         }
     }
 

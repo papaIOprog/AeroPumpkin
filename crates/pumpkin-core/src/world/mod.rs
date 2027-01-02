@@ -251,6 +251,8 @@ pub struct World {
     /// Whether any sub-level exists, refreshed each tick, so that block
     /// sets can skip the manager while none do.
     has_sublevels: std::sync::atomic::AtomicBool,
+    /// Lock-free snapshot of ready sub-level world AABBs for entity collision queries.
+    sublevel_collision_cache: ArcSwap<sublevel::SubLevelCollisionCache>,
     /// Whether anyone holds a handle, refreshed each tick.
     has_handles: std::sync::atomic::AtomicBool,
     /// Serializes `save_dimension_data` snapshot capture and disk replacement so concurrent saves
@@ -412,6 +414,7 @@ impl World {
             );
         }
         let has_sublevels = !sublevels.is_empty();
+        let sublevel_collision_cache = sublevels.build_collision_cache();
 
         Self {
             uuid: Uuid::new_v4(),
@@ -458,6 +461,7 @@ impl World {
                 crate::mods::create::contraption::elevator::Columns::default(),
             ),
             has_sublevels: std::sync::atomic::AtomicBool::new(has_sublevels),
+            sublevel_collision_cache: ArcSwap::from_pointee(sublevel_collision_cache),
             has_handles: std::sync::atomic::AtomicBool::new(false),
             dimension_data_save_lock: tokio::sync::Mutex::new(()),
             dragon_fight,
@@ -1664,13 +1668,17 @@ impl World {
                     .map(|(entity, _)| entity.get_entity().entity_id)
                     .zip(reaches)
                     .collect();
-                let ticking: FxHashSet<i32> = nodes.iter().map(|(id, _)| *id).collect();
-                let idle_entities: Vec<_> = entities_to_tick
-                    .iter()
-                    .map(|entity| entity.get_entity())
-                    .filter(|entity| !ticking.contains(&entity.entity_id))
-                    .map(|entity| (entity.entity_id, entity.bounding_box.load()))
-                    .collect();
+                let idle_entities: Vec<_> = if tickable.len() == entities_to_tick.len() {
+                    Vec::new()
+                } else {
+                    let ticking: FxHashSet<i32> = nodes.iter().map(|(id, _)| *id).collect();
+                    entities_to_tick
+                        .iter()
+                        .map(|entity| entity.get_entity())
+                        .filter(|entity| !ticking.contains(&entity.entity_id))
+                        .map(|entity| (entity.entity_id, entity.bounding_box.load()))
+                        .collect()
+                };
                 let player_bodies: Vec<_> = players
                     .iter()
                     .map(|player| {
@@ -1690,9 +1698,10 @@ impl World {
                 .island_schedule
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .record_plan(islands.as_ref().map_or(tickable.len(), |islands| {
-                    islands.islands.first().map_or(0, Vec::len)
-                }));
+                .record_plan(islands.as_ref().map_or(
+                    tickable.len(),
+                    entity_islands::Islands::largest_island_len,
+                ));
             islands.filter(|_| parallel)
         } else {
             None
@@ -1707,6 +1716,9 @@ impl World {
             entity.get_entity().tick_count.fetch_add(1, Relaxed);
             entity.tick(entity.as_ref(), server_ref);
 
+            if players_cache.is_empty() {
+                return;
+            }
             let entity_inner = entity.get_entity();
             let raw_pos = entity_inner.pos.load();
             let raw_bb = entity_inner.bounding_box.load();
@@ -1740,14 +1752,32 @@ impl World {
             }
         };
         self.entity_index.begin_batch(&self.entities);
+        self.entity_tracker.begin_removal_batch();
         if let Some(islands) = islands {
-            islands
-                .islands
-                .par_iter()
-                .with_max_len(1)
-                .for_each(|island| {
+            if !islands.islands.is_empty() {
+                islands
+                    .islands
+                    .par_iter()
+                    .with_max_len(1)
+                    .for_each(|island| {
+                        let _guard = entity_handle.enter();
+                        for &index in island {
+                            #[cfg(debug_assertions)]
+                            entity_islands::enter(
+                                &islands,
+                                tickable[index].0.get_entity().entity_id,
+                            );
+                            tick_entity(index);
+                        }
+                        order::set_entity_order(None);
+                        #[cfg(debug_assertions)]
+                        entity_islands::leave();
+                    });
+            }
+            if !islands.singletons.is_empty() {
+                islands.singletons.par_chunks(128).for_each(|chunk| {
                     let _guard = entity_handle.enter();
-                    for &index in island {
+                    for &index in chunk {
                         #[cfg(debug_assertions)]
                         entity_islands::enter(&islands, tickable[index].0.get_entity().entity_id);
                         tick_entity(index);
@@ -1756,6 +1786,7 @@ impl World {
                     #[cfg(debug_assertions)]
                     entity_islands::leave();
                 });
+            }
         } else {
             let _guard = entity_handle.enter();
             for index in 0..tickable.len() {
@@ -1765,6 +1796,10 @@ impl World {
         }
         self.order_tick_spawns();
         self.entity_index.end_batch(&self.entities);
+        // Flush block updates placed by entities (such as landing falling blocks)
+        // before sending batched entity removals so clients never see a 1-tick gap.
+        self.flush_block_updates();
+        self.entity_tracker.end_removal_batch();
         let entity_elapsed = t_entities.elapsed();
 
         // The handles' pulls come first, then sub-levels carry their riders,
@@ -1911,13 +1946,12 @@ impl World {
             .navigation_change_sequence
             .fetch_add(1, Ordering::AcqRel)
             + 1;
-        let entities = self.entities.load_full();
-        for entity in entities.iter() {
+        self.entity_index.for_each_mob(&self.entities, |entity| {
             if let Some(mob) = entity.get_mob() {
                 mob.get_mob_entity()
                     .on_navigation_block_changed(*position, self.uuid, sequence);
             }
-        }
+        });
     }
 
     pub fn register_block_change(&self, position: BlockPos, block_state_id: BlockStateId) {
@@ -2171,6 +2205,11 @@ impl World {
         let tick_data = self.level.get_tick_data(ticking, random_tick_speed);
         let handle = server.runtime.clone();
 
+        // Batch entity spawns/removals from parallel block, fluid, and random ticks
+        // (e.g. falling sand waves) so each spawn updates the sharded index in O(1)
+        // instead of cloning `self.entities` under a global lock.
+        self.entity_index.begin_batch(&self.entities);
+
         // 1. Parallel Block Ticks via Rayon
         let world = self.clone();
         let block_handle = handle.clone();
@@ -2252,6 +2291,8 @@ impl World {
                     }
                 }
             });
+
+        self.entity_index.end_batch(&self.entities);
 
         // 4. Calculate Spawn List (Sequential setup)
         let spawn_state = self.spawn_state.load();
@@ -4745,10 +4786,9 @@ impl World {
         // This can happen when chunk entity data is loaded while the entity
         // already exists in the world (e.g. another player is still tracking it).
         let already_exists = self
-            .entities
-            .load()
-            .iter()
-            .any(|e| e.get_entity().entity_uuid == base_entity.entity_uuid);
+            .entity_index
+            .by_uuid(&self.entities, base_entity.entity_uuid)
+            .is_some();
         if already_exists {
             return;
         }
@@ -5051,6 +5091,7 @@ impl World {
             );
         }
 
+        let mut current_state_id = None;
         if !flags.contains(BlockFlags::SKIP_BLOCK_ADDED_CALLBACK) && is_new_block {
             self.block_registry.on_placed(
                 self,
@@ -5060,20 +5101,25 @@ impl World {
                 replaced_block_state_id,
                 block_moved,
             );
-            let new_fluid = self.get_fluid(position);
-            self.block_registry.on_placed_fluid(
-                self,
-                new_fluid,
-                block_state_id,
-                position,
-                replaced_block_state_id,
-                block_moved,
-            );
+            let after_place = self.get_block_state_id(position);
+            let new_fluid = Fluid::of_block_state(after_place);
+            if new_fluid.id == Fluid::EMPTY.id {
+                current_state_id = Some(after_place);
+            } else {
+                self.block_registry.on_placed_fluid(
+                    self,
+                    new_fluid,
+                    block_state_id,
+                    position,
+                    replaced_block_state_id,
+                    block_moved,
+                );
+            }
         }
 
         // Level.java setBlock
         self.bump_chunk_block_version(position.chunk_position());
-        if self.get_block_state_id(position) == block_state_id {
+        if current_state_id.unwrap_or_else(|| self.get_block_state_id(position)) == block_state_id {
             if flags.contains(BlockFlags::NOTIFY_LISTENERS) {
                 self.send_block_updated(position, replaced_block_state_id, block_state_id);
             }
@@ -6184,6 +6230,12 @@ impl World {
         source_block: &Block,
         except: Option<BlockDirection>,
     ) {
+        let physics_server = self.server.upgrade().filter(|server| {
+            server
+                .plugin_manager
+                .has_handlers::<crate::plugin::api::events::block::block_physics::BlockPhysicsEvent>()
+        });
+
         for direction in BlockDirection::update_order() {
             if except.is_some_and(|d| d == direction) {
                 continue;
@@ -6192,16 +6244,16 @@ impl World {
             let neighbor_pos = block_pos.offset(direction.to_offset());
             let (neighbor_block, neighbor_fluid) = self.get_block_and_fluid(&neighbor_pos);
 
-            let mut event =
-                crate::plugin::api::events::block::block_physics::BlockPhysicsEvent::new(
-                    neighbor_pos,
-                    *block_pos,
-                );
-            if let Some(server) = self.server.upgrade() {
-                server.plugin_manager.fire_blocking(&server, &mut event);
-            }
-            if event.cancelled {
-                continue;
+            if let Some(ref server) = physics_server {
+                let mut event =
+                    crate::plugin::api::events::block::block_physics::BlockPhysicsEvent::new(
+                        neighbor_pos,
+                        *block_pos,
+                    );
+                server.plugin_manager.fire_blocking(server, &mut event);
+                if event.cancelled {
+                    continue;
+                }
             }
 
             if let Some(neighbor_pumpkin_block) =
@@ -6335,7 +6387,11 @@ impl World {
         direction: BlockDirection,
         flags: BlockFlags,
     ) {
-        let (block, block_state_id) = self.get_block_and_state_id(block_pos);
+        let block_state_id = self.get_block_state_id(block_pos);
+        if is_air(block_state_id) {
+            return;
+        }
+        let block = Block::from_state_id(block_state_id);
 
         if flags.contains(BlockFlags::SKIP_REDSTONE_WIRE_STATE_REPLACEMENT)
             && *block == Block::REDSTONE_WIRE
